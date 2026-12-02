@@ -148,11 +148,15 @@ pulizie: `model:prune` sulle richieste WhatsApp oltre i trenta giorni e
 
 Sempre di notte, `activitylog:clean --force` toglie dal registro attività e di sicurezza (`activity_log`, che per ogni accesso porta indirizzo IP e user-agent) le righe oltre i novanta giorni dichiarati nell'informativa sulla privacy (`config/activitylog.php`, `ACTIVITYLOG_CLEAN_AFTER_DAYS`: se cambia, cambia anche l'informativa in `PageSeeder`). Oltre quella soglia la cronologia del pannello e dell'app non mostra più la modifica e «Ripristina» non la raggiunge. `sanctum:prune-expired --hours=24` toglie i token dell'app scaduti da più di un giorno. Lo storico degli import non ha bisogno di una pulizia a parte: `ImportRunner` tiene le ultime 50 esecuzioni per sorgente (`import.history_size`).
 
+**I lavori al minuto.** Dal 2 dicembre 2026 sono sette voci (prima dieci), nessuna sorvegliata da `schedule-monitor`: sette erano sorvegliate e, a due righe per esecuzione, scrivevano da sole circa ventimila righe di storico al giorno. Tre comandi — `ticketing:promote`, `social:publish-due`, `events:publish-due` — e la sincronizzazione delle abilitazioni appena cominciate girano in un processo solo, `scheduler:tick` (`App\Services\Operations\MinuteTick`): ognuno conserva il proprio blocco contro le sovrapposizioni, e un errore di uno viene scritto nel registro degli errori senza fermare gli altri. Per provarne uno a mano: `php artisan scheduler:tick --only=events:publish-due`. Restano voci a sé `health:queue-check-heartbeat`, `health:schedule-check-heartbeat`, il worker `queue:work google_calendar`, `social:daily`, `sponsorships:plan` e `carpool:maintain`. La pagina **Sistema → Cron e programmazioni** elenca ancora i tre comandi, sotto `scheduler:tick`.
+
+**Coda e import.** `retry_after` della coda `database` è 180 secondi (`DB_QUEUE_RETRY_AFTER`, in produzione non impostata): deve restare sopra il lavoro più lungo, l'import di una sorgente (`import.job.timeout`, 120). Una sorgente si legge una volta sola per volta, da qualunque parte parta (coda, `import:run --sync`, «Leggi adesso»): `ImportRunner` tiene un lock per sorgente (`import.lock_seconds`, 300, rinnovato a ogni evento scritto). Un lavoro che trova la sorgente occupata torna in coda e nel log compare `import.skipped`.
+
 Per le sponsorizzazioni (D70), sempre dallo scheduler:
 
 | Comando | Quando | Cosa fa |
 |---|---|---|
-| `sponsorship-grants:sync` | ogni minuto | crea le righe evento delle abilitazioni automatiche |
+| `sponsorship-grants:sync` | ogni ora | riconciliazione: crea le righe evento che mancano alle abilitazioni automatiche e riallinea le date, con due query quando è tutto in ordine. Le righe nascono già al salvataggio dell'abilitazione, alla pubblicazione di un evento e, dentro `scheduler:tick`, nel minuto in cui un'abilitazione comincia |
 | `sponsorships:plan` | ogni minuto, senza sovrapposizioni | ricostruisce i piani di consegna per città e collocazione |
 | `sponsorships:prune` | ogni ora | toglie i numeri casuali dei gettoni scaduti (oltre 6 ore) e gli aggregati orari oltre 70 giorni; `--dry-run` conta senza togliere |
 | `sponsorships:pacing-check` | ogni giorno alle 7 ora di Roma | avvisa nella campanella del pannello admin le unità a visualizzazioni in ritardo o a rischio, una volta al giorno; `--dry-run` non scrive |

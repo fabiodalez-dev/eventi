@@ -10,7 +10,6 @@ use App\Models\GoogleCalendarConnection;
 use App\Models\MobileAuthChallenge;
 use App\Models\SearchMiss;
 use App\Models\SocialBatch;
-use App\Models\SponsorshipGrant;
 use App\Models\User;
 use App\Models\WhatsappChallenge;
 use App\Services\Calendar\GoogleCalendarClient;
@@ -36,7 +35,20 @@ Artisan::command('ticketing:promote', function (): void {
     app(TicketingService::class)->promoteWaitingLists();
 })->purpose('Promote waiting bookings when their reservation window is open');
 
-Schedule::command('ticketing:promote')->everyMinute()->withoutOverlapping();
+/*
+ * I lavori al minuto che stanno in un processo solo: lista d'attesa
+ * (`ticketing:promote`), post social programmati (`social:publish-due`),
+ * abilitazioni appena cominciate ed eventi programmati
+ * (`events:publish-due`). Prima erano tre avvii di Laravel al minuto; ognuno
+ * conserva il proprio `withoutOverlapping` e il proprio errore dentro
+ * `MinuteTick`, e per questo qui il comando non ne ha uno suo.
+ *
+ * Fuori dalla sorveglianza come ogni lavoro al minuto: vale il ragionamento
+ * scritto più sotto per i due battiti, due righe di storico a esecuzione per
+ * dire che lo scheduler gira. Gli errori dei singoli lavori arrivano dal
+ * registro degli errori (`report()`).
+ */
+Schedule::command('scheduler:tick')->everyMinute()->doNotMonitor();
 
 Artisan::command('ticketing:no-shows', function (): void {
     $this->info((string) app(TicketingService::class)->markNoShows());
@@ -81,8 +93,8 @@ Schedule::call(function (): void {
 
 Schedule::command('queue:work google_calendar --queue=google-calendar --stop-when-empty --max-time=50 --timeout=540')
     ->everyMinute()->withoutOverlapping(12)->runInBackground()->doNotMonitor();
-Schedule::command('social:publish-due')->everyMinute()->withoutOverlapping(5);
-Schedule::command('social:daily')->everyMinute()->withoutOverlapping(30);
+// `social:publish-due` gira dentro `scheduler:tick`. Questo resta a parte: una volta al giorno disegna immagini.
+Schedule::command('social:daily')->everyMinute()->withoutOverlapping(30)->doNotMonitor();
 
 /*
  * I pacchetti del Social Studio oltre i dodici più recenti di ogni locale (e
@@ -287,9 +299,9 @@ Schedule::command('health:queue-check-heartbeat')
  * suo orologio si è fermato, perché ogni altro controllo dipende dallo stesso
  * cron e tacerebbe insieme a lui.
  *
- * I due battiti sono gli unici comandi **fuori** dalla sorveglianza di
- * `schedule-monitor`: girano ogni minuto e scriverebbero da soli due terzi
- * dello storico, per dire una cosa che `ScheduleCheck` e `QueueCheck` già
+ * I due battiti sono **fuori** dalla sorveglianza di `schedule-monitor`, come
+ * ogni altro lavoro al minuto: da soli scriverebbero quasi tremila righe di
+ * storico al giorno, per dire una cosa che `ScheduleCheck` e `QueueCheck` già
  * dicono meglio. Sorvegliare il sorvegliante costa e non aggiunge nulla.
  */
 Schedule::command('health:schedule-check-heartbeat')
@@ -404,21 +416,29 @@ Schedule::command('sponsorships:report')
     ->withoutOverlapping()
     ->graceTimeInMinutes(120);
 
+/*
+ * Le campagne delle abilitazioni automatiche nascono quando succede qualcosa:
+ * si salva l'abilitazione, si pubblica o si sposta un evento, arriva la data
+ * di inizio (quest'ultima ogni minuto, dentro `scheduler:tick`). Questa è la
+ * riconciliazione che raccoglie il resto — un locale tornato approvato, un
+ * giro saltato — con due query quando è tutto in ordine. Prima girava ogni
+ * minuto e riscriveva tutto ogni volta.
+ */
 Schedule::call(function (): void {
-    SponsorshipGrant::active()->each(function ($grant): void {
-        app(GrantCampaigns::class)->sync($grant);
-    });
-})->name('sponsorship-grants:sync')->everyMinute()->withoutOverlapping(10);
+    app(GrantCampaigns::class)->reconcile();
+})->name('sponsorship-grants:sync')->hourly()->withoutOverlapping(10);
 
 /*
- * Il piano di consegna delle sponsorizzazioni, subito dopo la sincronizzazione
- * delle abilitazioni: chi può comparire adesso e con quale quota, per città e
- * collocazione. Le pagine lo leggono dalla cache; se il cron salta, un piano
- * più vecchio di due minuti lo ricostruisce chi serve la pagina.
+ * Il piano di consegna delle sponsorizzazioni, dopo le abilitazioni appena
+ * cominciate (che `scheduler:tick` ha già sincronizzato, in testa al file):
+ * chi può comparire adesso e con quale quota, per città e collocazione. Le
+ * pagine lo leggono dalla cache; se il cron salta, un piano più vecchio di due
+ * minuti lo ricostruisce chi serve la pagina.
  */
 Schedule::command('sponsorships:plan')
     ->everyMinute()
-    ->withoutOverlapping(5);
+    ->withoutOverlapping(5)
+    ->doNotMonitor();
 
 /* I numeri casuali dei gettoni oltre sei ore e gli aggregati orari oltre
    settanta giorni (D70): servono solo alla deduplica e alla previsione. */
@@ -444,13 +464,14 @@ Schedule::command('venues:monthly-report')
     ->withoutOverlapping()
     ->graceTimeInMinutes(120);
 
-Schedule::command('events:publish-due')->everyMinute()->withoutOverlapping(10);
+// `events:publish-due` gira ogni minuto dentro `scheduler:tick`.
 
 Schedule::call(function (): void {
     User::withTrashed()->where('location_expires_at', '<=', now())
         ->update(['remembered_location' => null, 'location_expires_at' => null, 'location_lat' => null, 'location_lng' => null]);
 })->name('locations:expire')->daily()->withoutOverlapping();
 
-Schedule::command('carpool:maintain')->everyMinute()->withoutOverlapping(5);
+// A parte e non in `scheduler:tick`: consegna notifiche in rete, e i suoi tempi non devono pesare sugli altri.
+Schedule::command('carpool:maintain')->everyMinute()->withoutOverlapping(5)->doNotMonitor();
 
 Schedule::command('carpool:purge')->dailyAt('03:40')->withoutOverlapping(60);

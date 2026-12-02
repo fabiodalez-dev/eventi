@@ -168,7 +168,7 @@ Per spostarle impostare la nuova data e premere «Usa la nuova data e ora»
 sulla riga desiderata; «Annulla programmazione» annulla quella riga finché
 non è già entrata in esecuzione. Le storie restano scaricabili manualmente.
 
-`social:publish-due` controlla ogni minuto e accoda una sola volta i post
+`social:publish-due` controlla ogni minuto (dentro `scheduler:tick`) e accoda una sola volta i post
 scaduti. L’orario effettivo dipende anche dal worker e dai tempi delle API.
 I contenuti vengono ricontrollati all’invio: eventi modificati richiedono
 nuove grafiche. Gli URL firmati delle immagini vengono creati al momento
