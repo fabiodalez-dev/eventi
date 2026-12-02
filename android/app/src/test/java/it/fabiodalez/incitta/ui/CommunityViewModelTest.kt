@@ -369,14 +369,18 @@ class CommunityViewModelTest : ScreenViewModelTest() {
         assertNull(model.state.value.saved.status)
         assertEquals("il campo del codice vale per questo invio", "sfida-1", model.state.value.saved.whatsapp.challenge)
 
-        model.autofill("123456")
-        assertEquals(CommunityWhatsappForm("+393331234567", "sfida-1", "123456", autofilled = true), phone.model("whatsapp", saved).state.value.saved.whatsapp)
+        model.autofill("908172")
+        assertEquals(CommunityWhatsappForm("+393331234567", "sfida-1", "908172", autofilled = true), model.state.value.saved.whatsapp)
+        /* Dopo la morte del processo la verifica riprende dalla stessa sfida, ma il codice non è mai stato scritto nello stato salvato. */
+        assertFalse("il codice nello stato salvato", saved.get<String>("community").orEmpty().contains("908172"))
+        assertTrue(saved.get<String>("community").orEmpty().contains("sfida-1"))
+        assertEquals(CommunityWhatsappForm("+393331234567", "sfida-1"), phone.model("whatsapp", saved).state.value.saved.whatsapp)
         phone.server.on("POST", "community/whatsapp/confirm") { ok("""{"verified":true}""") }
         model.confirmCode(); model.confirmCode(); settle()
         val confirmed = phone.calls("POST", "community/whatsapp/confirm")
         assertEquals(1, confirmed.size)
         assertEquals("sfida-1", confirmed.single().json().string("challenge_id"))
-        assertEquals("123456", confirmed.single().json().string("code"))
+        assertEquals("908172", confirmed.single().json().string("code"))
         assertEquals("clear", handshake.calls.last())
         assertEquals("il guscio rilegge l'account", listOf<CommunityEvent>(CommunityEvent.ProfileSaved), events)
         assertEquals(listOf("whatsapp", "settings"), model.state.value.saved.stack)

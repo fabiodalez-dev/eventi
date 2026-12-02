@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /*
  * La community (bacheca, persone, profilo, verifica WhatsApp, chi seguo,
@@ -66,10 +67,21 @@ internal data class CommunityPostForm(val replyTo: Long? = null, val body: Strin
 @Serializable
 internal data class CommunityWhatsappForm(
     val phone: String = "",
-    /** Il codice vale per l'invio a cui risponde: con un invio nuovo il campo si svuota. */
+    /**
+     * Il codice vale per l'invio a cui risponde: con un invio nuovo il campo
+     * si svuota. L'id della sfida resta nello stato salvato, perché dopo la
+     * morte del processo la verifica riprende dallo stesso invio.
+     */
     val challenge: String = "",
-    val code: String = "",
-    val autofilled: Boolean = false,
+    /**
+     * Il codice no: è una credenziale monouso, e lo stato salvato finisce
+     * sul disco del telefono (e nei dati che Android conserva per l'attività).
+     * Dopo una rotazione resta, perché il ViewModel vive; dopo la morte del
+     * processo lo si riscrive, o torna da WhatsApp. Con lui va
+     * `autofilled`, che senza il codice non direbbe niente.
+     */
+    @Transient val code: String = "",
+    @Transient val autofilled: Boolean = false,
     val revokeAsk: Boolean = false,
 )
 
