@@ -24,6 +24,17 @@ final class RequestMemo
     private static ?WeakMap $values = null;
 
     /**
+     * Dimentica tutto. Serve a chi fa più lavori nello stesso processo
+     * (`scheduler:tick`): in console la richiesta è una sola per tutta la vita
+     * del processo, e senza questo il secondo lavoro rileggerebbe quello che
+     * il primo ha ricordato.
+     */
+    public static function flush(): void
+    {
+        self::$values = null;
+    }
+
+    /**
      * @template T
      *
      * @param  Closure(): T  $callback

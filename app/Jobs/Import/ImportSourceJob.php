@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Import;
 
+use App\Exceptions\ImportException;
 use App\Models\ImportSource;
 use App\Services\Import\ImportRunner;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -22,11 +23,16 @@ use Throwable;
  * l'ora successiva. Un lavoro per sorgente li rende indipendenti: ognuno ha il
  * proprio tempo massimo, i propri tentativi e il proprio errore.
  *
- * `ShouldBeUnique` sull'identificativo della sorgente evita la sovrapposizione
- * più insidiosa — l'esecuzione delle 15:00 ancora in corso quando parte quella
- * delle 16:00 — che senza produrrebbe due scritture concorrenti sugli stessi
- * eventi. Il blocco scade da solo dopo il tempo massimo del lavoro, così un
- * processo ucciso non lascia una sorgente ferma per sempre.
+ * `ShouldBeUnique` sull'identificativo della sorgente evita di accodare due
+ * volte la stessa sorgente — l'esecuzione delle 15:00 ancora in attesa quando
+ * parte quella delle 16:00. Il blocco scade da solo dopo il tempo massimo del
+ * lavoro, così un processo ucciso non lascia una sorgente ferma per sempre.
+ *
+ * Ma scade a tempo **dall'accodamento**, e non sa niente di una lettura fatta
+ * fuori dalla coda: ciò che impedisce davvero due scritture concorrenti sugli
+ * stessi eventi è il lock per sorgente di `ImportRunner::run()`, insieme a un
+ * `retry_after` della coda più lungo del tempo massimo di questo lavoro
+ * (`config/queue.php`).
  */
 final class ImportSourceJob implements ShouldBeUnique, ShouldQueue
 {
@@ -74,7 +80,25 @@ final class ImportSourceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $report = $runner->run($source);
+        try {
+            $report = $runner->run($source);
+        } catch (ImportException $exception) {
+            if (! $exception->isAlreadyRunning()) {
+                throw $exception;
+            }
+
+            /*
+             * La sorgente è già in lettura altrove: questo lavoro non la
+             * rilegge sopra l'altra. Torna in coda per quando il lock sarà
+             * scaduto o rilasciato — se chi la leggeva è stato ucciso, è
+             * questo giro a recuperare; se ha finito, sarà una lettura in più
+             * che trova tutto invariato.
+             */
+            Log::info('import.skipped', ['source' => $this->sourceId, 'reason' => 'already_running']);
+            $this->release(config()->integer('import.lock_seconds'));
+
+            return;
+        }
 
         Log::info('import.run', ['source' => $this->sourceId, ...$report->toArray()]);
     }

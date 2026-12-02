@@ -17,6 +17,7 @@ return [
         'unreadable' => 'Il file non è un calendario iCalendar leggibile: :reason',
         'not_a_calendar' => 'La risposta non contiene un calendario iCalendar.',
         'no_category' => 'Nessuna categoria disponibile: gli eventi importati non possono nascere senza.',
+        'already_running' => 'Questo calendario è già in lettura: riprova fra qualche minuto.',
         'unmappable' => 'Una voce del calendario è priva di identificativo, titolo o data di inizio.',
         'and_more' => 'e altri :count problemi',
     ],

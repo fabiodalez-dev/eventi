@@ -74,7 +74,23 @@ final class MagicLinkController extends Controller
             'registrazione' => $user instanceof User && $registrazione === $user->getKey() ? $registrazione : null,
         ]);
 
-        $user?->notify(new MagicLoginLink(browser: hash('sha256', $segreto)));
+        /*
+         * Il messaggio parte **dopo** la risposta (`defer`), non dentro: solo
+         * un indirizzo registrato fa partire un'email, e spedirla qui faceva
+         * durare di più proprio quelle risposte — un cronometro bastava a
+         * sapere chi ha un account. Così la pagina torna negli stessi tempi
+         * per tutti, e un server di posta lento non la tiene ferma.
+         *
+         * Con PHP-FPM e LiteSpeed la risposta è già chiusa quando il
+         * messaggio parte (`fastcgi_finish_request`,
+         * `litespeed_finish_request`). Se la spedizione fallisce l'errore va
+         * nel registro: la pagina ha già detto la stessa frase di sempre.
+         */
+        if ($user instanceof User) {
+            $impronta = hash('sha256', $segreto);
+
+            defer(static fn () => $user->notify(new MagicLoginLink(browser: $impronta)));
+        }
 
         return redirect()
             ->route('account.magic-link')

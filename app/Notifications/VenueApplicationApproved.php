@@ -12,6 +12,8 @@ use App\Models\Venue;
 use App\Notifications\Concerns\AlsoInTheApp;
 use App\Services\Management\ManagementNoticeTarget;
 use Filament\Facades\Filament;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -27,14 +29,18 @@ use Illuminate\Notifications\Notification;
  * Nell'app (Q3) arriva anche in casella e in push, e porta alla pagina del
  * locale nella gestione.
  */
-class VenueApplicationApproved extends Notification
+class VenueApplicationApproved extends Notification implements ShouldQueue
 {
     use AlsoInTheApp;
+    use Queueable;
 
     public function __construct(
         private readonly Venue $venue,
         private readonly ApplicationKind $kind,
-    ) {}
+    ) {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array

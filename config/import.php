@@ -118,7 +118,26 @@ return [
     'job' => [
         'tries' => 3,
         'backoff' => [60, 300],
+        /*
+         * Deve restare sotto `retry_after` della coda (`config/queue.php`,
+         * 180 secondi): oltre quella soglia la coda considera perso un lavoro
+         * e lo riconsegna, anche se sta ancora girando.
+         */
         'timeout' => 120,
     ],
+
+    /*
+     * Quanto dura, in secondi, il lock che `ImportRunner` tiene su una
+     * sorgente mentre la legge: due esecuzioni della stessa sorgente — il
+     * giro orario e un «Esegui adesso», o un lavoro riconsegnato dalla coda —
+     * non devono scrivere insieme sugli stessi eventi.
+     *
+     * Il lock si rinnova a ogni evento scritto, quindi questa non è la durata
+     * massima di un import: è il tempo dopo il quale la sorgente si libera da
+     * sola se il processo che la leggeva è stato ucciso. Cinque minuti stanno
+     * sopra il download più lento possibile (trenta secondi per salto, tre
+     * redirect) e sotto l'ora del giro successivo.
+     */
+    'lock_seconds' => 300,
 
 ];

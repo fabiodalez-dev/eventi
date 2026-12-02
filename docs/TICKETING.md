@@ -131,7 +131,7 @@ Non sono stati aggiunti endpoint CRUD pubblico degli eventi.
   quando il gestore apre la fotocamera. Non usa CDN esterni per la libreria.
 - Code Laravel attive e trasporto email configurato sono necessari per gli
   avvisi. Emissione, annullamento e check-in non dipendono dalla consegna email.
-- Lo scheduler esegue `ticketing:promote` ogni minuto per gestire riaperture;
+- Lo scheduler esegue `ticketing:promote` ogni minuto (dentro `scheduler:tick`) per gestire riaperture;
   gli annullamenti promuovono immediatamente, dentro la transazione.
 - Usare HTTPS per fotocamera, autenticazione e API; `localhost` è ammesso nei
   test browser. Validazione ingressi online obbligatoria.

@@ -20,12 +20,17 @@ use App\Models\EventOccurrence;
 use App\Models\EventRecurrence;
 use App\Models\ImportRun;
 use App\Models\ImportSource;
+use App\Services\Sponsorship\GrantCampaigns;
 use App\Support\Import\SourceRef;
 use App\Support\VenueEventDefaults;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\Lock as RefreshableLock;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Il core dell'import (§14.2): `fetch → map → filtro → deduplica → scrittura`,
@@ -65,12 +70,37 @@ final class ImportRunner
     public function __construct(
         private readonly ImportDriverFactory $drivers,
         private readonly GenerateOccurrencesAction $generate,
+        private readonly GrantCampaigns $campaigns,
     ) {}
 
     /**
      * @throws ImportException quando la sorgente è irraggiungibile o illeggibile
      */
     public function run(ImportSource $source): ImportReport
+    {
+        /*
+         * Una sorgente, una lettura alla volta, da qualunque parte arrivi: il
+         * lavoro di coda, `import:run --sync`, «Leggi adesso» del pannello.
+         * `ShouldBeUnique` sul lavoro non basta: scade a tempo dall'accodamento
+         * e non sa niente delle letture fatte fuori dalla coda.
+         */
+        $lock = Cache::lock('import:sorgente:'.$source->getKey(), config()->integer('import.lock_seconds'));
+
+        if (! $lock->get()) {
+            throw ImportException::alreadyRunning();
+        }
+
+        try {
+            return $this->import($source, $lock);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @throws ImportException quando la sorgente è irraggiungibile o illeggibile
+     */
+    private function import(ImportSource $source, Lock $lock): ImportReport
     {
         $report = new ImportReport;
 
@@ -83,6 +113,7 @@ final class ImportRunner
             throw $exception;
         }
 
+        $this->keepAlive($lock);
         $candidates = $this->candidates($driver, $raw, $source, $report);
         $category = $this->categoryId($source);
 
@@ -95,6 +126,7 @@ final class ImportRunner
 
         foreach ($candidates as $ref => $dto) {
             $this->persist($source, $dto, $ref, $category, $report);
+            $this->keepAlive($lock);
         }
 
         if ($report->errorCount() === 0) {
@@ -104,6 +136,24 @@ final class ImportRunner
         $this->record($source, $report->status(), $report->errorSummary(), $report);
 
         return $report;
+    }
+
+    /**
+     * Rinnova il lock della sorgente: finché l'import scrive, resta suo anche
+     * oltre `import.lock_seconds`. Un driver di cache che non sa rinnovare
+     * lascia il lock alla sua scadenza, che copre comunque il download.
+     */
+    private function keepAlive(Lock $lock): void
+    {
+        if (! $lock instanceof RefreshableLock) {
+            return;
+        }
+
+        try {
+            $lock->refresh();
+        } catch (RuntimeException) {
+            // Nessun rinnovo con questo driver: vale la durata iniziale.
+        }
     }
 
     /**
@@ -274,6 +324,16 @@ final class ImportRunner
         $event->save();
 
         $this->syncDates($event, $dto, $report);
+
+        /*
+         * Un evento importato nasce pubblicato e con le sue date: se
+         * un'abilitazione automatica copre il locale, la campagna nasce con
+         * lui (`EventObserver` guarda solo i passaggi di stato, e qui non ce
+         * n'è uno). A transazione chiusa.
+         */
+        if ($publishable) {
+            DB::afterCommit(fn () => $this->campaigns->syncEvent($event));
+        }
     }
 
     /**

@@ -6,6 +6,8 @@ namespace App\Notifications;
 
 use App\Filament\Admin\Resources\VenueApplications\VenueApplicationResource;
 use App\Models\VenueApplication;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -15,9 +17,15 @@ use Illuminate\Notifications\Notification;
  * Parte solo quando la richiesta entra in coda (email confermata): una
  * richiesta che nessuno ha ancora confermato non disturba la redazione.
  */
-class AdminVenueApplicationSubmitted extends Notification
+class AdminVenueApplicationSubmitted extends Notification implements ShouldQueue
 {
-    public function __construct(private readonly VenueApplication $application) {}
+    use Queueable;
+
+    public function __construct(private readonly VenueApplication $application)
+    {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array
