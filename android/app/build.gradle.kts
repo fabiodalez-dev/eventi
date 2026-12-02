@@ -84,6 +84,22 @@ android {
         buildConfig = true
     }
 
+    /*
+     * Il lint gira nelle PR (`lintDebug` nel job Android della CI).
+     * - Un ERRORE ferma la build: è così che un `NewApi` (una chiamata che su
+     *   Android 8–12 non esiste) non arriva più a un rilascio.
+     * - Gli avvisi non la fermano (`warningsAsErrors = false`), ma quelli che
+     *   c'erano il 2 dicembre 2026 stanno in `lint-baseline.xml`: nel referto
+     *   compaiono solo gli avvisi NUOVI, invece di perdersi fra duecento.
+     * La baseline si rigenera con `./gradlew updateLintBaseline`, e solo per
+     * toglierne voci corrette: un avviso nuovo si corregge, non si aggiunge.
+     */
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        baseline = file("lint-baseline.xml")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21

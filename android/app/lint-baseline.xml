@@ -1,0 +1,2464 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 8.12.3" type="baseline" client="gradle" dependencies="false" name="AGP (8.12.3)" variant="all" version="8.12.3">
+
+    <issue
+        id="ExifInterface"
+        message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead"
+        errorLine1="            when (android.media.ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="105"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="ExifInterface"
+        message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead"
+        errorLine1="            when (android.media.ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {"
+        errorLine2="                                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="105"
+            column="92"/>
+    </issue>
+
+    <issue
+        id="ExifInterface"
+        message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead"
+        errorLine1="            when (android.media.ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {"
+        errorLine2="                                                                                                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="105"
+            column="137"/>
+    </issue>
+
+    <issue
+        id="ExifInterface"
+        message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead"
+        errorLine1="                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="106"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ExifInterface"
+        message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead"
+        errorLine1="                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="107"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ExifInterface"
+        message="Avoid using `android.media.ExifInterface`; use `androidx.exifinterface.media.ExifInterface` instead"
+        errorLine1="                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="108"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="OldTargetApi"
+        message="Not targeting the latest versions of Android; compatibility modes apply. Consider testing and updating this version. Consult the `android.os.Build.VERSION_CODES` javadoc for details."
+        errorLine1="        targetSdk = 36"
+        errorLine2="        ~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="33"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UnusedAttribute"
+        message="Attribute `enableOnBackInvokedCallback` is only used in API level 33 and higher (current min is 26)"
+        errorLine1="        android:enableOnBackInvokedCallback=&quot;true&quot;"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="29"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UnusedAttribute"
+        message="Attribute `targetCellHeight` is only used in API level 31 and higher (current min is 26)"
+        errorLine1="    android:targetCellHeight=&quot;2&quot;"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/xml/tonight_widget_info.xml"
+            line="14"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="UnusedAttribute"
+        message="Attribute `targetCellWidth` is only used in API level 31 and higher (current min is 26)"
+        errorLine1="    android:targetCellWidth=&quot;4&quot;"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/xml/tonight_widget_info.xml"
+            line="15"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/locali/&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="96"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/passaggi&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="97"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/bacheca&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="98"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/persone&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="99"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/avvisi&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="100"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/verifica-whatsapp&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="101"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/organizzatori&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="102"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:pathPrefix=&quot;/raccolte&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="103"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:path=&quot;/mappa&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="104"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:path=&quot;/calendario&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="105"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:path=&quot;/biglietti&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="106"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:path=&quot;/proponi-evento&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="108"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:path=&quot;/app/auth/magic&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="109"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;https&quot; android:host=&quot;eventi.fabiodalez.it&quot; android:path=&quot;/app/sponsorizzazioni/ritorno&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="111"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;incitta&quot; android:host=&quot;auth&quot; android:pathPrefix=&quot;/magic&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="122"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="IntentFilterUniqueDataAttributes"
+        message="Consider splitting data tag into multiple tags with individual attributes to avoid confusion"
+        errorLine1="                &lt;data android:scheme=&quot;incitta&quot; android:host=&quot;auth&quot; android:path=&quot;/verify-email&quot; />"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="123"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="SpecifyJobSchedulerIdRange"
+        message="Specify a valid range of job id&apos;s for `WorkManager` to use."
+        errorLine1="class CalendarSyncJob : JobService() {"
+        errorLine2="      ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/calendar/CalendarSyncJob.kt"
+            line="9"
+            column="7"/>
+    </issue>
+
+    <issue
+        id="ConfigurationScreenWidthHeight"
+        message="Using Configuration.screenHeightDp instead of LocalWindowInfo.current.containerSize"
+        errorLine1="    val maxHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 48.dp"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/RichScreens.kt"
+            line="911"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="internal fun CatalogNumberField(value: String, onChange: (String) -> Unit, label: String, errors: FormErrors, field: String, help: String? = null, decimal: Boolean = false, modifier: Modifier = Modifier.fillMaxWidth()) {"
+        errorLine2="                                                                                                                                                                             ~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/editorial/catalog/CatalogFields.kt"
+            line="71"
+            column="174"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Optional Modifier parameter should have a default value of `Modifier`"
+        errorLine1="internal fun CatalogNumberField(value: String, onChange: (String) -> Unit, label: String, errors: FormErrors, field: String, help: String? = null, decimal: Boolean = false, modifier: Modifier = Modifier.fillMaxWidth()) {"
+        errorLine2="                                                                                                                                                                             ~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/editorial/catalog/CatalogFields.kt"
+            line="71"
+            column="174"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Optional Modifier parameter should have a default value of `Modifier`"
+        errorLine1="    modifier: Modifier = Modifier.fillMaxWidth(),"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/management/common/FormScaffold.kt"
+            line="79"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="    modifier: Modifier = Modifier.fillMaxWidth(),"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/management/profile/ProfileFields.kt"
+            line="57"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Optional Modifier parameter should have a default value of `Modifier`"
+        errorLine1="    modifier: Modifier = Modifier.fillMaxWidth(),"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/management/profile/ProfileFields.kt"
+            line="57"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Optional Modifier parameter should have a default value of `Modifier`"
+        errorLine1="    modifier: Modifier = Modifier.fillMaxWidth(),"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/management/common/RichTextField.kt"
+            line="40"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="MutableCollectionMutableState"
+        message="Creating a MutableState object with a mutable collection type"
+        errorLine1="    var selected by rememberSaveable(session?.user?.id) { mutableStateOf(arrayListOf&lt;Long>()) }"
+        errorLine2="                                                          ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/TonightWizard.kt"
+            line="44"
+            column="59"/>
+    </issue>
+
+    <issue
+        id="DiscouragedApi"
+        message="Fixed screen orientations will be ignored in most cases, starting from Android 16. Android is moving toward a model where apps are expected to adapt to various orientations, display sizes, and aspect ratios."
+        errorLine1="            android:screenOrientation=&quot;sensorLandscape&quot;"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="72"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;momento&quot; is a common misspelling; did you mean &quot;memento&quot;?"
+        errorLine1="    &lt;string name=&quot;auth_server_unavailable&quot;>Il servizio di accesso non è disponibile al momento. Riprova tra poco.&lt;/string>"
+        errorLine2="                                                                                       ~~~~~~~">
+        <location
+            file="src/main/res/values/auth.xml"
+            line="9"
+            column="88"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;possibile&quot; is a common misspelling; did you mean &quot;possible&quot;?"
+        errorLine1="    &lt;string name=&quot;cp_errors_generic&quot; formatted=&quot;false&quot;>Non è stato possibile completare l’operazione. Riprova.&lt;/string>"
+        errorLine2="                                                                   ~~~~~~~~~">
+        <location
+            file="src/main/res/values/carpool.xml"
+            line="200"
+            column="68"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;comando&quot; is a common misspelling; did you mean &quot;commando&quot;?"
+        errorLine1="    &lt;string name=&quot;system_operations_tasks_intro&quot;>Elenco letto dallo scheduler reale. Espressioni, prossimi controlli e storico sono in UTC. Aprire questa pagina non esegue nessun comando.&lt;/string>"
+        errorLine2="                                                                                                                                                                                   ~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_system.xml"
+            line="158"
+            column="180"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;Possibile&quot; is a common misspelling; did you mean &quot;Possible&quot;?"
+        errorLine1="    &lt;string name=&quot;editorial_application_duplicate&quot;>Possibile doppione&lt;/string>"
+        errorLine2="                                                   ~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_venues.xml"
+            line="184"
+            column="52"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;momento&quot; is a common misspelling; did you mean &quot;memento&quot;?"
+        errorLine1="    &lt;string name=&quot;management_dates_agenda_starts&quot;>Inizio del momento in programma&lt;/string>"
+        errorLine2="                                                             ~~~~~~~">
+        <location
+            file="src/main/res/values/management_dates.xml"
+            line="111"
+            column="62"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;momento&quot; is a common misspelling; did you mean &quot;memento&quot;?"
+        errorLine1="    &lt;string name=&quot;management_dates_agenda_ends&quot;>Fine del momento in programma&lt;/string>"
+        errorLine2="                                                         ~~~~~~~">
+        <location
+            file="src/main/res/values/management_dates.xml"
+            line="112"
+            column="58"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;momento&quot; is a common misspelling; did you mean &quot;memento&quot;?"
+        errorLine1="    &lt;string name=&quot;management_events_publish_confirm&quot;>Da questo momento l’evento è visibile a chi cerca cosa fare in città.&lt;/string>"
+        errorLine2="                                                               ~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="37"
+            column="64"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;possibile&quot; is a common misspelling; did you mean &quot;possible&quot;?"
+        errorLine1="    &lt;string name=&quot;management_checkin_queued&quot;>%1$s · lettura in attesa di rete: verrà inviata appena possibile.&lt;/string>"
+        errorLine2="                                                                                                    ~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="178"
+            column="101"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;momento&quot; is a common misspelling; did you mean &quot;memento&quot;?"
+        errorLine1="    &lt;string name=&quot;management_settings_cancellation&quot;>Ultimo momento per annullare&lt;/string>"
+        errorLine2="                                                           ~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="214"
+            column="60"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;momento&quot; is a common misspelling; did you mean &quot;memento&quot;?"
+        errorLine1="    &lt;string name=&quot;reviews_closed&quot;>Al momento non puoi recensire questa scheda. Chi la gestisce non può recensirla.&lt;/string>"
+        errorLine2="                                     ~~~~~~~">
+        <location
+            file="src/main/res/values/reviews.xml"
+            line="13"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="Typos"
+        message="&quot;momento&quot; is a common misspelling; did you mean &quot;memento&quot;?"
+        errorLine1="    &lt;string name=&quot;comments_unavailable_account&quot;>Al momento il tuo account non può commentare né lasciare reazioni.&lt;/string>"
+        errorLine2="                                                   ~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="272"
+            column="52"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;giorni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;calendar_days&quot;>%1$d giorni&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/calendar_search.xml"
+            line="15"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;follower&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;community_counts&quot;>%1$d follower · %2$d seguiti&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/community.xml"
+            line="91"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;persone&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;community_attendance_count&quot;>%1$d persone partecipano&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/community.xml"
+            line="108"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_seo_code_too_long&quot;>Al massimo %1$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_analytics.xml"
+            line="31"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;scelte&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_misses_selected&quot;>%1$d scelte&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_analytics.xml"
+            line="59"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;ricerche&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_misses_bulk_title&quot;>Eliminare %1$d ricerche?&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_analytics.xml"
+            line="62"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;utilizzi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_catalog_row_usage&quot;>%1$d utilizzi&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_catalog.xml"
+            line="50"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;risultati&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_list_total&quot;>%1$d risultati&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_common.xml"
+            line="43"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_reason_help&quot;>Da %1$d a %2$d caratteri. Resta nel registro.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_common.xml"
+            line="51"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_reason_too_short&quot;>Scrivi almeno %1$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_common.xml"
+            line="52"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_reason_too_long&quot;>Al massimo %1$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_common.xml"
+            line="53"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;ed_carpool_capacity_summary&quot;>%1$d posti offerti · %2$d richieste complessive&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_community.xml"
+            line="77"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;tentativi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;ed_carpool_delivery_row&quot;>#%1$d · Utente #%2$d · %3$d tentativi&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_community.xml"
+            line="86"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;sul&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;ed_carpool_ride_open&quot;>Apri il passaggio #%1$d sul sito&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_community.xml"
+            line="122"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_ee_short_description_hint&quot;>Compare nelle card e nelle anteprime. Al massimo %1$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="32"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;della&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_ee_gallery_photo&quot;>Foto %1$d della galleria&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="49"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;date&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_ee_date_refs_truncated&quot;>Qui ci sono solo le prossime %1$d date: le altre sono nella sezione «Date».&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="108"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;voci&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_ee_facts_hint&quot;>Al massimo %1$d voci, per esempio «Durata: 90 minuti».&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="123"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;collegamenti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_ee_links_hint&quot;>Al massimo %1$d collegamenti.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="125"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;date&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_events_dates_count&quot;>%1$d date&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="25"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;selezionati&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_events_selected&quot;>%1$d selezionati&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="33"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;eventi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_events_bulk_title&quot;>Eliminare %1$d eventi?&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="37"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;date&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_events_cancel_text&quot;>Si annullano anche le date future: %1$d date, salvate da %2$d persone, che riceveranno l’avviso.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="94"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;moderation_report_unsaved&quot;>Le note oltre %1$d caratteri non si salvano.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_moderation.xml"
+            line="47"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;stelle&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;moderation_review_rating&quot;>%1$d stelle su 5&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_moderation.xml"
+            line="58"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;moderation_review_note_optional&quot;>Facoltativo; se lo scrivi, da %1$d a %2$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_moderation.xml"
+            line="70"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;moderation_review_note_required&quot;>Obbligatorio per rifiutare: da %1$d a %2$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_moderation.xml"
+            line="71"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;campagne&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_promo_delete_selected_confirm&quot;>Elimino %1$d campagne. Restano nel database con i loro numeri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_promotion.xml"
+            line="46"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;visualizzazioni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_promo_row_numbers&quot;>%1$s · %2$d visualizzazioni · %3$d aperture · %4$s&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_promotion.xml"
+            line="53"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;per&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_promo_progress_bar&quot;>Consegnate al %1$d per cento&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_promotion.xml"
+            line="164"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;visualizzazioni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_promo_grant_numbers&quot;>%1$d visualizzazioni · %2$d aperture&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_promotion.xml"
+            line="179"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;mesi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_promo_price_delete_confirm&quot;>La voce «%1$s, %2$d mesi» sparisce dal listino. Gli ordini già fatti non cambiano.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_promotion.xml"
+            line="198"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;config_newsletter_count&quot;>%1$d su %2$d caratteri&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_settings.xml"
+            line="89"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;passaggi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;config_redirects_hits&quot;>%1$d passaggi&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_settings.xml"
+            line="141"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;minuti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;config_cache_ttl&quot;>Durata delle copie: %1$d minuti&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_settings.xml"
+            line="163"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;editorial_venues_counter&quot;>%1$d su %2$d caratteri&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_venues.xml"
+            line="11"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;date&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;google_calendar_synced&quot;>Google collegato: %1$d date sincronizzate. Aggiornamento: %2$s.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/google_calendar.xml"
+            line="8"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;analytics_channel_counter&quot;>%1$d su %2$d caratteri&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_analytics.xml"
+            line="179"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;inviti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;collaborators_invite_limits&quot;>Al massimo %1$d inviti l’ora e %2$d al giorno, contando anche quelli mandati dal sito e i reinvii.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_collaborators.xml"
+            line="26"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;giorni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;collaborators_resend_confirm&quot;>Parte un nuovo messaggio con un collegamento valido altri %1$d giorni; quello di prima smette di funzionare.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_collaborators.xml"
+            line="32"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_dates_capacity&quot;>%1$d posti liberi su %2$d&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_dates.xml"
+            line="17"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_dates_capacity_left&quot;>%1$d posti liberi&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_dates.xml"
+            line="18"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;eventi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_events_count&quot;>%1$d eventi&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="23"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_events_capacity&quot;>%1$d posti liberi su %2$d&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="79"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_events_capacity_total&quot;>%1$d posti&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="80"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;righe&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_events_facts_hint&quot;>Le cose che la gente chiede sempre: a che ora si apre, quanto dura, da che età. Fino a %1$d righe.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="217"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;stelle&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;feedback_rating&quot;>%1$d stelle su 5&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_feedback.xml"
+            line="53"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;giorni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;overview_recent_views_description&quot;>Le schede più aperte negli ultimi %1$d giorni.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_overview.xml"
+            line="46"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;della&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;profile_gallery_photo&quot;>Foto %1$d della galleria&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="80"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;righe&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;profile_rows_max&quot;>Al massimo %1$d righe.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="134"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;indicazioni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;profile_transit_help&quot;>Fino a %1$d indicazioni: il mezzo e, nel testo, la linea e la fermata.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="148"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;righe&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;profile_info_help&quot;>Fino a %1$d righe brevi: un’etichetta e un valore (Guardaroba · Gratuito).&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="163"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;giorni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;profile_contact_pending&quot;>In attesa di conferma: chi legge %1$s deve aprire il collegamento ricevuto per email, valido %2$d giorni. Finché il recapito non è confermato, il modulo non compare sulla pagina pubblica.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="221"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;giorni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;profile_notice_lead&quot;>Arriva una volta sola a chi segue il locale con le notifiche accese e compare sulla scheda pubblica fino alla data indicata (o per un mese). Uno ogni %1$d giorni.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="225"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;giorni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;profile_notice_confirm_text&quot;>Parte subito verso chi ti segue e non si può ritirare. Il prossimo potrai mandarlo fra %1$d giorni.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="238"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;pixel&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;register_image_chosen&quot;>Immagine scelta: %1$d×%2$d pixel&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_registration.xml"
+            line="103"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;application_password_hint&quot;>Almeno %1$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_registration.xml"
+            line="139"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;application_password_short&quot;>La password deve avere almeno %2$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_registration.xml"
+            line="145"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;caratteri&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;claim_message_short&quot;>Scrivi almeno %1$d caratteri: servono a verificare che il locale è tuo.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_registration.xml"
+            line="147"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;serate&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;social_too_many&quot;>Al massimo %1$d serate per pacchetto.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_social.xml"
+            line="88"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;per&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;sponsorships_progress_label&quot;>Avanzamento: %1$d per cento&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_sponsorships.xml"
+            line="68"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;letture&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_pending&quot;>%1$d letture da verificare&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="8"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;messaggi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_message_hint&quot;>Arriva per email (e nell’app) a chi ha un posto confermato per questa data. Massimo %1$d messaggi al giorno per data: è un avviso di servizio, non una newsletter.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="85"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;biglietti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_offline_loaded&quot;>Elenco scaricato alle %1$s: %2$d biglietti&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="110"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_seats&quot;>%1$d/%2$d posti occupati&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="127"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_seats_unlimited&quot;>%1$d posti occupati, senza limite&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="128"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;domande&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_questions_hint&quot;>Fino a %1$d domande, per esempio la taglia della maglietta o l’età dei bambini. Chiedi solo ciò che serve davvero e non dati sulla salute se puoi evitarlo: le risposte le vede chi gestisce la data e si cancellano 30 giorni dopo l’evento.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="222"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;destinatari&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_messages_line&quot;>%1$s · %2$s · %3$d destinatari&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="237"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;messaggi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;management_messages_today&quot;>Nelle ultime 24 ore: %1$d messaggi su %2$d.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="238"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;contributi&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;reviews_count&quot;>%1$d contributi approvati&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/reviews.xml"
+            line="6"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;reazioni&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;comments_reaction_count&quot;>%1$d reazioni&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="41"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;posti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;ticket_remaining&quot;>%1$d posti disponibili&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/ticketing.xml"
+            line="34"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;biglietti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;ticket_limit&quot;>Massimo %1$d biglietti attivi per account, inclusa la lista d’attesa.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/ticketing.xml"
+            line="35"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;appuntamenti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;tonight_count&quot;>%1$d appuntamenti&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/tonight.xml"
+            line="2"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;minuti&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;tonight_soon_help&quot;>Iniziano da adesso entro %1$d minuti, non sono già iniziati.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/tonight.xml"
+            line="11"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="StringFormatCount"
+        message="Formatting string &apos;`application_password_short`&apos; is not referencing numbered arguments [1]"
+        errorLine1="    &lt;string name=&quot;application_password_short&quot;>La password deve avere almeno %2$d caratteri.&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_registration.xml"
+            line="145"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableLongStateOf` instead of `mutableStateOf`"
+        errorLine1="    var recipient by rememberSaveable(case.id) { mutableStateOf(if (case.people.size == 1) case.people.first().id else 0L) }"
+        errorLine2="                                                 ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/editorial/community/CarpoolScreens.kt"
+            line="372"
+            column="50"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="    var dayRetry by remember(selected) { mutableStateOf(0) }"
+        errorLine2="                                         ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/RichScreens.kt"
+            line="752"
+            column="42"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
+        errorLine1="    var naturalRatio by remember(url, revealKey) { mutableStateOf(3f / 4f) }"
+        errorLine2="                                                   ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/RichScreens.kt"
+            line="1250"
+            column="52"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.calendar_sync_help` appears to be unused"
+        errorLine1="    &lt;string name=&quot;calendar_sync_help&quot;>Un calendario dedicato sul telefono, visibile nella tua app Calendario. Si aggiorna tramite inCittà, senza link pubblici. Non viene caricato sul tuo account Google.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/calendar_search.xml"
+            line="13"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.calendar_subscribe_google` appears to be unused"
+        errorLine1="    &lt;string name=&quot;calendar_subscribe_google&quot;>Collega a Google Calendar&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/calendar_search.xml"
+            line="19"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.calendar_copy_link` appears to be unused"
+        errorLine1="    &lt;string name=&quot;calendar_copy_link&quot;>Copia il link di abbonamento&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/calendar_search.xml"
+            line="20"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.calendar_link_copied` appears to be unused"
+        errorLine1="    &lt;string name=&quot;calendar_link_copied&quot;>Link copiato&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/calendar_search.xml"
+            line="21"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.community_login` appears to be unused"
+        errorLine1="    &lt;string name=&quot;community_login&quot;>Accedi&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/community.xml"
+            line="10"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.community_recent` appears to be unused"
+        errorLine1="    &lt;string name=&quot;community_recent&quot;>Consigli recenti&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/community.xml"
+            line="15"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.community_avatar` appears to be unused"
+        errorLine1="    &lt;string name=&quot;community_avatar&quot;>Scegli foto profilo&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/community.xml"
+            line="71"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.community_loading` appears to be unused"
+        errorLine1="    &lt;string name=&quot;community_loading&quot;>Caricamento&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/community.xml"
+            line="74"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.membership_unknown` appears to be unused"
+        errorLine1="    &lt;string name=&quot;membership_unknown&quot;>Tessera: informazione non dichiarata&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial.xml"
+            line="32"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_analytics_profile_loading` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_analytics_profile_loading&quot;>Cerco…&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_analytics.xml"
+            line="26"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_analytics_export_report` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_analytics_export_report&quot;>Scarica il rapporto in Excel&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_analytics.xml"
+            line="27"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_seo_open` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_seo_open&quot;>Apri&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_analytics.xml"
+            line="37"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_seo_issues_count` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_seo_issues_count&quot;>%1$d da sistemare&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_analytics.xml"
+            line="39"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_bell_page_more` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_bell_page_more&quot;>Mostra le altre&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_calendar.xml"
+            line="41"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.ed_carpool_open_case_label` appears to be unused"
+        errorLine1="    &lt;string name=&quot;ed_carpool_open_case_label&quot;>Apri il caso %1$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_community.xml"
+            line="75"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.ed_carpool_ride_reference` appears to be unused"
+        errorLine1="    &lt;string name=&quot;ed_carpool_ride_reference&quot;>Passaggio #%1$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_community.xml"
+            line="121"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_ee_close` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_ee_close&quot;>Chiudi&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="147"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_dates_actions` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_dates_actions&quot;>Altre azioni sulla data del %1$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="159"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_events_submissions_help` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_events_submissions_help&quot;>Eventi segnalati da chi visita il sito, da esaminare&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="14"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_events_export_ready` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_events_export_ready&quot;>Il foglio è pronto.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="16"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_events_no_app` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_events_no_app&quot;>Sul telefono non c’è un’app per aprire questo file.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="20"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_events_select_help` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_events_select_help&quot;>Tieni premuto su un evento per sceglierne più d’uno.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="34"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_events_filter_quality` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_events_filter_quality&quot;>Da guardare&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="50"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_events_action_more` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_events_action_more&quot;>Altre azioni&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="81"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_events_web_hint` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_events_web_hint&quot;>Si apre nel pannello sul sito.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_events.xml"
+            line="82"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.moderation_comment_meta` appears to be unused"
+        errorLine1="    &lt;string name=&quot;moderation_comment_meta&quot;>%1$s · %2$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_moderation.xml"
+            line="82"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.config_web_only` appears to be unused"
+        errorLine1="    &lt;string name=&quot;config_web_only&quot;>Questa parte si cambia solo dal sito: contiene credenziali o codice.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_settings.xml"
+            line="22"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.config_scripts_has_code` appears to be unused"
+        errorLine1="    &lt;string name=&quot;config_scripts_has_code&quot;>Con codice&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_settings.xml"
+            line="101"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.config_redirects_added` appears to be unused"
+        errorLine1="    &lt;string name=&quot;config_redirects_added&quot;>Indirizzo aggiunto.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_settings.xml"
+            line="135"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_social_time_invalid` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_social_time_invalid&quot;>Scrivi l’ora come 09:00.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_social.xml"
+            line="92"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.editorial_users_check_fields` appears to be unused"
+        errorLine1="    &lt;string name=&quot;editorial_users_check_fields&quot;>Controlla i campi segnati.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_users.xml"
+            line="114"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.analytics_period_selected` appears to be unused"
+        errorLine1="    &lt;string name=&quot;analytics_period_selected&quot;>%1$s, periodo scelto&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_analytics.xml"
+            line="24"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.analytics_period_custom` appears to be unused"
+        errorLine1="    &lt;string name=&quot;analytics_period_custom&quot;>Date scelte&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_analytics.xml"
+            line="25"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.analytics_more` appears to be unused"
+        errorLine1="    &lt;string name=&quot;analytics_more&quot;>Mostra altri&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_analytics.xml"
+            line="34"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.analytics_open_table` appears to be unused"
+        errorLine1="    &lt;string name=&quot;analytics_open_table&quot;>Apri la tabella&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_analytics.xml"
+            line="117"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.analytics_table_row` appears to be unused"
+        errorLine1="    &lt;string name=&quot;analytics_table_row&quot;>Riga %1$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_analytics.xml"
+            line="131"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.event_picker_poster` appears to be unused"
+        errorLine1="    &lt;string name=&quot;event_picker_poster&quot;>Locandina di %1$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_analytics.xml"
+            line="169"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_confirm` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_confirm&quot;>Conferma&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_common.xml"
+            line="10"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_datetime_date` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_datetime_date&quot;>Data&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_common.xml"
+            line="20"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_datetime_none` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_datetime_none&quot;>Non indicata&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_common.xml"
+            line="24"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_image_pick` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_image_pick&quot;>Scegli un’immagine&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_common.xml"
+            line="28"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_events_count` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_events_count&quot;>%1$d eventi&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="23"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_events_more_actions` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_events_more_actions&quot;>Altre azioni&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="55"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_events_source` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_events_source&quot;>Provenienza&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="81"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_events_unknown` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_events_unknown&quot;>Non so&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_events.xml"
+            line="193"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.feedback_reply_from` appears to be unused"
+        errorLine1="    &lt;string name=&quot;feedback_reply_from&quot;>Risposta di %1$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_feedback.xml"
+            line="57"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_home_error` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_home_error&quot;>Non sono riuscito a caricare i tuoi locali e le tue organizzazioni.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_home.xml"
+            line="8"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.overview_refreshing` appears to be unused"
+        errorLine1="    &lt;string name=&quot;overview_refreshing&quot;>Aggiorno il riepilogo&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_overview.xml"
+            line="6"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.plurals.profile_status_closures` appears to be unused"
+        errorLine1="    &lt;plurals name=&quot;profile_status_closures&quot;>"
+        errorLine2="             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="38"
+            column="14"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.profile_status_membership` appears to be unused"
+        errorLine1="    &lt;string name=&quot;profile_status_membership&quot;>tessera richiesta&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="50"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.profile_municipality_search` appears to be unused"
+        errorLine1="    &lt;string name=&quot;profile_municipality_search&quot;>Cerca il comune&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_profile.xml"
+            line="105"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.social_picked` appears to be unused"
+        errorLine1="    &lt;string name=&quot;social_picked&quot;>Scelta&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_social.xml"
+            line="58"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.sponsorships_lead` appears to be unused"
+        errorLine1="    &lt;string name=&quot;sponsorships_lead&quot;>Metti in evidenza i tuoi eventi sul sito e nell’app: scegli l’evento, dove compare e per quanto tempo.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_sponsorships.xml"
+            line="6"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.sponsorships_next_date` appears to be unused"
+        errorLine1="    &lt;string name=&quot;sponsorships_next_date&quot;>Prossima data: %1$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_sponsorships.xml"
+            line="88"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.sponsorships_daily` appears to be unused"
+        errorLine1="    &lt;string name=&quot;sponsorships_daily&quot;>Valori giorno per giorno&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_sponsorships.xml"
+            line="150"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_capacity` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_capacity&quot;>Disponibilità e ingressi&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="19"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.management_attended` appears to be unused"
+        errorLine1="    &lt;string name=&quot;management_attended&quot;>Ingressi registrati: %1$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/management_ticketing.xml"
+            line="20"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.profile_title` appears to be unused"
+        errorLine1="    &lt;string name=&quot;profile_title&quot;>Il mio profilo&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/profile.xml"
+            line="3"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.email_verification_required` appears to be unused"
+        errorLine1="    &lt;string name=&quot;email_verification_required&quot;>Conferma il tuo indirizzo email per continuare.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="263"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.ticket_name` appears to be unused"
+        errorLine1="    &lt;string name=&quot;ticket_name&quot;>Nome e cognome partecipante %1$d&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/ticketing.xml"
+            line="37"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.ticket_terms` appears to be unused"
+        errorLine1="    &lt;string name=&quot;ticket_terms&quot;>Confermo i nominativi e accetto che siano comunicati al locale per gestire prenotazione e ingresso. Non è un consenso marketing.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/ticketing.xml"
+            line="41"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.ticket_active` appears to be unused"
+        errorLine1="    &lt;string name=&quot;ticket_active&quot;>PRENOTAZIONI&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/ticketing.xml"
+            line="56"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.tonight_edit` appears to be unused"
+        errorLine1="    &lt;string name=&quot;tonight_edit&quot;>Cambia le scelte&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/tonight.xml"
+            line="31"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.tonight_all` appears to be unused"
+        errorLine1="    &lt;string name=&quot;tonight_all&quot;>Mostra tutti gli eventi&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/tonight.xml"
+            line="32"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.tonight_order` appears to be unused"
+        errorLine1="    &lt;string name=&quot;tonight_order&quot;>In ordine di inizio, senza posizioni acquistate o interessi dedotti.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/tonight.xml"
+            line="33"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.tonight_empty` appears to be unused"
+        errorLine1="    &lt;string name=&quot;tonight_empty&quot;>Questa combinazione non trova una serata. Cambia zona, budget o categorie: non aggiungiamo risultati incompatibili.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/tonight.xml"
+            line="34"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="TypographyDashes"
+        message="Replace &quot;-&quot; with an &quot;en dash&quot; character (–, &amp;#8211;) ?"
+        errorLine1="    &lt;string name=&quot;editorial_ee_exdates_hint&quot;>Una data per riga, per esempio 2026-12-25.&lt;/string>"
+        errorLine2="                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/editorial_eventeditor.xml"
+            line="69"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="IconLocation"
+        message="Found bitmap drawable `res/drawable/event_concert_placeholder.jpg` in densityless folder">
+        <location
+            file="src/main/res/drawable/event_concert_placeholder.jpg"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="    return Uri.parse(&quot;https://calendar.google.com/calendar/render&quot;).buildUpon()"
+        errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/CalendarLinks.kt"
+            line="39"
+            column="12"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="    val savedSelection = remember(session?.user?.id) { Uri.parse(&quot;https://local.invalid/?${NativeCalendar.selection(context).orEmpty()}&quot;) }"
+        errorLine2="                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/CalendarSubscriptionPanel.kt"
+            line="37"
+            column="56"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="        val url = Uri.parse(BuildConfig.API_BASE_URL).buildUpon().path(&quot;/eventi.ics&quot;).clearQuery()"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/CalendarSubscriptionPanel.kt"
+            line="181"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                context.startActivity(Intent(context, MainActivity::class.java).setData(Uri.parse(&quot;incitta://account&quot;))"
+        errorLine2="                                                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/CalendarSubscriptionPanel.kt"
+            line="190"
+            column="89"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                    val target = Uri.parse(link)"
+        errorLine2="                                 ~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/CalendarSubscriptionPanel.kt"
+            line="210"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                    check(target.scheme == &quot;https&quot; &amp;&amp; target.host == Uri.parse(BuildConfig.API_BASE_URL).host)"
+        errorLine2="                                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/CalendarSubscriptionPanel.kt"
+            line="211"
+            column="70"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                val uri = android.net.Uri.parse(url)"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/EditorialInformation.kt"
+            line="120"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="        OutlinedIconButton(onClick = { open(Uri.parse(&quot;https://wa.me/&quot;).buildUpon().appendQueryParameter(&quot;text&quot;, &quot;$title $url&quot;).build()) }, modifier = Modifier.size(48.dp), shape = ControlShape, border = border) {"
+        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/EventShareActions.kt"
+            line="48"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="        OutlinedIconButton(onClick = { open(Uri.parse(&quot;https://t.me/share/url&quot;).buildUpon().appendQueryParameter(&quot;url&quot;, url).appendQueryParameter(&quot;text&quot;, title).build()) }, modifier = Modifier.size(48.dp), shape = ControlShape, border = border) {"
+        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/EventShareActions.kt"
+            line="51"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="        OutlinedIconButton(onClick = { open(Uri.parse(&quot;mailto:?subject=${Uri.encode(title)}&amp;body=${Uri.encode(&quot;$title\n\n$url&quot;)}&quot;), email = true) }, modifier = Modifier.size(48.dp), shape = ControlShape, border = border) {"
+        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/EventShareActions.kt"
+            line="54"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Bitmap.scale` instead?"
+        errorLine1="                bitmap = android.graphics.Bitmap.createScaledBitmap(decoded, plan.width, plan.height, true).also { if (it !== decoded) decoded.recycle() }"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="123"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="                val flat = android.graphics.Bitmap.createBitmap(bitmap.width, bitmap.height, android.graphics.Bitmap.Config.ARGB_8888)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/management/ImageUpload.kt"
+            line="133"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                val uri = android.net.Uri.parse(url)"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/InCittaApp.kt"
+            line="128"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            data = Uri.parse(noticeTarget(ManagementNoticeTarget.fromPush(message.data), message.data[&quot;url&quot;] ?: &quot;&quot;))"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/notifications/InCittaMessagingService.kt"
+            line="33"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            data = Uri.parse(noticeTarget(ManagementNoticeTarget.fromPush(message.data), message.data[&quot;url&quot;] ?: &quot;&quot;))"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/notifications/InCittaMessagingService.kt"
+            line="33"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        check(prefs.edit().putString(&quot;checkin_pending&quot;, encrypt(json.encodeToString(entries))).commit())"
+        errorLine2="              ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/data/LocalStore.kt"
+            line="87"
+            column="15"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        getSharedPreferences(&quot;network_diagnostics&quot;, MODE_PRIVATE).edit().clear().apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/MainActivity.kt"
+            line="36"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            uri.host == &quot;eventi.fabiodalez.it&quot; || uri.host == android.net.Uri.parse(BuildConfig.API_BASE_URL).host -> {"
+        errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/MainActivity.kt"
+            line="84"
+            column="63"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="        val probe = Intent(Intent.ACTION_VIEW, Uri.parse(&quot;https://example.org&quot;)).addCategory(Intent.CATEGORY_BROWSABLE)"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/MainActivity.kt"
+            line="121"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            saved.edit().putBoolean(&quot;enabled&quot;, true).putLong(&quot;owner&quot;, session.user.id).putString(&quot;query&quot;, query).putLong(&quot;updated&quot;, System.currentTimeMillis()).apply()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/calendar/NativeCalendar.kt"
+            line="116"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs(context).edit().clear().apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/calendar/NativeCalendar.kt"
+            line="123"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                    data = android.net.Uri.parse(item.data.target)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/NotificationSettingsPanel.kt"
+            line="202"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="                    data = android.net.Uri.parse(item.data.target)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/NotificationSettingsPanel.kt"
+            line="202"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                settings(context).edit().remove(&quot;user_id&quot;).apply()"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/notifications/PushRegistration.kt"
+            line="34"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        settings(context).edit().putLong(&quot;user_id&quot;, session.user.id).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/notifications/PushRegistration.kt"
+            line="38"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        settings(context).edit().clear().apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/notifications/PushRegistration.kt"
+            line="61"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/RichScreens.kt"
+            line="1104"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="    val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/ui/RichScreens.kt"
+            line="1125"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="    Intent(Intent.ACTION_VIEW, Uri.parse(url))"
+        errorLine2="                               ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/widget/TonightWidget.kt"
+            line="203"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)"
+        errorLine2="        ^">
+        <location
+            file="src/main/java/it/fabiodalez/incitta/widget/TonightWidget.kt"
+            line="268"
+            column="9"/>
+    </issue>
+
+</issues>

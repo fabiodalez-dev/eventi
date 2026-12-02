@@ -44,6 +44,8 @@ private val FALLBACK = LatLng(45.4064, 11.8768)
  * che non è la porta di un locale (il centro di una città nella redazione,
  * R11); senza, il selettore è quello del locale.
  */
+/* Il listener della mappa non consuma mai il tocco (risponde sempre `false`): serve solo a fermare lo scorrimento della pagina, i clic arrivano alla vista come prima. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
 @Composable
 internal fun VenueLocationPicker(
     lat: Double?,

@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class LocalStore(private val context: Context) {
+class LocalStore(private val context: Context) : SessionStorage {
     private val prefs = context.getSharedPreferences("incitta", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -133,7 +133,7 @@ class LocalStore(private val context: Context) {
 
     internal fun clearBookings() { prefs.edit(commit = true) { remove(KEY_BOOKINGS) } }
 
-    fun readSession(): Session? {
+    override fun readSession(): Session? {
         val encrypted = prefs.getString(KEY_SESSION, null) ?: return null
         return runCatching {
             json.decodeFromString<StoredSession>(decrypt(encrypted)).toSession()
@@ -143,13 +143,15 @@ class LocalStore(private val context: Context) {
         }
     }
 
-    fun writeSession(session: Session) {
-        if (readSession()?.token != session.token) {
+    override fun writeSession(session: Session) {
+        /* Letta una volta sola: ogni lettura è una decifratura con la chiave del Keystore. */
+        val previous = readSession()
+        if (previous?.token != session.token) {
             clearWhatsappRequest()
             clearCarpoolPending()
             it.fabiodalez.incitta.community.WhatsappAutofill.discard()
         }
-        if (readSession()?.user?.id != session.user.id) {
+        if (previous?.user?.id != session.user.id) {
             clearCheckins()
             clearBookings()
             cacheOccurrences(emptyList())
@@ -159,7 +161,7 @@ class LocalStore(private val context: Context) {
         prefs.edit { putString(KEY_SESSION, encrypt(json.encodeToString(stored))) }
     }
 
-    fun clearSession() {
+    override fun clearSession() {
         clearCheckins()
         clearBookings()
         clearWhatsappRequest()

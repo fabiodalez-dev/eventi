@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -57,9 +56,10 @@ internal fun CatalogFormScreen(
     val draft by viewModel.draft.collectAsState()
     val state by viewModel.state.collectAsState()
     val choicesState by viewModel.choices.collectAsState()
-    val context = LocalContext.current
+    /* Le risorse da `LocalResources`, non da `LocalContext`: così il testo si ricompone se cambia la configurazione (lint `LocalContextGetResourceValueCall`). */
+    val resources = androidx.compose.ui.platform.LocalResources.current
     // Gli errori trovati sul telefono vanno sotto i campi come quelli del server.
-    val errors = if (state.problems.isEmpty()) state.errors else FormErrors(fields = state.problems.mapValues { context.getString(it.value) })
+    val errors = if (state.problems.isEmpty()) state.errors else FormErrors(fields = state.problems.mapValues { resources.getString(it.value) })
     val record = state.record.valueOrNull
     val title = when {
         viewModel.isNew -> stringResource(catalogNewLabel(kind))

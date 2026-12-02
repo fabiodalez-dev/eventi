@@ -71,7 +71,8 @@ internal fun EventEditorScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val appContext = LocalContext.current
     val scope = rememberCoroutineScope()
-    val imageError = { e: ImageUploadException -> viewModel.imageError(appContext.getString(imageErrorText(e.reason))) }
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    val imageError = { e: ImageUploadException -> viewModel.imageError(resources.getString(imageErrorText(e.reason))) }
     fun pick(onPicked: (PreparedImage) -> Unit): (android.net.Uri) -> Unit = { uri ->
         scope.launch {
             try { onPicked(withContext(Dispatchers.IO) { prepareImage(appContext, uri) }) } catch (e: ImageUploadException) { imageError(e) }

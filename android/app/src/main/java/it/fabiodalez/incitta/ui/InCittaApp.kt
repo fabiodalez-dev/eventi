@@ -240,11 +240,11 @@ fun InCittaApp(viewModel: MainViewModel) {
             }
         } }
         LaunchedEffect(lifecycle, state.session?.token) {
+            /* Profilo e salvati: al ritorno in primo piano, dopo una push dell'app e poi ogni qualche minuto (`SessionSync`), non più ogni 30 secondi. */
             if (state.session != null) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                while (true) {
+                it.fabiodalez.incitta.data.keepSessionSynchronized(it.fabiodalez.incitta.data.SessionSync.pushes) {
                     viewModel.synchronizeAppearance()
                     viewModel.synchronizeSaved()
-                    kotlinx.coroutines.delay(30_000)
                 }
             }
         }

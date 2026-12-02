@@ -987,6 +987,8 @@ private fun InteractiveMap(
     onMarker: (List<MapPoint>) -> Unit = {},
 ) {
     val context = LocalContext.current
+    /* Da `LocalResources` e non da `LocalContext`: le misure dei segnaposto seguono un cambio di configurazione (lint `LocalContextResourcesRead`). */
+    val displayMetrics = androidx.compose.ui.platform.LocalResources.current.displayMetrics
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val light = isLightTheme
     val positionLabel = androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.map_your_position)
@@ -1025,7 +1027,7 @@ private fun InteractiveMap(
                         groupPositions.clear()
                         groupVenueCounts.clear()
                         userPosition?.let { position ->
-                            map.addMarker(MarkerOptions().position(position).title(positionLabel).icon(iconFactory.fromBitmap(userLocationBitmap(context.resources.displayMetrics))))
+                            map.addMarker(MarkerOptions().position(position).title(positionLabel).icon(iconFactory.fromBitmap(userLocationBitmap(displayMetrics))))
                         }
                         val venueGroups = points.groupBy { point ->
                             "%.5f:%.5f".format(Locale.US, point.lat, point.lng)
@@ -1035,13 +1037,13 @@ private fun InteractiveMap(
                             val screen = map.projection.toScreenLocation(LatLng(point.lat, point.lng))
                             screen.x to screen.y
                         }
-                        val spacing = (markerDiameterDp(venueGroups.size) + 4) * context.resources.displayMetrics.density
+                        val spacing = (markerDiameterDp(venueGroups.size) + 4) * displayMetrics.density
                         clusterMapPoints(screenPoints, spacing).forEach { indices ->
                             val venueGroupCluster = indices.map(venueGroups::get)
                             val group = venueGroupCluster.flatten()
                             val position = LatLng(group.map(MapPoint::lat).average(), group.map(MapPoint::lng).average())
                             val venueCount = venueGroupCluster.size
-                            val icon = iconFactory.fromBitmap(mapMarkerBitmap(venueCount, context.resources.displayMetrics, light))
+                            val icon = iconFactory.fromBitmap(mapMarkerBitmap(venueCount, displayMetrics, light))
                             val marker = map.addMarker(MarkerOptions().position(position).icon(icon))
                             markerGroups[marker.id] = group
                             groupPositions[marker.id] = position
@@ -1068,7 +1070,7 @@ private fun InteractiveMap(
                     this@apply.doOnLayout {
                         val locations = (points.map { LatLng(it.lat, it.lng) } + listOfNotNull(userPosition)).distinctBy { it.latitude to it.longitude }
                         if (locations.size > 1) {
-                            map.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(locations).build(), (48 * context.resources.displayMetrics.density).toInt()))
+                            map.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(locations).build(), (48 * displayMetrics.density).toInt()))
                         } else if (locations.size == 1) {
                             map.moveCamera(CameraUpdateFactory.newLatLngZoom(locations.first(), zoom.coerceAtLeast(14.0)))
                         }
