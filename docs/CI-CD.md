@@ -34,9 +34,14 @@ il mirror GitLab rimane privato. Vedere `docs/PUBLIC-REPOSITORY.md`.
 - Il lucchetto server serializza sia richieste HTTP sia cron/CLI; GitHub non
    cancella un rilascio già in esecuzione per un nuovo push.
 - Backup database obbligatorio più copie private di codice e asset prima di
-   aggiornare; modifiche tracciate sul server fanno fermare il rilascio.
+   aggiornare; modifiche tracciate sul server fanno fermare il rilascio, e così
+   i file non tracciati che occupano un percorso che il commit aggiunge: in
+   entrambi i casi prima di chiudere il sito e senza toccare niente.
 - Breve manutenzione durante installazione dipendenze, migrazioni e cache.
    Dopo verifica di database, migrazioni, rotte e asset, il sito riapre.
+- Un rilascio che fallisce prima delle migrazioni si annulla da sé e riapre il
+   sito sul codice di prima; dalle migrazioni in poi il sito resta chiuso e un
+   controllo di salute avvisa (vedi «Migrazioni e recupero»).
 - Le immagini social di anteprima hanno un URL versionato sul renderer e sui
    dati: un aggiornamento non riusa il vecchio file nella cache del browser.
 - I pacchetti ZIP già generati sono documenti storici: per un nuovo layout usa
@@ -64,10 +69,18 @@ prima le nuove colonne, distribuire il codice, rimuovere le vecchie in un
 rilascio successivo. La suite prova installazione, rollback e nuova migrazione.
 Non usare `migrate:fresh`, il seeder generale o rollback automatici in produzione.
 
-In caso di errore dopo l'inizio delle modifiche il sito **resta in manutenzione**:
-non viene esposto uno schema parzialmente aggiornato. Il cron non riprova a
-modificare un sito già in manutenzione. Esaminare prima i log di GitHub e
-`storage/logs`, poi `artisan migrate:status`; non eseguire `up` alla cieca.
+Cosa succede quando un passo del rilascio fallisce dipende da dove:
+
+| Dove si ferma | Stato del sito | Cosa fare |
+|---|---|---|
+| Controlli e backup, prima di `artisan down` (manifesto, asset, modifiche tracciate, file non tracciati in collisione) | aperto, niente toccato | togliere la causa: il giro successivo riparte da solo |
+| `git merge --ff-only` | riaperto subito, se commit e file tracciati sono quelli di prima | come sopra |
+| `composer install`, recupero o estrazione degli asset | riaperto sul codice di prima: `git reset --keep`, `composer install` sul lock di prima, `build.tar.gz` dello snapshot, `deploy:verify` | leggere `storage/app/private/release-failed.json`; il giro automatico riprova lo stesso commit dopo 15 minuti |
+| `migrate` e passi successivi, oppure un annullamento che non riesce | **resta in manutenzione** | intervento a mano, vedi RUNBOOK |
+
+Dalle migrazioni in poi il sito **resta in manutenzione** per scelta: non viene esposto uno schema parzialmente aggiornato, e un ritorno automatico al database di prima cancellerebbe le prenotazioni arrivate nel frattempo. Il cron non riprova a modificare un sito già in manutenzione. A sito chiuso lo scheduler esegue comunque `health:check` (`evenInMaintenanceMode()`), e il controllo «Sito in manutenzione» diventa rosso dopo dieci minuti: l'allarme parte per email, senza passare dalla coda, e dice a quale passo si è fermato il rilascio. Coda e comandi schedulati in quel frangente non vengono giudicati, perché a sito chiuso sono fermi per costruzione. Esaminare prima `release-failed.json`, i log di GitHub e `storage/logs`, poi `artisan migrate:status`; non eseguire `up` alla cieca. La procedura passo per passo è in [RUNBOOK](RUNBOOK.md), «Il sito è rimasto in manutenzione dopo un rilascio».
+
+Un limite da conoscere: gli allarmi di salute hanno un freno di un'ora fra un'email e la successiva (`config/health.php`). Se un altro controllo ha già avvisato da meno di un'ora, quello sulla manutenzione arriva allo scadere del freno, non al decimo minuto.
 
 Backup di codice/asset: `storage/app/private/releases/<data>-<sha>/`.
 Il database usa il backup Spatie configurato per l'installazione. Questi archivi

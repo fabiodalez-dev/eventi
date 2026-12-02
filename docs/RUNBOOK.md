@@ -45,9 +45,9 @@ Alla fine restano **due cose da fare a mano**, e sono nella schermata finale:
 
 Il marcatore è `storage/app/private/install.lock` (JSON: data, nome
 dell'applicazione, migrazione più recente). Finché c'è, `/installazione`
-risponde **404**. Il deploy non lo tocca mai: `ci.yml` esclude
-`storage/app/private/*` dal `rsync --delete`, la stessa riga che protegge i
-backup.
+risponde **404**. Il deploy non lo tocca mai: `storage/app/private/` è fuori
+dal repository (`.gitignore`) e `deploy:pull` aggiorna solo i file tracciati,
+che è anche ciò che protegge i backup.
 
 Due comportamenti che valgono più del file:
 
@@ -65,8 +65,8 @@ Due comportamenti che valgono più del file:
 - **Marcatore presente, database rotto** → non risponde «già installato»:
   riprova la connessione e mostra una **diagnosi** con `503` — connessione che
   non si apre, database vuoto, oppure tabelle mancanti elencate — e i comandi da
-  dare. Il dettaglio tecnico (PDO, codice errore) sta in
-  `storage/logs/laravel.log` e mai in pagina.
+  dare. Il dettaglio tecnico (PDO, codice errore) sta nel log del giorno
+  (`storage/logs/laravel-AAAA-MM-GG.log`) e mai in pagina.
 
 ### Reinstallare davvero
 
@@ -94,31 +94,99 @@ sviluppo, dove faker c'è.
 
 ## Deploy
 
-Automatico: ogni push su `main` fa partire `.github/workflows/ci.yml`.
+Automatico: ogni push su `main` fa partire `.github/workflows/ci.yml`. Quando lint, analisi statica, test, browser, Lighthouse e Android sono verdi, la CI pubblica gli asset compilati sul ramo `assets` insieme a un manifesto con lo SHA del commit, poi chiama `POST /rilascio`. Da fuori non arriva nessun file: è il server a tirare, con `php artisan deploy:pull` (`app/Console/Commands/DeployCommand.php`). Lo stesso comando gira dallo scheduler ogni cinque minuti con `--if-behind`, perché la chiamata della CI non sempre passa il firewall dell'hosting. Garanzie e limiti stanno in [CI-CD](CI-CD.md).
 
 ```
-quality (pint + phpstan)  ─┐
-                           ├─→ deploy (rsync + migrate + cache + verifica HTTP 200)
-tests (pest su MariaDB)   ─┘
+quality + tests + browser + lighthouse + android ─→ asset e manifesto sul ramo assets ─→ il server esegue deploy:pull
 ```
 
-Il deploy parte **solo se lint, analisi statica e test sono verdi**. Gli asset sono
-compilati dal runner. Il server dispone di Node tramite nvm; la build degli asset rimane in CI. L’import Facebook usa HTTP in PHP e il parser Node, senza Chromium: al cambio di server riconfigurare il runtime come descritto in [FACEBOOK-EVENT-IMPORT](FACEBOOK-EVENT-IMPORT.md) e verificare `php artisan facebook:check`.
+Gli asset sono compilati dal runner e sul server si scaricano soltanto. Il server dispone di Node tramite nvm, ma la build degli asset rimane in CI. L’import Facebook usa HTTP in PHP e il parser Node, senza Chromium: al cambio di server riconfigurare il runtime come descritto in [FACEBOOK-EVENT-IMPORT](FACEBOOK-EVENT-IMPORT.md) e verificare `php artisan facebook:check`.
 
-Deploy manuale (emergenza):
+Cosa fa `deploy:pull`, in ordine, e cosa succede se un passo fallisce:
+
+| Fase | Passi | Se un passo fallisce |
+|---|---|---|
+| Controlli, a sito aperto | manifesto della CI per quel commit, ramo degli asset con soli file statici, nessuna modifica ai file tracciati, nessun file non tracciato nei percorsi che il commit aggiunge | si ferma: niente è stato toccato |
+| Preparazione, a sito aperto | `backup:run --only-db`, `backup:clean`, snapshot in `storage/app/private/releases/<data>-<sha>/` (`code.tar` e `build.tar.gz`), poi `artisan down` | si ferma: sito aperto |
+| Codice, a sito chiuso | `git merge --ff-only`, `composer install --no-dev`, asset estratti in `public/build` | **il rilascio si annulla da sé** e il sito riapre sul codice di prima |
+| Database e cache, a sito chiuso | `migrate --force`, seeder di ruoli e cookie, `schedule-monitor:sync`, `filament:assets`, `optimize`, `queue:restart`, `deploy:verify`, `artisan up` | **il sito resta in manutenzione** e dopo dieci minuti arriva l'allarme |
+
+L'annullamento rimette le cose nell'ordine inverso: `git reset --keep <commit di prima>`, `composer install` sul lock tornato quello di prima (solo se composer era già partito), `build.tar.gz` dello snapshot estratto in `public` (solo se gli asset erano già stati toccati), poi `deploy:verify` e `artisan up`. Si usa `git reset --keep` e non `code.tar` perché toglie i file che il commit nuovo aveva aggiunto, riallinea l'indice e lascia stare la riga che cPanel aggiunge a `public/.htaccess`; `code.tar` resta per un ripristino a mano. Se uno dei passi dell'annullamento non riesce il sito resta chiuso: vale la procedura qui sotto.
+
+Ogni rilascio che non va a buon fine lascia `storage/app/private/release-failed.json` (commit, passo, ora, e se il sito è stato riaperto) e una riga nel log dell'applicazione. Serve perché il rilascio partito dallo scheduler gira in background e il suo output non lo legge nessuno.
+
+### «Il rilascio non parte: file non tracciati»
+
+Sul server c'è un file copiato a mano nello stesso percorso di un file che il commit porta con sé: `git merge --ff-only` si rifiuterebbe di sovrascriverlo. Il rilascio si ferma prima di chiudere il sito e li elenca. Si guardano, si tolgono o si spostano, e il giro successivo dello scheduler rilascia da solo.
+
+```bash
+ssh fabiodalez.it "cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan deploy:pull"   # mostra l'elenco
+ssh fabiodalez.it "cd ~/eventi && git status --short"                                           # tutto ciò che git non conosce
+```
+
+### «Il rilascio è stato annullato, il sito è aperto»
+
+Il sito è sul commit di prima e funziona. Il job «Deploy» della CI è rosso perché `/release-status` non ha mai mostrato lo SHA nuovo.
+
+```bash
+ssh fabiodalez.it "cd ~/eventi && cat storage/app/private/release-failed.json"
+ssh fabiodalez.it "cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan deploy:pull"   # riprova subito, con l'output a video
+```
+
+Il giro automatico non riprova lo stesso commit per quindici minuti (`DEPLOY_RETRY_AFTER_MINUTES`), perché ogni tentativo fa un backup e chiude il sito per qualche decina di secondi. Un commit nuovo, o il comando lanciato a mano come qui sopra, non aspettano.
+
+### «Il sito è rimasto in manutenzione dopo un rilascio»
+
+Arriva l'email del controllo di salute «Sito in manutenzione» (`health:check` gira anche a sito chiuso): il sito risponde 503 a tutti da più di dieci minuti. Non riapre da solo, e i giri successivi di `deploy:pull` si rifiutano di toccarlo («Sito già in manutenzione»). Non eseguire `up` alla cieca: prima si capisce dove si è fermato.
 
 ```bash
 ssh fabiodalez.it
-cd ~/eventi
-PHP=/opt/cpanel/ea-php84/root/usr/bin/php
-$PHP artisan down
-git -C /percorso/locale ... # oppure rsync dal proprio Mac
+cd ~/eventi && PHP=/opt/cpanel/ea-php84/root/usr/bin/php
+cat storage/app/private/release-failed.json   # commit, passo, ora
+git log -1 --oneline                          # su quale commit è il codice
+$PHP artisan migrate:status | tail -20        # quali migrazioni sono passate
+tail -50 storage/logs/laravel-$(date +%F).log
+```
+
+**Se il passo è `migrate` o uno successivo**, il codice è quello nuovo e lo schema può essere cambiato in parte. Non si torna indietro: un ripristino del database cancellerebbe le prenotazioni arrivate nel frattempo. Si corregge la causa e si completano a mano i passi rimasti, nell'ordine del rilascio, riaprendo solo se la verifica passa:
+
+```bash
 $PHP artisan migrate --force
+$PHP artisan db:seed --class=RolesAndPermissionsSeeder --force
+$PHP artisan db:seed --class=CookieDeclarationSeeder --force
+$PHP artisan schedule-monitor:sync
+$PHP artisan filament:assets
 $PHP artisan optimize
-$PHP artisan up
+$PHP artisan queue:restart
+$PHP artisan deploy:verify && $PHP artisan up
+```
+
+Dopo un completamento a mano `/release-status` mostra ancora lo SHA di prima: si riallinea da solo al rilascio successivo.
+
+**Se il passo dice «ripristino fermo a»**, il rilascio si era fermato prima delle migrazioni e l'annullamento automatico non è riuscito: il database è intatto e va finito a mano il ritorno al commit di prima.
+
+```bash
+git status --short                                       # cosa blocca il reset
+git reflog -5                                            # il commit di prima è quello precedente al merge
+git reset --keep <commit di prima>
+$PHP "$(command -v composer)" install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+tar -xzf "$(ls -d storage/app/private/releases/*/ | tail -1)build.tar.gz" -C public
+$PHP artisan deploy:verify && $PHP artisan up
+```
+
+L'ultima risorsa, se git non collabora, è `code.tar` dello stesso snapshot (`tar -xf … -C ~/eventi`): sovrascrive anche `public/.htaccess`, quindi dopo va rimessa la riga di cPanel che forza PHP 8.4, e lascia sul disco i file che il commit nuovo aveva aggiunto.
+
+### Deploy manuale (emergenza)
+
+Non c'è un secondo percorso che copia file: il rilascio a mano è lo stesso comando, lanciato da terminale per leggerne l'output.
+
+```bash
+ssh fabiodalez.it "cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan deploy:pull"
 ```
 
 ## Rollback
+
+Un rilascio che fallisce prima delle migrazioni si annulla da solo (vedi «Deploy»). Questo è il caso diverso: il rilascio è riuscito e il codice nuovo ha un difetto.
 
 ```bash
 # 1. rimetti il codice alla revisione precedente
@@ -140,6 +208,8 @@ Due voci, aggiunte alle cinque preesistenti dell'account (che non sono state toc
 
 Il worker si spegne a coda vuota e viene rilanciato ogni minuto: è il sostituto di un
 demone supervisord, non disponibile sulla shared hosting.
+
+Le righe vere, con `flock` e l'output accodato a `storage/logs/schedule.log` e `storage/logs/queue.log`, le mostra il pannello in Operazioni → Attività pianificate (`SchedulerOverview::cron()`). Quei due file non ruotano da soli: li accorcia ogni notte `logs:prune` (vedi «I log non crescono più da soli»).
 
 Il resto passa dallo scheduler (`routes/console.php`), fra cui ogni notte le
 pulizie: `model:prune` sulle richieste WhatsApp oltre i trenta giorni e
@@ -280,7 +350,7 @@ Le chiavi si generano su dash.cloudflare.com → Turnstile, con il dominio
 `eventi.fabiodalez.it`. Verifica che sia acceso: `curl -s https://eventi.fabiodalez.it/proponi-evento | grep cf-turnstile`.
 
 Se Cloudflare e' irraggiungibile o risponde con un errore proprio, **il modulo
-resta aperto** e l'episodio finisce in `storage/logs/laravel.log`: campo esca e
+resta aperto** e l'episodio finisce nel log del giorno (`storage/logs/laravel-AAAA-MM-GG.log`): campo esca e
 limite di frequenza reggono da soli. E' voluto — un guasto di un terzo non deve
 diventare un guasto nostro.
 
@@ -374,7 +444,7 @@ ssh fabiodalez.it "cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan 
 
 **Quasi certamente il disco è pieno**, non il codice. Le altre pagine reggono
 perché hanno già la loro cache; la home no, e Laravel non riesce a scrivere né
-sessioni né log — per questo `laravel.log` è muto e inganna.
+sessioni né log — per questo il log dell'applicazione è muto e inganna.
 
 ```bash
 ssh fabiodalez.it "uapi --output=simple Quota get_quota_info | grep -E 'megabytes_(used|remain)'"
@@ -398,6 +468,19 @@ volume di tutti e non la quota dell'account.
 
 **Il contatore di cPanel è in cache**: dopo aver liberato può restare fermo per
 un po'. La prova vera è scrivere un file.
+
+Dal dicembre 2026 la quota è anche un controllo di salute, «Quota dell'account»: legge lo stesso `uapi` una volta l'ora, diventa giallo all'85% e rosso al 93% (`OPS_QUOTA_WARNING_PERCENTAGE`, `OPS_QUOTA_FAILURE_PERCENTAGE`) e avvisa per email come gli altri. «Spazio su disco» resta, ma guarda il volume di tutti gli account: sono due guasti diversi. Dopo aver liberato spazio il controllo si aggiorna alla lettura successiva, entro un'ora.
+
+### I log non crescono più da soli
+
+`storage/logs` aveva due cose che crescevano senza limite: `schedule.log` e `queue.log`, su cui il cron accoda una riga al minuto (117 MB e 11 MB il 2 dicembre 2026), e i log giornalieri dell'applicazione, di cui Monolog conta i file e non i giorni. Ogni notte alle 04:35 `logs:prune` accorcia i primi due alla coda recente quando superano 10 MB (ne tiene 1) e cancella i `laravel-AAAA-MM-GG.log` più vecchi di `LOG_DAILY_DAYS` giorni (14). Accorcia sul posto, senza sostituire il file, così il cron che lo tiene aperto con `>>` continua a scriverci.
+
+```bash
+php artisan logs:prune --dry-run   # dice cosa farebbe e quanto pesa la cartella
+php artisan logs:prune
+```
+
+In produzione i log sono `LOG_STACK=daily` e `LOG_LEVEL=warning`: il file da guardare è quello del giorno, non `laravel.log`.
 
 ### «Il sito è diventato lento e non ho toccato niente»
 
@@ -446,7 +529,7 @@ e per guardare i messaggi c'è Mailpit — che su questa macchina è già instal
 
 | come | cosa fa | quando conviene |
 |---|---|---|
-| `MAIL_MAILER=log` | scrive il messaggio in `storage/logs/laravel.log` | zero dipendenze, ma leggere un HTML dentro un log è penoso |
+| `MAIL_MAILER=log` | scrive il messaggio nel log del giorno in `storage/logs`, a livello `debug` (serve `LOG_LEVEL=debug`) | zero dipendenze, ma leggere un HTML dentro un log è penoso |
 | `MAIL_MAILER=array` | tiene i messaggi in memoria e non li scrive | nei test: è quello che usa `Mail::fake()` |
 | **Mailpit** | server SMTP finto con una casella nel browser | **il modo normale di lavorare**: si vede il messaggio come lo vedrà chi lo riceve |
 
@@ -526,7 +609,7 @@ copiarli rompe la produzione in modi che non assomigliano alla causa.
 | `public/storage` | Symlink assoluto: punta a un percorso del Mac. Nessuna immagine si carica, restano i segnaposto sfocati |
 | `bootstrap/cache/packages.php` | Elenca i provider delle dipendenze di sviluppo, assenti in produzione: HTTP 500 su tutto, `Class "Laravel\Pail\PailServiceProvider" not found` |
 | `public/.htaccess` | Al contrario: questo **deve** essere versionato, perche contiene la direttiva che forza PHP 8.4 (vedi sopra) |
-| `storage/app/private/` | E dove vivono i backup (§16) **e il marcatore di installazione** (`install.lock`, D42). Il deploy la esclude dal `rsync --delete`: senza l'esclusione, **ogni pubblicazione cancellerebbe ogni copia** — proprio il gesto dopo il quale un backup serve di piu — e riaprirebbe il wizard di installazione su un sito vivo |
+| `storage/app/private/` | E dove vivono i backup (§16), gli snapshot dei rilasci **e il marcatore di installazione** (`install.lock`, D42). Sta fuori dal repository e `deploy:pull` non la tocca: copiarla da un'altra macchina, o cancellarla, toglierebbe ogni copia — proprio il gesto dopo il quale un backup serve di piu — e riaprirebbe il wizard di installazione su un sito vivo |
 
 Se la produzione risponde 500 subito dopo un rilascio, il primo posto da
 guardare e questo elenco.
@@ -545,7 +628,7 @@ ssh fabiodalez.it "mysql -u fabiodal_eventi -p'<pass>' fabiodal_eventi -e 'SELEC
 ssh fabiodalez.it "mysql ... -e \"SELECT status, COUNT(*) FROM scheduled_notifications GROUP BY status\""
 
 # log
-ssh fabiodalez.it 'tail -50 ~/eventi/storage/logs/laravel.log'
+ssh fabiodalez.it 'tail -50 ~/eventi/storage/logs/laravel-$(date +%F).log'
 ssh fabiodalez.it 'tail -20 ~/eventi/storage/logs/queue.log'
 ```
 
@@ -592,11 +675,9 @@ curl -sS -H "X-Secret-Token: <token>" "https://eventi.fabiodalez.it/stato/comple
 ssh fabiodalez.it 'cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan health:check'
 ```
 
-I sette controlli: database, cache, spazio su disco (giallo al 70%, rosso
-all'85%), coda dei lavori, ultima esecuzione dello scheduler, sorgenti di
-import (§14.2: rosso se sono **tutte** in errore, giallo se ne e caduta
-qualcuna), comandi schedulati. Lo stato si **rilegge**: lo salva `health:check`
-ogni cinque minuti, l'endpoint non lo ricalcola.
+I tredici controlli (`OperationsServiceProvider`): database, cache, spazio su disco (il volume condiviso dell'hosting: giallo al 95%, rosso al 98%), quota dell'account (letta con `uapi` una volta l'ora: giallo all'85%, rosso al 93%; saltato dove `uapi` non esiste), sito in manutenzione (rosso oltre i dieci minuti), coda dei lavori, ultima esecuzione dello scheduler, sorgenti di import (§14.2: rosso se sono **tutte** in errore, giallo se ne e caduta qualcuna), comandi schedulati, copertura del calendario, backup recente, peso delle locandine, chiavi di produzione. Lo stato si **rilegge**: lo salva `health:check` ogni cinque minuti, l'endpoint non lo ricalcola.
+
+`health:check` gira anche a sito in manutenzione, ed e l'unico modo di sapere che un rilascio ha lasciato il sito chiuso. In quel frangente coda e comandi schedulati risultano saltati, non rossi: a sito chiuso sono fermi per costruzione. Un controllo saltato non fa rispondere 503 a `/stato` (`treat_skipped_as_failure` in `config/health.php`).
 
 ## Comandi schedulati: accorgersi che uno ha smesso di girare
 
