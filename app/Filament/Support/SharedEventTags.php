@@ -40,7 +40,7 @@ final class SharedEventTags
                 foreach ($state ?? [] as $value) {
                     if (is_string($value) && str_starts_with($value, 'create:')) {
                         // Never leave a temporary creation key in the relationship state.
-                        $component->state(array_values(array_filter($state ?? [], fn ($item): bool => ! is_string($item) || ! str_starts_with($item, 'create:'))));
+                        $component->state(array_values(array_filter($state, fn ($item): bool => ! is_string($item) || ! str_starts_with($item, 'create:'))));
                         $user = auth()->user();
                         abort_unless($user instanceof User, 403);
                         $tenant = Filament::getTenant();

@@ -30,6 +30,7 @@ use App\Support\Import\ImportPreviewLimiter;
 use Carbon\Carbon;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Notifications\Livewire\Notifications;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Http\Client\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Event;
@@ -132,8 +133,11 @@ it('mostra nel pannello solo l errore del trasporto, per il resto un messaggio g
         ->fillForm(['host' => '127.0.0.1', 'port' => 1, 'encryption' => null, 'username' => 'tizio', 'password' => 'segreta'])
         ->call('inviaProva');
 
+    // Da Filament 5.12 le notifiche passano dalla `NotificationMailbox`: si leggono come fa `Notification::assertNotified()`.
+    app(NotificationMailbox::class)->flush();
     $sent = new Notifications;
     $sent->mount();
+    $sent->pullNotifications();
     $notification = collect($sent->notifications->toArray())->firstWhere('title', __('mail_settings.test.failed'));
     expect($notification)->not->toBeNull()
         ->and($notification['body'])->toBe(__('mail_settings.test.internal_error'))
