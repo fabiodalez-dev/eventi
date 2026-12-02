@@ -296,6 +296,16 @@ function completeThroughAdmin(): void
 }
 
 require_once __DIR__.'/Support/Carpool.php';
+require_once __DIR__.'/Support/DedicatedDatabase.php';
+
+/*
+ * Concorrenza e migrazioni girano fuori dalle suite, su un database dedicato
+ * (vedi `Support/DedicatedDatabase.php`): la guardia ferma chi le lanciasse su
+ * quello condiviso.
+ */
+uses()->beforeEach(function (): void {
+    dedicatedTestDatabase();
+})->in('Concurrency', 'Integration');
 uses()->beforeEach(function (): void {
     cpSetup($this);
 })->afterEach(function (): void {

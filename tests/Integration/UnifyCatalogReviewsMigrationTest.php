@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Models\Venue;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -13,11 +14,12 @@ use Tests\TestCase;
  * concorrenza dei passaggi.
  */
 uses(TestCase::class)->beforeEach(function (): void {
-    expect(config('database.connections.mysql.database'))->toBe('eventi_test_carpool_race');
-    $this->artisan('migrate:fresh', ['--force' => true])->assertSuccessful();
-    // Si torna allo schema delle sole recensioni dei locali.
-    $this->artisan('migrate:rollback', ['--step' => 1, '--force' => true])->assertSuccessful();
+    // Lo schema delle sole recensioni dei locali: tutto ciò che precede
+    // l'unificazione, senza le migrazioni arrivate dopo.
+    migrateSchemaTo('2026_09_18_180600_unify_catalog_reviews', inclusive: false);
     expect(Schema::hasTable('venue_reviews'))->toBeTrue()->and(Schema::hasTable('reviews'))->toBeFalse();
+})->afterEach(function (): void {
+    RefreshDatabaseState::$migrated = false;
 });
 
 function legacyVenueReviews(): array

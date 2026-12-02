@@ -2,12 +2,21 @@
 
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
-uses(TestCase::class, DatabaseMigrations::class);
+/*
+ * Lo schema viene davvero modificato (su MariaDB il DDL non sta in una
+ * transazione): la prova parte da uno schema ricreato e, quando finisce, dice
+ * alle prove che svuotano le tabelle di non fidarsi di quello che trovano.
+ */
+uses(TestCase::class)->beforeEach(function (): void {
+    $this->artisan('migrate:fresh', ['--force' => true])->assertSuccessful();
+})->afterEach(function (): void {
+    RefreshDatabaseState::$migrated = false;
+});
 
 it('upgrades an existing coarse location schema and backfills from the encrypted source', function (): void {
     Schema::table('users', function (Blueprint $table): void {
