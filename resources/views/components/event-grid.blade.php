@@ -51,7 +51,32 @@
        `balanced` (eventi correlati) non lo stampano: sono un complemento della
        scheda, non un elenco da sfogliare. */
     'toggle' => true,
+    /* Quante card, dalla prima, scaricano la locandina senza rinvio (`true`
+       vale una: la prima). Lo dichiara la pagina, e solo se la griglia sta in
+       cima: l'HTML è lo stesso per telefono e scrivania — e, con la cache di
+       pagina, per tutti i visitatori — quindi il numero non può dipendere da
+       chi guarda.
+
+       **Una, non una riga intera.** Sul telefono le card sono in colonna e
+       sopra la piega ce n'è una sola: togliere il rinvio anche alle tre
+       successive le mette a contendere la banda proprio a quella. Misurato con
+       Lighthouse (profilo mobile) sull'elenco eventi: con quattro card senza
+       rinvio l'LCP è salito da 5,9 a 7,2 secondi, con una sola è sceso. Su
+       schermo largo le altre card della prima riga restano `lazy`, ma sono
+       già nello schermo e partono al primo calcolo dell'impaginazione.
+
+       Su una griglia in fondo alla pagina (scheda locale, eventi correlati,
+       sezioni della home) resta spento: lì toglierebbe banda all'immagine di
+       apertura per locandine che nessuno sta guardando. */
+    'eager' => false,
+    /* La prima card passa davanti alle altre immagini (`fetchpriority`).
+       Una sola per pagina: è la locandina più grande sopra la piega. */
+    'priority' => false,
 ])
+
+@php
+    $senzaRinvio = $eager === true ? 1 : max(0, (int) $eager);
+@endphp
 
 @if ($toggle && ! $balanced)
     <x-card-layout-toggle class="mb-3" />
@@ -70,6 +95,8 @@
             :level="$level"
             :show-poster="$showPoster"
             :index="$numbered ? $offset + $loop->iteration : null"
+            :eager="$loop->index < $senzaRinvio"
+            :priority="$priority && $loop->first"
             class="border-r-2 border-b-2 border-line"
         />
     @endforeach

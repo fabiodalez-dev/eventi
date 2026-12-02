@@ -1,4 +1,4 @@
-import { revealPanel } from './motion';
+import { motionReady } from './motion-loader';
 import { sponsorshipMetrics } from './sponsorship-metrics';
 /* Mappa pubblica vettoriale. Vie ed etichette restano leggibili a ogni zoom;
  * il foglio di un locale continua a essere disegnato dal server. */
@@ -6,8 +6,24 @@ let maplibregl = null;
 let library = null;
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
+/*
+ * La libreria e il suo foglio di stile arrivano **insieme**, e solo quando una
+ * mappa sta per entrare nello schermo.
+ *
+ * Il foglio (`resources/css/map.css`, ottantatré kilobyte) stava nel `<head>`
+ * della scheda evento e della scheda locale: bloccava il primo disegno di due
+ * pagine per una mappa che sta in fondo, mentre home ed elenco caricavano la
+ * libreria senza di lui. Chiesto da qui vale per tutte le pagine allo stesso
+ * modo, e nessuna vista deve più ricordarsi di dichiararlo.
+ *
+ * **La mappa non si disegna mai senza stile**: l'import del foglio si risolve
+ * quando il browser lo ha caricato e applicato, e `Promise.all` aspetta lui
+ * quanto la libreria. Se il foglio non arriva la promessa viene respinta, la
+ * mappa non parte e nel riquadro resta la frase di ripiego — meglio di una
+ * mappa con i comandi sparsi per il riquadro.
+ */
 function loadLibrary() {
-    library ??= import("maplibre-gl").then((module) => {
+    library ??= Promise.all([import("maplibre-gl"), import("../css/map.css")]).then(([module]) => {
         maplibregl = module.default ?? module;
         maplibregl.setWorkerUrl(mapWorkerUrl);
     });
@@ -377,7 +393,9 @@ async function startMap(shell) {
         });
         const requestRevision = ++sheetRevision;
         sheet.hidden = false;
-        revealPanel(sheet);
+        /* L'ingresso del foglio è di GSAP: se non è ancora arrivato, o se il
+           movimento è ridotto, il foglio compare e basta. */
+        motionReady()?.revealPanel(sheet);
         sheetBody.textContent = config.labels.searching;
 
         try {

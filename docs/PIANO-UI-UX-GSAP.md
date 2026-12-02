@@ -99,3 +99,19 @@ Completati: motion condiviso GSAP, card e pulsanti con bersagli stabili, home co
 Misura indicativa del catalogo locale, 14 settembre 2026: TTFB 396 ms, DOM pronto 513 ms, load 526 ms, FCP 576 ms. Una singola navigazione locale non costituisce benchmark del remoto né misura di INP sul campo. Asset gzip: app 13.048 byte, motion incluso GSAP 28.379 byte, map bootstrap 3.706 byte; Flip 9.205 byte caricato su richiesta. MapLibre e immagini lazy restano separati. Questi valori documentano il costo corrente, non un miglioramento percentuale rispetto a una baseline non misurata.
 
 Le transizioni tra pagine dipendono dal supporto del browser; la navigazione standard resta disponibile. Il budget iniziale del modulo motion è fissato a 30 KB gzip, Flip a 10 KB gzip. Validazione prestazioni su hosting e dispositivo reale resta una verifica di rilascio: nessun obiettivo Core Web Vitals dichiarato raggiunto sulla base del solo server locale.
+
+## Aggiornamento del 2 dicembre 2026: GSAP fuori dal percorso critico
+
+La misura del 14 settembre riportava il peso del modulo motion, non dove finiva. Nel manifest della build `app.js` lo importava in modo statico: `event-filters.js` e `map.js` importavano `motion.js` in cima al file, il bundler aveva messo nello stesso file di GSAP anche i moduli che `app.js` e `map.js` hanno in comune (il conteggio delle sponsorizzazioni), e quel file importava a sua volta l'ingresso della mappa del pannello, che ospitava le funzioni di supporto del bundler. Ogni pagina scaricava quindi 152.796 byte (53.155 compressi) prima di eseguire `app.js`, di cui 76.497 (29.676) erano GSAP.
+
+Ora `motion.js` si importa solo con `import()`, da `resources/js/motion-loader.js`, che GSAP non lo contiene. Chi ha chiesto al sistema meno movimento non lo scarica. Filtri e foglio della mappa usano le animazioni solo se il modulo è già arrivato (`motionReady()`): un'animazione non fa mai aspettare un contenuto. In `vite.config.js` il nucleo di GSAP ha un gruppo dichiarato, quindi un file suo che cambia nome solo quando cambia la versione di GSAP.
+
+| | prima | dopo |
+|---|---|---|
+| scaricato prima di eseguire `app.js` | 152.796 byte, 53.155 gzip (4 file) | 78.088 byte, 24.205 gzip (3 file) |
+| `app.js` | 72.642 / 21.514 | 72.732 / 21.559 |
+| `map.js` | 12.029 / 4.528 | 12.217 / 4.632 |
+| animazioni (a richiesta) | `motion` 76.497 / 29.676, statico | `gsap` 69.549 / 26.914 + `motion` 3.786 / 1.684, dinamici |
+| Flip (a richiesta) | 24.120 / 9.204 | invariato |
+
+Pesi in byte e gzip -9 della build locale. I budget di questo documento (30 KB gzip per le animazioni, 10 per Flip) e i tetti del percorso critico sono ora verificati da `tests/Feature/Web/FirstLoadTest.php`, che legge il manifest: un `import` statico di `motion.js` o di GSAP in un modulo del sito lo fa fallire. Non esiste una build separata per il pannello: gli ingressi restano in un solo manifest, e a garantire che il sito non scarichi il codice del pannello è lo stesso test.
