@@ -15,8 +15,12 @@ import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.User
 import it.fabiodalez.incitta.data.WhatsappPendingRequest
+import it.fabiodalez.incitta.data.WhatsappState
+import it.fabiodalez.incitta.ui.management.common.FormErrors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.util.UUID
-import kotlinx.serialization.json.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -29,7 +33,9 @@ class WhatsappAutofillUiTest {
     private val session = Session("ui-otp-session", User(91, email = "otp@example.test"), null)
     private val challenge = UUID.randomUUID().toString()
     private val nonce = UUID.randomUUID().toString()
-    private var submitted: JsonObject? = null
+    /* Il modulo non tiene più il suo stato: qui lo tiene la prova, come nell'app lo tiene `CommunityViewModel`. */
+    private var form by mutableStateOf(CommunityWhatsappForm())
+    private var submitted: CommunityWhatsappForm? = null
 
     @Before fun prepare() {
         reset()
@@ -45,15 +51,12 @@ class WhatsappAutofillUiTest {
     }
 
     private fun render(challengeId: String = challenge) {
+        form = CommunityWhatsappForm(challenge = challengeId)
         compose.setContent {
             InCittaTheme { Column(Modifier.verticalScroll(rememberScrollState())) {
-                CommunityWhatsapp(buildJsonObject {
-                    put("available", true); put("autofill_available", true); put("verified", false); put("challenge_id", challengeId)
-                }, false, session.token, { path, body, method ->
-                    assertEquals("whatsapp/confirm", path)
-                    assertEquals("POST", method)
-                    submitted = body
-                }, {})
+                CommunityWhatsapp(WhatsappState(available = true, autofillAvailable = true, verified = false, challengeId = challengeId), form, false, FormErrors.None, session.token,
+                    change = { update -> form = update(form) }, autofill = { code -> form = form.copy(code = code, autofilled = true) },
+                    send = { throw AssertionError("Il codice non va chiesto di nuovo") }, confirm = { submitted = form }, revoke = {}, onProfile = {})
             } }
         }
     }
@@ -68,9 +71,9 @@ class WhatsappAutofillUiTest {
         compose.runOnIdle { assertNull(submitted) }
         compose.onNodeWithText(context.getString(R.string.community_wa_confirm)).performScrollTo().performClick()
         compose.runOnIdle {
-            assertEquals(challenge, submitted?.get("challenge_id")?.jsonPrimitive?.content)
-            assertEquals("123456", submitted?.get("code")?.jsonPrimitive?.content)
-            // The form never clears the handshake itself: only a successful confirmation in CommunityScreen does,
+            assertEquals(challenge, submitted?.challenge)
+            assertEquals("123456", submitted?.code)
+            // The form never clears the handshake itself: only a successful confirmation in CommunityViewModel does,
             // so a failed attempt can be retried with the same code.
             assertEquals(challenge, context.appContainer.store.readWhatsappRequest()?.challengeId)
         }
@@ -88,6 +91,6 @@ class WhatsappAutofillUiTest {
         render()
         compose.onNode(hasSetTextAction() and hasText(context.getString(R.string.community_wa_code))).performTextInput("654321")
         compose.onNodeWithText(context.getString(R.string.community_wa_confirm)).performScrollTo().performClick()
-        compose.runOnIdle { assertEquals("654321", submitted?.get("code")?.jsonPrimitive?.content) }
+        compose.runOnIdle { assertEquals("654321", submitted?.code) }
     }
 }

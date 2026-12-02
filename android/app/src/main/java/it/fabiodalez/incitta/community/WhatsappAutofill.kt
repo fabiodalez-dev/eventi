@@ -20,6 +20,25 @@ internal data class ReceivedWhatsappCode(val request: WhatsappPendingRequest, va
 internal fun shouldNavigateToWhatsapp(code: ReceivedWhatsappCode?, token: String?, now: Long): Boolean =
     token != null && code != null && !code.seen && code.request.validFor(token, now)
 
+/**
+ * Quello che l'invio e la conferma del codice chiedono al passaggio «con un
+ * tocco»: aprirlo prima di chiedere il codice, legarlo al codice spedito,
+ * chiuderlo. Nell'app è [PhoneWhatsappHandshake]; il ViewModel della
+ * community lo riceve dal costruttore, così non tiene un `Context`.
+ */
+internal interface WhatsappHandshake {
+    /** L'identificativo del passaggio aperto, o `null` se questo telefono non può riceverlo. */
+    fun begin(token: String): String?
+    fun bind(id: String, token: String, challengeId: String)
+    fun clear()
+}
+
+internal class PhoneWhatsappHandshake(private val context: Context) : WhatsappHandshake {
+    override fun begin(token: String): String? = WhatsappAutofill.begin(context, token)
+    override fun bind(id: String, token: String, challengeId: String) = WhatsappAutofill.bind(context, id, token, challengeId)
+    override fun clear() = WhatsappAutofill.clear(context)
+}
+
 /** The code stays in memory. Only an encrypted, expiring handshake is persisted. */
 internal object WhatsappAutofill {
     const val ACTION = "com.whatsapp.otp.OTP_RETRIEVED"

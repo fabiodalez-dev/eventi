@@ -92,7 +92,11 @@ internal class AppContainer private constructor(
     val editorial: EditorialGraph by lazy { EditorialGraph(api) }
 
     /* Le API dei pannelli pubblici che vogliono il token: nascono per la sessione che le chiede. */
-    fun community(token: String?): CommunityApi = CommunityApi(api, token)
+    private val avatars by lazy { it.fabiodalez.incitta.data.PhoneAvatars(app) }
+    fun community(token: String?): CommunityApi = CommunityApi(api, token, avatars)
+
+    /** Il passaggio del codice da WhatsApp all'app, per il ViewModel della community che non ha un `Context`. */
+    val whatsappHandshake: it.fabiodalez.incitta.community.WhatsappHandshake by lazy { it.fabiodalez.incitta.community.PhoneWhatsappHandshake(app) }
     fun carpool(token: String): CarpoolApi = CarpoolApi(api, token, store)
     fun collections(token: String?): CollectionsApi = CollectionsApi(api, token)
     fun savedSearches(token: String): SavedSearchesApi = SavedSearchesApi(api, token)

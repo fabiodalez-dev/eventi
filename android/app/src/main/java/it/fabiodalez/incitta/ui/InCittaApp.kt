@@ -208,7 +208,7 @@ fun InCittaApp(viewModel: MainViewModel) {
             val closeInvite: (Boolean) -> Unit = { verify ->
                 whatsappInvite = false
                 inviteScope.launch {
-                    runCatching { container.community(inviteToken).change("whatsapp/skip") }
+                    runCatching { container.community(inviteToken).skipWhatsapp() }
                     viewModel.refreshProfile()
                 }
                 if (verify) { managementOpen = false; editorialOpen = false; collectionsOpen = false; tonightOpen = false; organizerSlug = null; communityRoute = "whatsapp" }
@@ -230,7 +230,7 @@ fun InCittaApp(viewModel: MainViewModel) {
             val cpApi = container.carpool(token)
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
                 while(true) {
-                    try { communityTotal = (cpApi.get("summary")["data"] as? kotlinx.serialization.json.JsonObject)?.get("total")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } ?: 0 }
+                    try { communityTotal = cpApi.summary().total }
                     catch(e: kotlinx.coroutines.CancellationException) { throw e }
                     catch(_: Exception) { }
                     kotlinx.coroutines.delay(30_000)
@@ -408,8 +408,7 @@ fun InCittaApp(viewModel: MainViewModel) {
                 communityRoute != null -> androidx.compose.runtime.key(state.session?.token) { CommunityScreen(state.session, padding, state.savedIds, communityRoute!!,
                     onBack = { communityRoute = null }, onLogin = { communityRoute = null; viewModel.selectTab(AppTab.ACCOUNT) },
                     onOpen = { communityRoute = null; viewModel.open(it) }, onSave = viewModel::toggleSaved, onDestination = ::openDestination,
-                    onProfileSaved = { viewModel.refreshProfile(); if(returnCarpool != null) { carpoolRoute = returnCarpool; returnCarpool = null; communityRoute = null } else if(selected != null) { communityRoute = null } },
-                    onUnauthorized = viewModel::refreshProfile) }
+                    onProfileSaved = { viewModel.refreshProfile(); if(returnCarpool != null) { carpoolRoute = returnCarpool; returnCarpool = null; communityRoute = null } else if(selected != null) { communityRoute = null } }) }
                 selectedVenue != null -> Box(Modifier.fillMaxSize().padding(padding)) {
                     VenueDetailScreen(
                         venue = selectedVenue,
