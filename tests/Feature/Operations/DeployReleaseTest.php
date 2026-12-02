@@ -45,6 +45,12 @@ final class FintoServerDiRilascio
     /** Un allineamento fallito che lascia file scritti a metà. */
     public bool $allineamentoSporca = false;
 
+    /** Se `bootstrap/cache/config.php` esiste: `composer install` lo toglie, `optimize` lo rifà. */
+    public bool $cacheDellaConfigurazione = false;
+
+    /** Lo stato della cache della configurazione quando il sito riapre. */
+    public ?bool $cacheAllaRiapertura = null;
+
     /** Main riscritto: il commit da rilasciare non discende da quello in uso. */
     public bool $nonDiscende = false;
 
@@ -164,7 +170,16 @@ final class FintoServerDiRilascio
                 file_put_contents($this->storage.'/framework/down', '{}');
 
                 return '';
+            case 'composer install':
+                $this->cacheDellaConfigurazione = false;
+
+                return '';
+            case 'artisan optimize':
+                $this->cacheDellaConfigurazione = true;
+
+                return '';
             case 'artisan up':
+                $this->cacheAllaRiapertura = $this->cacheDellaConfigurazione;
                 @unlink($this->storage.'/framework/down');
 
                 return '';
@@ -288,7 +303,8 @@ it('annulla il rilascio e riapre sul codice di prima se un passo fallisce prima 
     $passi = $this->server->passi();
     $daDove = array_search($guasto, $passi, true);
 
-    expect(array_slice($passi, $daDove + 1))->toBe([...$ripristino, 'artisan deploy:verify', 'artisan up'])
+    /* `composer install` cancella la cache della configurazione: il ripristino la rifà prima di riaprire. */
+    expect(array_slice($passi, $daDove + 1))->toBe([...$ripristino, 'artisan deploy:verify', 'artisan optimize', 'artisan up'])
         ->and($passi)->not->toContain('artisan migrate')
         ->and(app()->isDownForMaintenance())->toBeFalse()
         ->and($this->server->head)->toBe($this->server->prima)
@@ -337,6 +353,7 @@ it('lascia il sito chiuso se nemmeno il ripristino riesce', function (string $gu
     'git non torna indietro' => ['git reset', 1],
     'composer fallisce anche sul lock di prima' => ['composer install', 2],
     'il sito ripristinato non passa la verifica' => ['artisan deploy:verify', 1],
+    'le cache del sito ripristinato non si rifanno' => ['artisan optimize', 1],
 ]);
 
 it('dalle migrazioni in poi lascia il sito chiuso, e il controllo di salute avvisa', function (string $guasto): void {
@@ -496,4 +513,22 @@ it('un annullamento rende giallo il controllo sulla manutenzione, non rosso', fu
         ->and($esito->status)->toEqual(Status::warning())
         ->and($esito->getShortSummary())->toBe('rilascio annullato')
         ->and($esito->getNotificationMessage())->toContain('sul codice di prima')->toContain('1 volta')->toContain('riprova dopo');
+});
+
+it('dopo un annullamento riapre con la cache della configurazione rifatta', function (): void {
+    /*
+     * `composer install` (lo script `post-autoload-dump` di Laravel) cancella
+     * `bootstrap/cache/config.php`; il server finto fa lo stesso, e solo
+     * `optimize` lo riscrive. Senza il passo nel ripristino il sito riapriva
+     * senza cache.
+     */
+    $this->server->guasti = ['tar installa gli asset' => 1];
+    $this->server->cacheDellaConfigurazione = true;
+
+    $this->artisan('deploy:pull')->expectsOutputToContain('il sito è di nuovo aperto')->assertExitCode(1);
+
+    $riga = array_search('artisan up', $this->server->passi(), true);
+
+    expect($this->server->cacheAllaRiapertura)->toBeTrue()
+        ->and(array_slice($this->server->passi(), $riga - 2, 3))->toBe(['artisan deploy:verify', 'artisan optimize', 'artisan up']);
 });

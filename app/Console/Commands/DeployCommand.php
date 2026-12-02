@@ -738,7 +738,8 @@ class DeployCommand extends Command
      * (`git reset --keep`, vedi `ReleaseSnapshots::restoreCodeCommand`), le
      * dipendenze (`composer install` sul lock tornato quello di prima: git
      * non conosce `vendor`), gli asset (`build.tar.gz` dello snapshot). Poi la
-     * stessa verifica che precede ogni riapertura. Se uno di questi passi non
+     * stessa verifica che precede ogni riapertura e, se `composer install` è
+     * passato, le cache che ha cancellato. Se uno di questi passi non
      * riesce il sito **resta chiuso**: meglio un 503 dichiarato di un sito
      * riaperto su un codice a metà.
      */
@@ -757,6 +758,20 @@ class DeployCommand extends Command
         }
 
         $ripristino['verifica del sito ripristinato'] = [$this->php(), 'artisan', 'deploy:verify'];
+
+        /*
+         * **Le cache, se `composer install` le ha tolte.** Lo script
+         * `post-autoload-dump` di Laravel cancella `bootstrap/cache/config.php`
+         * (e i manifesti dei pacchetti) a ogni installazione: senza questo
+         * passo il sito riapriva sul codice di prima ma rileggendo a ogni
+         * richiesta configurazione, rotte e componenti dei pannelli. È lo
+         * stesso `optimize` del rilascio normale, dopo la verifica come lì.
+         * Senza dipendenze toccate le cache sono ancora quelle del rilascio
+         * precedente, che il tentativo annullato non ha mai rifatto.
+         */
+        if ($vendor) {
+            $ripristino['cache del sito ripristinato'] = [$this->php(), 'artisan', 'optimize'];
+        }
 
         foreach ($ripristino as $nome => $comando) {
             $this->line("← {$nome}");
