@@ -101,8 +101,12 @@ class CarpoolOfferRotationTest {
     @Test fun theStackOfScreensSurvivesARotation() {
         show()
         waitFor(text(R.string.cp_zone))
-        /* «Requisiti» è una voce sopra il modulo: dopo la rotazione si è ancora lì, e «indietro» riporta al modulo. */
-        compose.onNodeWithText(text(R.string.cp_requirements)).performClick()
+        /*
+         * «Requisiti» è una voce sopra il modulo: dopo la rotazione si è ancora lì, e «indietro» riporta al modulo.
+         * È l'ultima della riga che scorre di lato: su un telefono stretto è fuori dallo schermo, e un tocco
+         * senza scorrere prima cade fuori dalla riga e non apre nulla.
+         */
+        compose.onNodeWithText(text(R.string.cp_requirements)).performScrollTo().performClick()
         waitFor(text(R.string.cp_adult_status))
         compose.activityRule.scenario.recreate()
         show()
