@@ -8,7 +8,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.data.*
@@ -18,9 +17,8 @@ import kotlinx.serialization.json.*
 
 @Composable
 internal fun CarpoolScreen(session: Session?, padding: PaddingValues, initialRoute: String, onBack: () -> Unit, onLogin: (String) -> Unit, onVerify: (String) -> Unit, onDestination: (String) -> Unit) {
-    val context=LocalContext.current
-    val store=remember {LocalStore(context)}
-    val api=remember(session?.token) {session?.token?.let {CarpoolApi(ApiClient(store.installationId),it,store)}}
+    val container=it.fabiodalez.incitta.appContainer()
+    val api=remember(session?.token) {session?.token?.let(container::carpool)}
     var route by remember(session?.token,initialRoute) {mutableStateOf(initialRoute)}
     val history=remember(session?.token,initialRoute) {mutableStateListOf<String>()}
     fun navigate(path: String) {if(route!=path) {history.add(route);route=path}}

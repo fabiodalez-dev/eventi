@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,16 +24,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.R
-import it.fabiodalez.incitta.data.ApiClient
-import it.fabiodalez.incitta.data.LocalStore
 import it.fabiodalez.incitta.data.SavedSearch
-import it.fabiodalez.incitta.data.SavedSearchesApi
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.requestFailureMessage
 import kotlinx.coroutines.CancellationException
@@ -45,8 +42,8 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun SavedSearchesSection(session: Session, onOpen: (SavedSearch) -> Unit) {
-    val context = LocalContext.current
-    val api = remember(session.token) { SavedSearchesApi(ApiClient(LocalStore(context).installationId), session.token) }
+    val container = appContainer()
+    val api = remember(session.token) { container.savedSearches(session.token) }
     val scope = rememberCoroutineScope()
     var searches by remember(session.token) { mutableStateOf<List<SavedSearch>?>(null) }
     var busy by remember { mutableStateOf(false) }

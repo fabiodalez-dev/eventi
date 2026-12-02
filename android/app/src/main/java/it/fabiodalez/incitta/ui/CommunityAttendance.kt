@@ -1,10 +1,10 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.R
@@ -15,8 +15,8 @@ import kotlinx.serialization.json.*
 
 @Composable
 internal fun CommunityAttendance(id: Long, session: Session?, saved: Boolean, navigate: (String) -> Unit, login: () -> Unit, refresh: () -> Unit) {
-    val context = LocalContext.current
-    val api = remember(session?.token) { CommunityApi(ApiClient(LocalStore(context).installationId), session?.token) }
+    val container = appContainer()
+    val api = remember(session?.token) { container.community(session?.token) }
     val scope = rememberCoroutineScope()
     var data by remember(id, session?.token) { mutableStateOf<JsonObject?>(null) }
     var revision by remember { mutableIntStateOf(0) }

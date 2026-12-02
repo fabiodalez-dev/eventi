@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.AppUiState
 import it.fabiodalez.incitta.data.*
@@ -133,8 +133,7 @@ private fun ProfileRow(title: String, description: String, icon: ImageVector, on
 
 @Composable
 private fun ProfileDetails(session: Session, onSaved: () -> Unit) {
-    val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     val scope = rememberCoroutineScope()
     var name by remember(session.user.id) { mutableStateOf(session.user.name.orEmpty()) }
     var timezone by remember(session.user.id) { mutableStateOf(session.user.timezone) }

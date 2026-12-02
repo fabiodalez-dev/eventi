@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -39,7 +40,8 @@ internal fun CommunityScreen(session: Session?, padding: PaddingValues, savedIds
     val commentDeletedMessage = stringResource(R.string.community_comment_deleted)
     val reportedMessage = stringResource(R.string.community_reported)
     val readAllMessage = stringResource(R.string.community_read_all_done)
-    val api = remember(session?.token) { CommunityApi(ApiClient(LocalStore(context).installationId), session?.token) }
+    val container = appContainer()
+    val api = remember(session?.token) { container.community(session?.token) }
     val scope = rememberCoroutineScope()
     var user by remember(session?.token) { mutableStateOf(session?.user) }
     var stack by rememberSaveable(session?.token) { mutableStateOf(listOf(if (session == null) "people" else initial)) }

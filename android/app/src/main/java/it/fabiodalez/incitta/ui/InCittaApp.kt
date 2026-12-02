@@ -93,7 +93,6 @@ fun InCittaApp(viewModel: MainViewModel) {
         var returnCarpool by remember { mutableStateOf<String?>(null) }
         var communityTotal by remember(state.session?.token) { androidx.compose.runtime.mutableIntStateOf(0) }
         val communityRevision by it.fabiodalez.incitta.data.CommunityUpdates.revision.collectAsStateWithLifecycle()
-        val appContext = androidx.compose.ui.platform.LocalContext.current
         val appUri = androidx.compose.ui.platform.LocalUriHandler.current
         fun openDestination(url: String) {
             /* Q1: `/proponi-evento` è la schermata nativa, da ospiti e da collegati. */
@@ -196,7 +195,7 @@ fun InCittaApp(viewModel: MainViewModel) {
             val closeInvite: (Boolean) -> Unit = { verify ->
                 whatsappInvite = false
                 inviteScope.launch {
-                    runCatching { it.fabiodalez.incitta.data.CommunityApi(it.fabiodalez.incitta.data.ApiClient(it.fabiodalez.incitta.data.LocalStore(appContext).installationId), inviteToken).change("whatsapp/skip") }
+                    runCatching { container.community(inviteToken).change("whatsapp/skip") }
                     viewModel.refreshProfile()
                 }
                 if (verify) { managementOpen = false; editorialOpen = false; collectionsOpen = false; tonightOpen = false; organizerSlug = null; communityRoute = "whatsapp" }
@@ -215,8 +214,7 @@ fun InCittaApp(viewModel: MainViewModel) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(lifecycle, state.session?.token, communityRevision) {
             val token = state.session?.token ?: return@LaunchedEffect
-            val store = it.fabiodalez.incitta.data.LocalStore(appContext)
-            val cpApi = it.fabiodalez.incitta.data.CarpoolApi(it.fabiodalez.incitta.data.ApiClient(store.installationId), token, store)
+            val cpApi = container.carpool(token)
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
                 while(true) {
                     try { communityTotal = (cpApi.get("summary")["data"] as? kotlinx.serialization.json.JsonObject)?.get("total")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } ?: 0 }

@@ -1,4 +1,5 @@
 package it.fabiodalez.incitta.ui
+import it.fabiodalez.incitta.appContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -6,7 +7,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.data.*
 import kotlinx.coroutines.CancellationException
@@ -25,8 +25,7 @@ internal data class OrganizerFollowRequest(val id: Long, val notify: Boolean, va
 
 @Composable
 fun OrganizerScreen(slug: String, session: Session?, savedIds: Set<Long>, onBack: () -> Unit, onOrganizer: (String) -> Unit, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit, onLogin: () -> Unit = {}, onVerifyReviews: () -> Unit = {}, onOpenManagement: ((String) -> Unit)? = null) {
-    val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     var organizers by remember(slug) { mutableStateOf<List<Organizer>>(emptyList()) }
     var archive by remember(slug) { mutableStateOf<OrganizerArchive?>(null) }
     var query by remember(slug) { mutableStateOf("") }

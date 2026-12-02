@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -8,7 +9,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import it.fabiodalez.incitta.R
 import androidx.compose.ui.unit.dp
@@ -19,8 +19,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun VenueFollowButton(id: Long?, session: Session?, onLogin: () -> Unit) {
     if (id == null) return
-    val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     val scope = rememberCoroutineScope()
     var follow by remember(id, session?.token) { mutableStateOf<OrganizerFollowState?>(null) }
     var busy by remember(id, session?.token) { mutableStateOf(false) }

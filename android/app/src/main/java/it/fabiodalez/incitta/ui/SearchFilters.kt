@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -28,6 +29,7 @@ import kotlin.coroutines.resume
 @Composable
 internal fun SearchFilters(state: AppUiState, query: String = "", collapsible: Boolean = false, onCollapse: () -> Unit = {}, profileAccess: List<String> = emptyList(), onDismissProfileAccess: () -> Unit = {}, apply: (Map<String, String>, String) -> Unit) {
     val context = LocalContext.current
+    val api = appContainer().api
     val scope = rememberCoroutineScope()
     var panelOpen by rememberSaveable { mutableStateOf(!collapsible) }
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -45,11 +47,11 @@ internal fun SearchFilters(state: AppUiState, query: String = "", collapsible: B
         try {
             delay(180)
             val params = filterQuery(filters, query)
-            facets = ApiClient(LocalStore(context).installationId).get<ApiEnvelope<Map<String, Map<String, Int>>>>("events/facets?$params", state.session?.token).data
+            facets = api.get<ApiEnvelope<Map<String, Map<String, Int>>>>("events/facets?$params", state.session?.token).data
             if (filters.containsKey("near")) {
                 radii = coroutineScope {
                     listOf("1", "5", "10", "25").map { km -> async {
-                        km to ApiClient(LocalStore(context).installationId).get<ApiEnvelope<List<Occurrence>>>(
+                        km to api.get<ApiEnvelope<List<Occurrence>>>(
                             "events?${filterQuery(filters + ("radius_km" to km), query)}&limit=1", state.session?.token).data.isNotEmpty()
                     } }.awaitAll().toMap()
                 }
@@ -83,7 +85,7 @@ internal fun SearchFilters(state: AppUiState, query: String = "", collapsible: B
         val token = latestToken
         val search = latestQuery
         try {
-            val results = ApiClient(LocalStore(context).installationId).get<ApiEnvelope<List<Occurrence>>>(
+            val results = api.get<ApiEnvelope<List<Occurrence>>>(
                 "events?${filterQuery(next, search)}&limit=1", token).data
             if (latestFilters != previous || latestToken != token || latestQuery != search) return
             if (results.isEmpty()) {
@@ -108,7 +110,7 @@ internal fun SearchFilters(state: AppUiState, query: String = "", collapsible: B
     }
     LaunchedEffect(state.session?.token) {
         try {
-            choices = ApiClient(LocalStore(context).installationId).get<ApiEnvelope<TonightPayload>>("tonight?step=1", state.session?.token).data
+            choices = api.get<ApiEnvelope<TonightPayload>>("tonight?step=1", state.session?.token).data
         } catch (error: Exception) { if (error is CancellationException) throw error }
     }
     fun locate() {
