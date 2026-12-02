@@ -45,8 +45,10 @@ Artisan::command('ticketing:promote', function (): void {
  *
  * Fuori dalla sorveglianza come ogni lavoro al minuto: vale il ragionamento
  * scritto più sotto per i due battiti, due righe di storico a esecuzione per
- * dire che lo scheduler gira. Gli errori dei singoli lavori arrivano dal
- * registro degli errori (`report()`).
+ * dire che lo scheduler gira. L'esito di ogni lavoro lo tiene
+ * `MinuteTickOutcomes` (una voce di cache per lavoro): lo mostra la pagina dei
+ * cron e lo controlla `MinuteJobsCheck`; l'errore intero va nel log
+ * (`report()`).
  */
 Schedule::command('scheduler:tick')->everyMinute()->doNotMonitor();
 

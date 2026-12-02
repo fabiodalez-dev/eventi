@@ -23,6 +23,7 @@ return [
         'maintenance' => 'Sito in manutenzione',
         'queue' => 'Coda dei lavori',
         'schedule' => 'Esecuzione dello scheduler',
+        'minute_jobs' => 'Lavori al minuto',
         'import_sources' => 'Sorgenti di import',
         'scheduled_tasks' => 'Comandi schedulati',
     ],

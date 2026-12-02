@@ -69,6 +69,9 @@
                         <div class="flex gap-2"><dt class="text-gray-500 dark:text-gray-400">{{ __('admin.scheduler_page.next') }}</dt><dd>{{ $task['next_due_date'] }}</dd></div>
                         <div class="flex gap-2"><dt class="text-gray-500 dark:text-gray-400">{{ __('admin.scheduler_page.last') }}</dt><dd>{{ $task['last_finished'] ?? __('admin.scheduler_page.never_finished') }}</dd></div>
                         <div class="flex gap-2"><dt class="text-gray-500 dark:text-gray-400">{{ __('admin.scheduler_page.failed') }}</dt><dd>{{ $task['last_failed'] ?? __('admin.scheduler_page.never_failed') }}</dd></div>
+                        @if (! empty($task['last_error']))
+                            <div class="flex gap-2"><dt class="text-gray-500 dark:text-gray-400">{{ __('admin.scheduler_page.error') }}</dt><dd>{{ $task['last_error'] }}@if (($task['consecutive_failures'] ?? 0) > 0) · {{ trans_choice('admin.scheduler_page.consecutive_failures', $task['consecutive_failures']) }}@endif</dd></div>
+                        @endif
                     </dl>
                     @unless ($task['monitored'])
                         <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('admin.scheduler_page.unmonitored') }}</p>

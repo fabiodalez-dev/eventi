@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Actions\ScheduleEventPublication;
 use App\Enums\EventStatus;
 use App\Services\Operations\MinuteTick;
+use App\Services\Operations\MinuteTickOutcomes;
 use App\Services\Operations\SchedulerOverview;
+use App\Support\Health\MinuteJobsCheck;
 use App\Support\RequestMemo;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
@@ -16,6 +18,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Spatie\Health\Enums\Status;
 use Spatie\ScheduleMonitor\Support\ScheduledTasks\ScheduledTaskFactory;
 use Tests\Support\VenueIsolationScenario;
 
@@ -211,4 +214,108 @@ it('elenca ancora nella pagina dei cron i lavori del giro, sotto di lui', functi
 
     expect($giro)->not->toBeFalse()
         ->and($nomi->slice($giro + 1, count(MinuteTick::JOBS))->values()->all())->toBe(array_keys(MinuteTick::JOBS));
+});
+
+it('ricorda l esito di ogni lavoro, senza il messaggio dell errore', function (): void {
+    Exceptions::fake();
+    $this->travelTo('2026-12-02 10:00:00');
+    lavoriCheSiSegnano(['social:publish-due' => fn () => throw new RuntimeException('marta@esempio.it non ha un canale')]);
+
+    $this->artisan('scheduler:tick')->assertFailed();
+
+    $esiti = app(MinuteTickOutcomes::class);
+    $fallito = $esiti->get('social:publish-due');
+
+    expect($esiti->get('ticketing:promote'))->toMatchArray(['last_status' => 'riuscito', 'consecutive_failures' => 0, 'last_failure' => null])
+        ->and($esiti->get('ticketing:promote')['last_success']->toDateTimeString())->toBe('2026-12-02 10:00:00')
+        ->and($fallito)->toMatchArray(['last_status' => 'fallito', 'consecutive_failures' => 1, 'last_success' => null])
+        /* Classe e punto del codice: il messaggio, che qui contiene un indirizzo, resta nel log. */
+        ->and($fallito['failure'])->toStartWith('RuntimeException (MinuteTickTest.php:')
+        ->and($fallito['failure'])->not->toContain('marta');
+
+    /* Il comando che esce con un codice diverso da zero si racconta con il messaggio del giro. */
+    lavoroFinto('events:publish-due', fn (): int => 3);
+    $this->artisan('scheduler:tick', ['--only' => 'events:publish-due'])->assertFailed();
+
+    expect($esiti->get('events:publish-due')['failure'])->toBe('Il comando events:publish-due è uscito con il codice 3.');
+
+    /* Un giro riuscito azzera il conto e tiene la data dell'ultimo errore. */
+    lavoriCheSiSegnano();
+    $this->travelTo('2026-12-02 10:01:00');
+    $this->artisan('scheduler:tick')->assertSuccessful();
+
+    expect($esiti->get('social:publish-due'))->toMatchArray(['last_status' => 'riuscito', 'consecutive_failures' => 0])
+        ->and($esiti->get('social:publish-due')['last_failure']?->toDateTimeString())->toBe('2026-12-02 10:00:00');
+});
+
+it('mostra nella pagina dei cron l ultimo esito di ogni lavoro del giro, non quello del giro', function (): void {
+    Exceptions::fake();
+    $this->travelTo('2026-12-02 10:00:00');
+    lavoriCheSiSegnano(['ticketing:promote' => fn () => throw new LogicException('posti negativi')]);
+
+    $this->artisan('scheduler:tick')->assertFailed();
+
+    $righe = collect(app(SchedulerOverview::class)->tasks())->keyBy('name');
+
+    expect($righe['ticketing:promote'])->toMatchArray(['last_failed' => '02/12/2026 10:00:00', 'last_finished' => null, 'consecutive_failures' => 1, 'monitored' => true])
+        ->and($righe['ticketing:promote']['last_error'])->toStartWith('LogicException (')
+        ->and($righe['events:publish-due'])->toMatchArray(['last_finished' => '02/12/2026 10:00:00', 'last_failed' => null, 'last_error' => null]);
+});
+
+it('il controllo dei lavori al minuto diventa rosso dopo cinque fallimenti di fila dello stesso lavoro', function (): void {
+    Exceptions::fake();
+    $this->travelTo('2026-12-02 10:00:00');
+    lavoriCheSiSegnano(['events:publish-due' => fn () => throw new RuntimeException('guasto')]);
+
+    expect(MinuteJobsCheck::new()->run()->status)->toEqual(Status::ok());
+
+    foreach (range(1, 4) as $minuto) {
+        $this->artisan('scheduler:tick')->assertFailed();
+        $this->travel(1)->minutes();
+    }
+    expect(MinuteJobsCheck::new()->run()->status)->toEqual(Status::ok());
+
+    $this->artisan('scheduler:tick')->assertFailed();
+    $esito = MinuteJobsCheck::new()->run();
+
+    expect($esito->status)->toEqual(Status::failed())
+        ->and($esito->getNotificationMessage())->toContain('events:publish-due (5 volte di fila')->toContain('RuntimeException')
+        ->not->toContain('ticketing:promote');
+});
+
+it('il controllo diventa rosso quando un lavoro viene saltato da troppo tempo per un blocco rimasto preso', function (): void {
+    /* Un processo ucciso dall'hosting: il blocco resta preso e il giro salta il lavoro, senza errori. */
+    $this->travelTo('2026-12-02 10:00:00');
+    lavoriCheSiSegnano();
+    $this->artisan('scheduler:tick')->assertSuccessful();
+    expect(Cache::lock(MinuteTick::lockName('ticketing:promote'), 3600)->get())->toBeTrue();
+
+    $this->travelTo('2026-12-02 10:30:00');
+    $this->artisan('scheduler:tick')->assertSuccessful();
+    expect(MinuteJobsCheck::new()->run()->status)->toEqual(Status::ok());
+
+    $this->travelTo('2026-12-02 10:31:00');
+    $this->artisan('scheduler:tick')->assertSuccessful();
+    $esito = MinuteJobsCheck::new()->run();
+
+    expect($esito->status)->toEqual(Status::failed())
+        ->and($esito->getNotificationMessage())->toContain('ticketing:promote (ultimo successo 31 minuti fa)')
+        ->not->toContain('events:publish-due');
+});
+
+it('misura anche un lavoro che non è mai riuscito, dal primo giro in cui compare', function (): void {
+    $this->travelTo('2026-12-02 10:00:00');
+    lavoriCheSiSegnano();
+    expect(Cache::lock(MinuteTick::lockName('ticketing:promote'), 3600)->get())->toBeTrue();
+
+    $this->artisan('scheduler:tick')->assertSuccessful();
+    $this->travelTo('2026-12-02 10:31:00');
+
+    expect(MinuteJobsCheck::new()->run()->getNotificationMessage())->toContain('ticketing:promote (mai riuscito in 31 minuti)');
+});
+
+it('tiene i blocchi dei lavori del giro entro un quarto d ora, la lista d attesa compresa', function (): void {
+    /* Un blocco rimasto preso da un processo ucciso ferma il lavoro fino alla scadenza: con 1440 minuti, un giorno senza promozioni. */
+    expect(MinuteTick::JOBS['ticketing:promote'])->toBe(15)
+        ->and(max(MinuteTick::JOBS))->toBeLessThanOrEqual(15);
 });

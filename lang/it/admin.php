@@ -760,6 +760,8 @@ return [
         'failed' => 'Ultimo errore (UTC)',
         'never_finished' => 'Nessun completamento registrato',
         'never_failed' => 'Nessun errore registrato',
+        'error' => 'Errore',
+        'consecutive_failures' => '{1} fallito l’ultimo giro|[2,*] fallito negli ultimi :count giri di fila',
         'unmonitored' => 'Fuori dal registro del monitor: battito/worker dedicato oppure sincronizzazione da eseguire.',
     ],
 

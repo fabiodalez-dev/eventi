@@ -50,9 +50,20 @@ final class SchedulerOverview
                 continue;
             }
 
+            /* Gli esiti vengono dal registro del giro, non dal monitor: il giro
+               ne è fuori, e copiare il suo record lasciava vuoto «ultimo
+               errore» anche per un lavoro che falliva ogni minuto. */
+            $esiti = app(MinuteTickOutcomes::class);
+
             foreach (array_keys(MinuteTick::JOBS) as $job) {
+                $esito = $esiti->get($job);
                 $rows[] = [...$task, 'name' => $job, 'explanation' => $this->explanation($job),
-                    'command' => $task['command'].' --only='.$job];
+                    'command' => $task['command'].' --only='.$job,
+                    'last_finished' => ($esito['last_success'] ?? null)?->utc()->format('d/m/Y H:i:s'),
+                    'last_failed' => ($esito['last_failure'] ?? null)?->utc()->format('d/m/Y H:i:s'),
+                    'last_error' => $esito !== null && $esito['last_failure'] !== null ? $esito['failure'] : null,
+                    'consecutive_failures' => $esito['consecutive_failures'] ?? 0,
+                    'monitored' => true];
             }
         }
 

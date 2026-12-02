@@ -47,6 +47,18 @@ return [
     ],
 
     /*
+     * I lavori di `scheduler:tick` (`App\Support\Health\MinuteJobsCheck`):
+     * rosso dopo tanti fallimenti di fila dello stesso lavoro, o quando un
+     * lavoro non riesce da tanti minuti. Trenta minuti sono il doppio del
+     * blocco più lungo del giro: un processo ucciso che lascia preso un blocco
+     * si risolve da solo prima.
+     */
+    'minute_tick' => [
+        'alert_after_failures' => (int) env('OPS_MINUTE_TICK_ALERT_FAILURES', 5),
+        'alert_after_minutes' => (int) env('OPS_MINUTE_TICK_ALERT_MINUTES', 30),
+    ],
+
+    /*
      * `storage/logs`, tenuta sotto controllo ogni notte da `logs:prune`.
      */
     'logs' => [

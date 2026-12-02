@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Once;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -32,7 +31,9 @@ use Throwable;
  *   preso prima e rilasciato dopo. Il giro nel suo insieme non ne ha uno,
  *   altrimenti un lavoro lento fermerebbe anche gli altri per i minuti dopo;
  * - **il suo errore**: un'eccezione viene segnalata (`report`) e i lavori
- *   seguenti girano lo stesso, come quando erano processi separati;
+ *   seguenti girano lo stesso, come quando erano processi separati. L'esito
+ *   di ogni lavoro resta in `MinuteTickOutcomes`, che il pannello dei cron e
+ *   il controllo di salute sui lavori al minuto leggono;
  * - **uno stato pulito**: fra un lavoro e l'altro si svuotano le memorie di
  *   processo (`RequestMemo`, `once()`, le istanze `scoped`), si rimette la
  *   lingua e si annulla una transazione rimasta aperta.
@@ -57,12 +58,23 @@ final class MinuteTick
 
     /**
      * I lavori, nell'ordine in cui stavano in `routes/console.php`, con i
-     * minuti del loro `withoutOverlapping` (1440 è il valore predefinito).
+     * minuti del loro blocco contro le sovrapposizioni.
+     *
+     * **Il blocco è anche il tempo per cui un processo morto ferma il
+     * lavoro.** Un errore fatale passa da `register_shutdown_function` e
+     * rilascia il blocco; un processo ucciso dall'hosting (SIGKILL, tempo o
+     * memoria) no, e il blocco resta fino alla scadenza. Con i 1440 minuti
+     * predefiniti di `withoutOverlapping` la lista d'attesa dei biglietti
+     * poteva restare ferma un giorno. Quindici minuti bastano: i lavori del
+     * giro fanno solo query e accodano notifiche, un giro normale dura
+     * secondi, e la promozione blocca comunque ogni data con `lockForUpdate`,
+     * quindi un giro che si sovrapponesse a uno lento non promuoverebbe due
+     * volte.
      *
      * @var array<string, int>
      */
     public const JOBS = [
-        'ticketing:promote' => 1440,
+        'ticketing:promote' => 15,
         'social:publish-due' => 5,
         self::GRANTS_STARTED => 10,
         'events:publish-due' => 10,
@@ -151,6 +163,8 @@ final class MinuteTick
         $lock = Cache::lock(self::lockName($name), $minutes * 60);
 
         if (! $lock->get()) {
+            app(MinuteTickOutcomes::class)->skipped($name);
+
             return self::SKIPPED;
         }
 
@@ -161,10 +175,12 @@ final class MinuteTick
 
         try {
             $this->job($name)();
+            app(MinuteTickOutcomes::class)->done($name);
 
             return self::DONE;
         } catch (Throwable $exception) {
             report($exception);
+            app(MinuteTickOutcomes::class)->failed($name, $exception);
 
             return self::FAILED;
         } finally {
@@ -192,7 +208,7 @@ final class MinuteTick
             $exit = Artisan::call($name);
 
             if ($exit !== 0) {
-                throw new RuntimeException("Il comando {$name} è uscito con il codice {$exit}.");
+                throw new MinuteTickJobExited("Il comando {$name} è uscito con il codice {$exit}.");
             }
         };
     }

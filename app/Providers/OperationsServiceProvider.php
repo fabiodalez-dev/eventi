@@ -11,6 +11,7 @@ use App\Support\Health\CalendarCoverageCheck;
 use App\Support\Health\ImportSourcesCheck;
 use App\Support\Health\MaintenanceModeCheck;
 use App\Support\Health\MediaWeightCheck;
+use App\Support\Health\MinuteJobsCheck;
 use App\Support\Health\ProductionSecretsCheck;
 use App\Support\Health\ScheduledTasksCheck;
 use Illuminate\Support\Facades\Blade;
@@ -143,6 +144,16 @@ final class OperationsServiceProvider extends ServiceProvider
             ScheduleCheck::new()
                 ->label(__('health.labels.schedule'))
                 ->heartbeatMaxAgeInMinutes(3),
+
+            /*
+             * I lavori al minuto di `scheduler:tick` (lista d'attesa, eventi e
+             * post programmati): fuori dal monitor, quindi controllati qui
+             * sul loro ultimo esito. A sito chiuso il giro non gira per
+             * costruzione, come la coda qui sopra.
+             */
+            MinuteJobsCheck::new()
+                ->label(__('health.labels.minute_jobs'))
+                ->unless(static fn (): bool => app()->isDownForMaintenance()),
 
             /*
              * «Import fallito» (§16), nella forma che il piano descrive: le
