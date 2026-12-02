@@ -3,13 +3,15 @@
 use App\Enums\AdmissionStatus;
 use App\Models\User;
 use App\Services\Ticketing\TicketingService;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
-uses(TestCase::class, DatabaseMigrations::class);
+/* Le tabelle si svuotano fra un test e l'altro invece di ricreare lo schema:
+   i processi lanciati devono vedere righe vere, fuori da ogni transazione. */
+uses(TestCase::class, DatabaseTruncation::class);
 
 it('admits exactly once when two staff scan the same code on separate connections', function (): void {
     Notification::fake();
@@ -23,9 +25,7 @@ it('admits exactly once when two staff scan the same code on separate connection
     $processes = [];
     try {
         foreach ($staff as $user) {
-            $process = new Process([PHP_BINARY, base_path('tests/Support/checkin-concurrently.php'), (string) $user->id, (string) $date->id, (string) $ticket->id, $barrier], base_path(), [
-                'APP_ENV' => 'testing', 'DB_DATABASE' => config('database.connections.'.config('database.default').'.database'),
-            ]);
+            $process = new Process([PHP_BINARY, base_path('tests/Support/checkin-concurrently.php'), (string) $user->id, (string) $date->id, (string) $ticket->id, $barrier], base_path(), concurrencyWorkerEnvironment());
             $process->setTimeout(30)->start();
             $processes[] = $process;
         }

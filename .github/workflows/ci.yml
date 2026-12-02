@@ -26,6 +26,7 @@ jobs:
     outputs:
       web: ${{ steps.scope.outputs.web }}
       android: ${{ steps.scope.outputs.android }}
+      concurrency: ${{ steps.scope.outputs.concurrency }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -61,8 +62,14 @@ jobs:
       - name: Pint
         run: ./vendor/bin/pint --test
 
-      - name: Vulnerabilità delle dipendenze PHP
-        run: composer audit --no-interaction
+      # Blocca solo la severità critica; tutto il resto lo segnala il giro
+      # notturno (docs/CI-CD.md). `--ignore-severity` non basta: gli avvisi
+      # senza severità dichiarata fermerebbero comunque il comando, quindi il
+      # referto JSON lo legge lo script.
+      - name: Vulnerabilità critiche delle dipendenze PHP
+        run: |
+          composer audit --no-interaction --format=json > "$RUNNER_TEMP/composer-audit.json" || true
+          node .github/scripts/composer-audit-gate.cjs "$RUNNER_TEMP/composer-audit.json"
 
       - name: Confini architetturali
         run: composer architecture
@@ -134,9 +141,14 @@ jobs:
           cp .env.example .env
           php artisan key:generate
 
+      # Quattro processi per shard, quanti i core del runner: ognuno ha il suo
+      # database (`eventi_test_test_<n>`, lo crea Laravel). In parallelo
+      # l'uscita dei processi non arriva al log, quindi il seme dei test
+      # falliti (tests/Support/FakerSeed.php) va in un file, stampato sotto.
       - name: Pest
-        run: ./vendor/bin/pest --ci --shard=${{ matrix.shard }}/3 --log-junit storage/logs/junit.xml
+        run: ./vendor/bin/pest --ci --shard=${{ matrix.shard }}/3 --parallel --processes=4 --log-junit storage/logs/junit.xml
         env:
+          TEST_FAKER_SEED_LOG: ${{ runner.temp }}/faker-seeds.txt
           DB_CONNECTION: mariadb
           DB_HOST: 127.0.0.1
           DB_PORT: 3306
@@ -144,9 +156,15 @@ jobs:
           DB_USERNAME: root
           DB_PASSWORD: root
 
-      - name: Vulnerabilità JavaScript, inclusi gli strumenti di build
+      - name: Semi dei test falliti
+        if: failure()
+        run: cat "$RUNNER_TEMP/faker-seeds.txt" 2>/dev/null || echo "Nessun test fallito ha registrato il suo seme."
+
+      # Come per PHP: qui ferma solo la severità critica, il resto è del giro
+      # notturno. Il referto completo resta comunque nel log.
+      - name: Vulnerabilità critiche JavaScript, inclusi gli strumenti di build
         if: matrix.shard == 1
-        run: npm audit --audit-level=high
+        run: npm audit --audit-level=critical
 
       - name: Referto dei test
         if: always()
@@ -164,6 +182,66 @@ jobs:
           path: public/build
           retention-days: 14
           if-no-files-found: error
+
+  # Le prove di `tests/Concurrency` e `tests/Integration` lanciano processi
+  # veri, ognuno con la sua connessione, e ricreano lo schema: non possono
+  # stare nella transazione per test degli shard, quindi hanno un job e un
+  # database loro. Gira a ogni rilascio e nelle PR che toccano biglietti,
+  # check-in, sponsorizzazioni, passaggi o migrazioni (`ci-scope.cjs`).
+  concurrency:
+    needs: [scope, quality]
+    if: needs.scope.outputs.concurrency == 'true'
+    name: Concorrenza e migrazioni
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: eventi_test_concorrenza
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, gd, imagick, zip, bcmath, pdo_mysql, exif
+          coverage: none
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.composer/cache
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepara ambiente
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Prove di concorrenza e di migrazione
+        run: ./vendor/bin/pest tests/Concurrency tests/Integration --ci --log-junit storage/logs/concurrency-junit.xml
+        env:
+          DB_CONNECTION: mariadb
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: eventi_test_concorrenza
+          DB_USERNAME: root
+          DB_PASSWORD: root
+
+      - name: Referto delle prove
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: concurrency-report
+          path: storage/logs/concurrency-junit.xml
+          retention-days: 14
 
   browser:
     needs: [scope, quality]
@@ -464,7 +542,7 @@ jobs:
 
   checks:
     name: Controlli richiesti
-    needs: [scope, quality, tests, browser, lighthouse, android]
+    needs: [scope, quality, tests, concurrency, browser, lighthouse, android]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -478,7 +556,7 @@ jobs:
 
   deploy:
     name: Pubblica il rilascio verificato
-    needs: [checks, quality, tests, browser, lighthouse, android]
+    needs: [checks, quality, tests, concurrency, browser, lighthouse, android]
     if: always() && needs.checks.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     # The ARM route to production has verified TLS connectivity.
     runs-on: ubuntu-24.04-arm
@@ -517,12 +595,22 @@ jobs:
           DEPLOY_SECRET: ${{ secrets.DEPLOY_HOOK_SECRET }}
         run: |
           # Il cron è il fallback, ma l'esito finale sotto è obbligatorio.
-          curl --ipv4 --fail --silent --show-error --connect-timeout 10 --max-time 120 -X POST "$DEPLOY_URL" \
+          # Il corpo della risposta porta l'output del rilascio (comandi e
+          # percorsi del server) e questi log sono pubblici: resta in un file
+          # che non si stampa. Lo script ne ricava codice HTTP, stato e nome
+          # del passo fallito, e non fa mai fallire questo passo.
+          response="$RUNNER_TEMP/deploy-response.json"
+          code=$(curl --ipv4 --silent --show-error --connect-timeout 10 --max-time 120 -X POST "$DEPLOY_URL" \
             -H "X-Secret-Token: $DEPLOY_SECRET" -H "Accept: application/json" \
-            || echo "::warning::Innesco non raggiungibile; attendo il cron e verifico il rilascio."
+            --output "$response" --write-out '%{http_code}') || code=000
+          node .github/scripts/deploy-trigger.cjs "$code" "$response"
 
+  # La condizione è scritta per esteso: senza, vale `success()`, che guarda
+  # tutta la catena dei job da cui dipende `deploy`. Con Lighthouse in pausa
+  # (saltato) questo primo tentativo risultava sempre saltato a sua volta.
   verify-release:
     needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     uses: ./.github/workflows/verify-release.yml
     with:
       expected_sha: ${{ github.sha }}

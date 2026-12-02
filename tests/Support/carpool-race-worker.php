@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 $app = require dirname(__DIR__, 2).'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-$database = config('database.connections.mysql.database');
+$database = (string) config('database.connections.'.config('database.default').'.database');
 if (! $app->environment('testing') || ! preg_match('/(?:^|_)test(?:_|$)/', $database)) {
     fwrite(STDERR, "Refusing a non-test database\n");
     exit(2);

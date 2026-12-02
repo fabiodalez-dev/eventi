@@ -1,14 +1,27 @@
 const { execFileSync } = require('node:child_process');
 const { appendFileSync, readFileSync } = require('node:fs');
 
+// The concurrency and migration tests (tests/Concurrency, tests/Integration) need
+// real processes and a schema they can rebuild, so they run in their own job:
+// on every release, and on pull requests that touch tickets, check-in,
+// sponsorships, rides, migrations, the tests themselves or the PHP dependencies.
+const racePaths = [
+    /^database\/migrations\//,
+    /^tests\/(Concurrency|Integration|Support)\//,
+    /^tests\/(Pest|TestCase)\.php$/,
+    /^(composer\.(json|lock)|phpunit\.xml)$/,
+    /^(app|config|database|routes)\/.*(ticket|check-?in|admission|booking|sponsor|carpool|ride)/i,
+];
+
 // Unknown paths and release builds fail closed: run the complete suite.
 function scope(eventName, paths) {
     if (eventName !== 'pull_request' || paths.length === 0) {
-        return { web: true, android: true };
+        return { web: true, android: true, concurrency: true };
     }
 
     let web = false;
     let android = false;
+    let concurrency = false;
     for (const path of paths) {
         if (/^(docs\/|README\.md$|LICENSE$|\.impeccable\/)/.test(path)) continue;
         if (path.startsWith('android/')) {
@@ -16,13 +29,14 @@ function scope(eventName, paths) {
         } else if (/^(app\/|routes\/|config\/|bootstrap\/|database\/|tests\/|composer\.|\.env)/.test(path)) {
             // Backend changes can change the mobile API contract.
             web = android = true;
+            if (racePaths.some(pattern => pattern.test(path))) concurrency = true;
         } else if (/^(resources\/|public\/|lang\/|package\.json$|package-lock\.json$|vite\.config\.|lighthouserc\.)/.test(path)) {
             web = true;
         } else {
-            web = android = true;
+            web = android = concurrency = true;
         }
     }
-    return { web, android };
+    return { web, android, concurrency };
 }
 
 if (require.main === module) {

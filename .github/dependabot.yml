@@ -4,7 +4,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     groups:
       php-compatible:
         patterns: ['*']
@@ -13,7 +13,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     groups:
       javascript-compatible:
         patterns: ['*']
@@ -23,7 +23,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     groups:
       actions-compatible:
         patterns: ['*']
@@ -32,7 +32,7 @@ updates:
     directory: /android
     schedule:
       interval: weekly
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 3
     groups:
       kotlin-toolchain:
         patterns: ['org.jetbrains.kotlin*']

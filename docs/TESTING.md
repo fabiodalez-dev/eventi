@@ -73,9 +73,25 @@ in storage/logs/infection.html, distinguere mutazioni equivalenti da test mancan
 e migliorare le asserzioni prima di estendere il perimetro alle regole di business.
 Non abbassare le soglie automaticamente per far passare il workflow.
 
-Il workflow manuale **Qualità approfondita** esegue separatamente livello massimo
-e mutation testing e conserva i referti. Nessun risultato è mascherato con
-continue-on-error. Questi due controlli non sono ancora gate di deploy.
+Livello massimo e mutazione girano ogni notte nel workflow **Controlli notturni** (`docs/CI-CD.md`), che ha assorbito il vecchio workflow manuale «Qualità approfondita», e si possono avviare a mano da lì. La mutazione apre una segnalazione quando fallisce. Il livello massimo no: il 2 dicembre 2026 conta 4.319 errori in locale, quindi per ora è una misura (numero nel riepilogo della run, referto allegato) e il suo job è l'unico con `continue-on-error`. Nessuno dei due è un gate di deploy.
+
+## Dati casuali ripetibili
+
+Ogni test che avvia l'applicazione (`Tests\TestCase`) semina il generatore dei dati casuali con un numero ricavato dal proprio nome, prima di ogni altra preparazione: factory, `fake()`, `shuffle()`, `array_rand()` e `mt_rand()` danno gli stessi valori a ogni esecuzione, in locale come in CI. Una collisione fra due valori di Faker quindi o succede sempre, e si corregge nel test, o non succede mai: non ferma più un rilascio a caso. `Str::random()`, gli UUID e `random_int()` restano casuali, perché usano il generatore sicuro del sistema.
+
+Quando un test fallisce, sotto l'errore compaiono il seme e il comando per rifarlo con gli stessi dati. Con `--parallel` l'uscita dei processi non arriva al terminale: se `TEST_FAKER_SEED_LOG` indica un file le stesse righe finiscono lì, ed è così che la CI le stampa nel passo «Semi dei test falliti». La variabile `TEST_FAKER_SEED` cambia la base da cui nascono i semi: assente vale la base fissa; un numero rifà un'esecuzione che ha usato quella base (il giro notturno ne usa una diversa ogni notte e la scrive nel riepilogo); `random` ne sceglie una nuova per processo. Un valore diverso ferma la suite.
+
+Due cose da sapere scrivendo test. Dentro un test i valori dipendono dall'ordine in cui si chiedono: aggiungere una factory prima di un'altra cambia i dati di quella dopo. E `Faker\Generator` risemina a caso quando viene distrutto: per questo `Tests\Support\FakerSeed` tiene in vita per tutto il processo i generatori di `fake()`; chi crea un generatore a mano con `Faker\Factory::create()` deve tenerne il riferimento fino alla fine del test.
+
+## Prove di concorrenza e di migrazione
+
+`tests/Concurrency` e `tests/Integration` non stanno in nessuna suite di `phpunit.xml`: lanciano processi veri con connessioni separate (doppia vendita dell'ultimo posto, doppio check-in, misure delle sponsorizzazioni, passaggi) oppure portano lo schema avanti e indietro (tre migrazioni di dati), e per questo non possono usare la transazione per test. Si lanciano da sole, su un database dedicato che svuotano e ricreano:
+
+```sh
+DB_DATABASE=eventi_test_concorrenza vendor/bin/pest tests/Concurrency tests/Integration
+```
+
+Il nome deve essere `eventi_test_<qualcosa>`: su quello condiviso della suite si fermano. Le prove di concorrenza usano `DatabaseTruncation`; quelle di migrazione ricostruiscono lo schema fino alla migrazione sotto prova con `migrateSchemaTo()` (`tests/Support/DedicatedDatabase.php`), perché «indietro di N passi» da uno schema completo annullerebbe le migrazioni arrivate dopo. In CI le esegue il job «Concorrenza e migrazioni» (`docs/CI-CD.md`).
 
 Riferimenti: [Pest Arch](https://pestphp.com/docs/arch-testing),
 [Pest Browser](https://pestphp.com/docs/browser-testing),

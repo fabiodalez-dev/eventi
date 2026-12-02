@@ -15,8 +15,13 @@ il mirror GitLab rimane privato. Vedere `docs/PUBLIC-REPOSITORY.md`.
    suite Pest con MariaDB, build Vite, Lighthouse, test unitari e compilazione
    Android. Non viene generato un APK.
    Pest è suddiviso in tre runner con database indipendenti: nessun test viene
-   saltato e le tre parti devono riuscire tutte. Gli audit delle dipendenze
-   PHP e JavaScript, inclusi gli strumenti di sviluppo, sono anch'essi bloccanti.
+   saltato e le tre parti devono riuscire tutte. Ogni runner esegue la sua
+   parte con quattro processi in parallelo (`--parallel --processes=4`), ognuno
+   con un database suo creato da Laravel. Degli audit delle dipendenze
+   PHP e JavaScript, strumenti di sviluppo inclusi, qui è bloccante solo la
+   severità critica: il resto lo segnala il giro notturno (vedi sotto).
+   Le PR che toccano biglietti, check-in, sponsorizzazioni, passaggi o
+   migrazioni eseguono anche le prove di concorrenza e di migrazione.
 4. Unisci solo con controlli verdi. Il push su `main` esegue nuovamente i
    controlli e pubblica automaticamente. Puoi anche usare Actions → CI → Run workflow.
 5. Il job Deploy deve essere verde: verifica il commit effettivamente online e
@@ -61,6 +66,31 @@ La protezione dei rami è disponibile sui repository pubblici del piano Free.
 Verificare la configurazione effettiva su GitHub: la sola visibilità pubblica
 non attiva automaticamente regole di protezione. Il gate di deploy continua
 a richiedere tutti i controlli previsti, anche per i push diretti su `main`.
+
+## Audit delle dipendenze: critico subito, il resto di notte
+
+Decisione del 2 dicembre 2026, che sostituisce «tutti gli audit sono bloccanti». Un avviso su un pacchetto di terzi fermava rilasci che non c'entravano: due degli otto fallimenti di `main` negli ultimi sessanta run. Ora in PR e su `main` ferma il lavoro solo un avviso di severità **critica**; tutti gli altri, e i pacchetti abbandonati, li segnala il workflow notturno.
+
+- **PHP.** `composer audit --ignore-severity=…` non basta: gli avvisi che Packagist pubblica senza severità (`severity: null`, per esempio quelli di Filament) non rientrano in nessun livello da ignorare e fermano comunque il comando. Il job «Lint e analisi statica» salva il referto JSON e lo fa leggere a `.github/scripts/composer-audit-gate.cjs`: blocca ciò che è dichiarato `critical`, elenca il resto come avviso nel riepilogo della run. Un referto illeggibile (rete, formato) ferma il job: un audit che non si è potuto fare non è un audit passato.
+- **JavaScript.** `npm audit --audit-level=critical`: il referto completo resta nel log, il codice d'uscita dipende solo dagli avvisi critici.
+- **Conseguenza da conoscere.** Un avviso senza severità dichiarata non ferma più un rilascio anche se è grave: lo si viene a sapere dalla segnalazione notturna, entro ventiquattro ore.
+
+## Controlli notturni
+
+`.github/workflows/nightly.yml` gira ogni notte alle 03:17 UTC e a mano (Actions → Controlli notturni → Run workflow). Non è un controllo richiesto e non tocca i rilasci. Esegue:
+
+- gli audit completi, `composer audit --locked` e `npm audit`, a tutte le severità e con i pacchetti abbandonati;
+- la mutazione, `composer mutation`;
+- la suite Pest nei tre shard con una base del seme di Faker diversa ogni notte (il numero della run), per trovare le collisioni che i dati fissi di PR e `main` non incontrano; per rifare un fallimento, `TEST_FAKER_SEED=<base> vendor/bin/pest <file>` in locale, oppure il workflow a mano con la base nel campo «seed»;
+- PHPStan al livello massimo, `composer analyse:max`, **come misura e non come allarme**: oggi conta migliaia di errori, e un controllo rosso ogni notte per un motivo noto nasconderebbe gli altri. Il numero è nel riepilogo della run e il referto fra gli allegati; il job è l'unico con `continue-on-error`.
+
+Quando audit, mutazione o suite a seme casuale falliscono, il job «Segnala l'esito» apre la segnalazione «Controlli notturni falliti» con l'elenco e il collegamento alla run; se è già aperta ci aggiunge un commento, e la chiude da sé alla prima notte verde. È l'unico job con `issues: write`; il resto del workflow è in sola lettura. Considera solo le segnalazioni aperte dal workflow stesso: in un repository pubblico il titolo da solo non basta. GitHub disattiva i workflow pianificati dopo sessanta giorni senza attività nel repository: basta un commit per riattivarli.
+
+Il vecchio workflow manuale «Qualità approfondita» è stato assorbito qui: faceva le stesse due cose (livello massimo e mutazione) e non aveva mai girato.
+
+## Prove di concorrenza e di migrazione
+
+`tests/Concurrency` e `tests/Integration` lanciano processi veri, ognuno con la sua connessione al database, oppure cambiano lo schema: non possono stare nella transazione per test degli shard, quindi non sono in nessuna suite di `phpunit.xml`. Le esegue il job «Concorrenza e migrazioni», con un MariaDB e un database suoi (`eventi_test_concorrenza`): sempre su `main` e a mano, e nelle PR che toccano migrazioni, biglietti, check-in, sponsorizzazioni, passaggi, le prove stesse o le dipendenze PHP (l'elenco è in `.github/scripts/ci-scope.cjs`). Quando gira è un controllo richiesto come gli altri. In locale: `DB_DATABASE=eventi_test_concorrenza vendor/bin/pest tests/Concurrency tests/Integration`, su un database dedicato che le prove svuotano e ricreano.
 
 ## Migrazioni e recupero
 
@@ -134,6 +164,10 @@ fallisce se nessun tentativo ha completato la verifica o se la pubblicazione
 dominio (solo origine HTTPS, nessuna credenziale); il webhook conserva la sua
 configurazione separata nei Secrets.
 
+Il primo tentativo ha la condizione scritta per esteso (`!cancelled()` e pubblicazione riuscita). Con la sola dipendenza da `deploy` valeva `success()`, che guarda tutta la catena dei job: con Lighthouse in pausa, cioè saltato, il primo tentativo risultava sempre saltato a sua volta e ne restavano due invece di tre.
+
+La risposta dell'innesco non si stampa mai: porta l'output completo del rilascio (comandi, percorsi del server) e i log di questo repository sono pubblici. Resta in un file temporaneo del runner, e `.github/scripts/deploy-trigger.cjs` ne ricava un'annotazione con codice HTTP, stato e nome del passo fallito, cioè una delle etichette scritte in `deploy:pull` (per esempio «migrate»). Il dettaglio dell'errore si legge sul server, in `storage/logs`. Il passo non fallisce mai da solo: l'esito del rilascio lo decide la verifica.
+
 Il workflow manuale «Hosting network diagnostics» confronta i percorsi x86 e
 ARM, senza segreti né modifiche al server. È una raccolta diagnostica, non
 un gate di rilascio: i risultati delle singole connessioni sono nei log.
@@ -151,7 +185,7 @@ Non rimuovere questi vincoli senza ripetere `npm audit` e una raccolta Lighthous
 reale. Non usare `npm audit fix --force`: propone anche downgrade incompatibili.
 # Pausa temporanea Lighthouse
 
-Su richiesta esplicita del proprietario (8 settembre 2026), `CI_LIGHTHOUSE_PAUSED=true` nelle variabili del repository salta temporaneamente **solo Lighthouse**. Per riattivarlo, eliminare la variabile o impostarla a `false`. Analisi statica, vulnerabilità, test PHP/Android e verifica del deploy restano obbligatori. Il gate accetta soltanto lo stato `skipped` intenzionale di Lighthouse, mai un fallimento o una cancellazione. Le esecuzioni già avviate con il vecchio workflow non cambiano retroattivamente.
+Su richiesta esplicita del proprietario (8 settembre 2026), `CI_LIGHTHOUSE_PAUSED=true` nelle variabili del repository salta temporaneamente **solo Lighthouse**. Per riattivarlo, eliminare la variabile o impostarla a `false`. Analisi statica, vulnerabilità critiche, test PHP/Android e verifica del deploy restano obbligatori. Il gate accetta soltanto lo stato `skipped` intenzionale di Lighthouse, mai un fallimento o una cancellazione. Le esecuzioni già avviate con il vecchio workflow non cambiano retroattivamente.
 
 ## Passaggio al dominio definitivo — reCAPTCHA
 
