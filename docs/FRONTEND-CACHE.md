@@ -17,6 +17,8 @@ che duplichi quello già testato.
   cambia la chiave attraverso il manifest di rilascio. Non si azzerano sessioni o lock.
 - Anche modifiche e rimozioni di locali, categorie e tag invalidano le copie;
   le tassonomie dei filtri si aggiornano immediatamente.
+- Salvare o togliere una data dai salvati **non** invalida niente: `ContentVersion` è di tutta la città, e un clic di chiunque rendeva irraggiungibili home, elenchi e categorie. Chi è collegato non riceve mai una pagina dalla cache, quindi vede subito il proprio salvataggio e il conteggio vero; un ospite vede il conteggio degli interessati di quando la pagina è stata disegnata, al più per la durata della cache.
+- `ContentVersion::bump()` cambia il numero dopo il commit della transazione in corso (una transazione annullata non invalida niente) e lo scrive sotto un lock, perché sul driver `file` un incremento non è atomico.
 - HTML con `Cache-Control: private, no-cache` e `X-LiteSpeed-Cache-Control: no-cache`.
   Le risposte che dichiarano da sé `no-store` — biglietti e prenotazioni via
   `TicketingPrivacy`, anteprime, calendari — lo conservano: `PreventSharedResponseCache`
