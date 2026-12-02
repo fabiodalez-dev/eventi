@@ -2,7 +2,7 @@
     Il tema dei pannelli è quello scelto sul sito (`/aspetto`), non uno a parte.
 
     Gira in testa alla pagina (`PanelsRenderHook::HEAD_START`), prima dello
-    script con cui Filament decide il tema: Filament legge `localStorage.theme`
+    script con cui Filament decide il tema: Filament legge `localStorage['filament:theme:mode']` (fino alla 5.11 `localStorage.theme`)
     (`light`, `dark` o `system`) e qui quel valore lo scrive il profilo. Così la
     pagina nasce già nel tema giusto, senza un lampo chiaro prima dello scuro, e
     il commutatore di Filament non serve (è spento nei provider): una sola
@@ -26,7 +26,8 @@
 <script @cspNonce data-panel-theme="{{ $panelTheme }}">
     (() => {
         const theme = @js($panelTheme);
-        try { localStorage.setItem('theme', theme); } catch {}
+        // Filament 5.12 legge `filament:theme:mode`; `theme` è la chiave delle versioni prima.
+        try { localStorage.setItem('filament:theme:mode', theme); localStorage.setItem('theme', theme); } catch {}
         const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', dark);
     })();
