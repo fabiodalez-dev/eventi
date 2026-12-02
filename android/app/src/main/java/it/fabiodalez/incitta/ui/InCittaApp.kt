@@ -100,10 +100,18 @@ fun InCittaApp(viewModel: MainViewModel) {
         /* R14: un indirizzo `/admin/…` (avviso, collegamento dell'app) da aprire nell'area appena è sbloccata. */
         var editorialDestination by remember(state.session?.token) { mutableStateOf<it.fabiodalez.incitta.data.editorial.EditorialDestination?>(null) }
         var collectionsOpen by remember(state.session?.token) { mutableStateOf(false) }
-        var organizerSlug by remember { mutableStateOf<String?>(null) }
-        var communityRoute by remember { mutableStateOf<String?>(null) }
-        var carpoolRoute by remember { mutableStateOf<String?>(null) }
-        var returnCarpool by remember { mutableStateOf<String?>(null) }
+        /*
+         * Salvati: una rotazione (il manifest non dichiara `configChanges`) o
+         * la chiusura dell'app da parte del sistema riportano sulla pagina
+         * dell'organizzatore, nella community o nei passaggi, e non alla
+         * scheda che c'era sotto. `returnCarpool` è il passaggio a cui
+         * tornare dopo l'accesso o la verifica: senza, chi ruota lo schermo
+         * sul modulo di accesso non ci tornerebbe più.
+         */
+        var organizerSlug by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var communityRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var carpoolRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var returnCarpool by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         var communityTotal by remember(state.session?.token) { androidx.compose.runtime.mutableIntStateOf(0) }
         val communityRevision by it.fabiodalez.incitta.data.CommunityUpdates.revision.collectAsStateWithLifecycle()
         val appUri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -168,7 +176,18 @@ fun InCittaApp(viewModel: MainViewModel) {
         }
         val whatsappCode by it.fabiodalez.incitta.community.WhatsappAutofill.received.collectAsStateWithLifecycle()
         val tonightState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        LaunchedEffect(state.tab) { tonightOpen = false; communityRoute = null; carpoolRoute = null }
+        /*
+         * Cambiando scheda le schermate aperte sopra si chiudono. Vale quando
+         * la scheda cambia davvero: alla rinascita dopo una rotazione questo
+         * effetto riparte con la scheda di prima, e senza il confronto
+         * chiuderebbe la community o i passaggi appena ritrovati.
+         */
+        var tabSeen by remember { mutableStateOf(state.tab) }
+        LaunchedEffect(state.tab) {
+            if (tabSeen == state.tab) return@LaunchedEffect
+            tabSeen = state.tab
+            tonightOpen = false; communityRoute = null; carpoolRoute = null
+        }
         LaunchedEffect(state.communityDestination) {
             state.communityDestination?.let { tonightOpen = false; openDestination(it); viewModel.consumeCommunityDestination(it) }
         }
@@ -182,7 +201,11 @@ fun InCittaApp(viewModel: MainViewModel) {
             managementDestination = destination
             managementOpen = true
         }
+        /* Come sopra: conta il cambio di sessione (uscita, accesso, 401), non la rinascita con la sessione di prima. */
+        var tokenSeen by remember { mutableStateOf(state.session?.token) }
         LaunchedEffect(state.session?.token) {
+            if (tokenSeen == state.session?.token) return@LaunchedEffect
+            tokenSeen = state.session?.token
             if(state.session == null) { carpoolRoute = null; communityRoute = null; communityTotal = 0 }
             else returnCarpool?.let { carpoolRoute = it; communityRoute = null; returnCarpool = null }
         }
@@ -192,7 +215,8 @@ fun InCittaApp(viewModel: MainViewModel) {
             }
         }
         var promptedCommunity by androidx.compose.runtime.saveable.rememberSaveable(state.session?.user?.id) { mutableStateOf(false) }
-        var whatsappInvite by remember { mutableStateOf(false) }
+        /* Salvato: ruotando lo schermo l'invito spariva senza una risposta, e il server non sapeva di averlo già mostrato. */
+        var whatsappInvite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val eventOpen = state.selected != null && communityRoute == null && state.bookingDate == null
         LaunchedEffect(state.session?.user?.emailVerified, state.session?.user?.whatsappPrompted, eventOpen) {
             val person = state.session?.user
