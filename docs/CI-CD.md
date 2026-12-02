@@ -13,7 +13,8 @@ il mirror GitLab rimane privato. Vedere `docs/PUBLIC-REPOSITORY.md`.
    `vendor`, `public/build` o chiavi Android.
 3. Apri una pull request verso `main`: GitHub esegue Pint, PHPStan, tutta la
    suite Pest con MariaDB, build Vite, Lighthouse, test unitari e compilazione
-   Android. Non viene generato un APK.
+   Android, lint Android e build di rilascio minificata (firmata con la chiave di
+   debug, non pubblicata).
    Pest è suddiviso in tre runner con database indipendenti: nessun test viene
    saltato e le tre parti devono riuscire tutte. Ogni runner esegue la sua
    parte con quattro processi in parallelo (`--parallel --processes=4`), ognuno
