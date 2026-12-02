@@ -15,9 +15,12 @@ namespace App\Support;
  * rilascio si ferma: prima di questo controllo si fermava a sito già chiuso,
  * perché il controllo preventivo guardava solo i file tracciati.
  *
- * Si confrontano due elenchi che git sa dare senza toccare niente. I file
- * ignorati restano fuori (`--exclude-standard`): quelli git li sovrascrive
- * senza fermarsi, quindi non sono una collisione.
+ * **I file ignorati contano anche loro.** Git li considera sacrificabili: se
+ * un commit aggiunge con `git add -f` un percorso che `.gitignore` esclude, il
+ * merge sovrascrive in silenzio il file che il server teneva lì, e un
+ * annullamento con `git reset --keep` lo cancella. Per questo ogni percorso
+ * che il commit aggiunge (che in HEAD non c'è) si cerca anche sul disco:
+ * qualunque cosa ci sia già, ignorata o no, è una collisione.
  */
 final class ReleaseCollisions
 {
@@ -33,28 +36,37 @@ final class ReleaseCollisions
     }
 
     /**
-     * I percorsi che il commit aggiunge o modifica rispetto a quello in uso.
-     * Le rinomine contano come aggiunte (`--no-renames`), le cancellazioni no
-     * (`--diff-filter=d`): un file che sparisce non può sovrascrivere niente.
+     * I percorsi che il commit cambia rispetto a quello in uso, ciascuno con
+     * la sua lettera (`A` aggiunto, `M` modificato, `D` tolto, `T` cambiato di
+     * tipo). Le rinomine contano come un'aggiunta e una cancellazione
+     * (`--no-renames`).
      *
      * @return list<string>
      */
     public static function incomingCommand(string $sha): array
     {
-        return ['git', 'diff', '--name-only', '--no-renames', '--diff-filter=d', '-z', 'HEAD', $sha];
+        return ['git', 'diff', '--name-status', '--no-renames', '-z', 'HEAD', $sha];
     }
 
     /**
-     * I file non tracciati che il rilascio sovrascriverebbe.
+     * I file che il rilascio sovrascriverebbe o cancellerebbe.
      *
-     * Conta anche l'incastro fra file e cartella: un `note` non tracciato
-     * blocca l'arrivo di `note/oggi.md`, e viceversa.
+     * Dall'elenco di git: i non tracciati che stanno dove il commit porta un
+     * file, compreso l'incastro fra file e cartella (un `note` non tracciato
+     * blocca l'arrivo di `note/oggi.md`, e viceversa).
+     *
+     * Dal disco, se si passa `$root`: per ogni percorso aggiunto, il file (o
+     * collegamento, o cartella) che c'è già, e un file che sta dove il
+     * percorso vuole una cartella. Non è una collisione un file o una
+     * cartella tracciati che il commit stesso toglie per mettere al loro
+     * posto l'altro tipo: lì git sa cosa fare.
      *
      * @return list<string>
      */
-    public static function between(string $untracked, string $incoming): array
+    public static function between(string $untracked, string $incoming, ?string $root = null): array
     {
-        $arrivo = self::paths($incoming);
+        $cambi = self::changes($incoming);
+        $arrivo = array_keys(array_filter($cambi, static fn (string $stato): bool => $stato !== 'D'));
 
         if ($arrivo === []) {
             return [];
@@ -65,23 +77,96 @@ final class ReleaseCollisions
 
         foreach (self::paths($untracked) as $file) {
             if (isset($esatti[$file])) {
-                $collisioni[] = $file;
+                $collisioni[$file] = true;
 
                 continue;
             }
 
             foreach ($arrivo as $nuovo) {
                 if (str_starts_with($nuovo, $file.'/') || str_starts_with($file, $nuovo.'/')) {
-                    $collisioni[] = $file;
+                    $collisioni[$file] = true;
 
                     break;
                 }
             }
         }
 
+        if ($root !== null) {
+            $tolti = array_keys(array_filter($cambi, static fn (string $stato): bool => $stato === 'D'));
+
+            foreach (array_keys(array_filter($cambi, static fn (string $stato): bool => $stato === 'A')) as $aggiunto) {
+                foreach (self::onDisk($root, $aggiunto, $tolti) as $file) {
+                    $collisioni[$file] = true;
+                }
+            }
+        }
+
+        $collisioni = array_map(strval(...), array_keys($collisioni));
         sort($collisioni);
 
         return $collisioni;
+    }
+
+    /**
+     * Ciò che sul disco sta già dove il commit aggiunge `$path`.
+     *
+     * @param  list<string>  $removed
+     * @return list<string>
+     */
+    private static function onDisk(string $root, string $path, array $removed): array
+    {
+        $trovati = [];
+        $pieno = rtrim($root, '/').'/'.$path;
+
+        if (is_link($pieno) || file_exists($pieno)) {
+            $cartellaCheVaVia = ! is_link($pieno) && is_dir($pieno) && array_filter(
+                $removed,
+                static fn (string $tolto): bool => str_starts_with($tolto, $path.'/'),
+            ) !== [];
+
+            if (! $cartellaCheVaVia) {
+                $trovati[] = $path;
+            }
+        }
+
+        $parti = explode('/', $path);
+        array_pop($parti);
+        $cartella = '';
+
+        foreach ($parti as $parte) {
+            $cartella = $cartella === '' ? $parte : $cartella.'/'.$parte;
+            $pienaCartella = rtrim($root, '/').'/'.$cartella;
+
+            if ((is_link($pienaCartella) || (file_exists($pienaCartella) && ! is_dir($pienaCartella))) && ! in_array($cartella, $removed, true)) {
+                $trovati[] = $cartella;
+
+                break;
+            }
+        }
+
+        return $trovati;
+    }
+
+    /**
+     * L'uscita di `git diff --name-status -z`: lettera e percorso si alternano.
+     *
+     * @return array<string, string> percorso => lettera
+     */
+    private static function changes(string $output): array
+    {
+        $parti = explode("\0", $output);
+        $cambi = [];
+
+        for ($i = 0; $i + 1 < count($parti); $i += 2) {
+            $stato = substr($parti[$i], 0, 1);
+            $percorso = $parti[$i + 1];
+
+            if ($stato !== '' && $percorso !== '') {
+                $cambi[$percorso] = $stato;
+            }
+        }
+
+        return $cambi;
     }
 
     /** @return list<string> */

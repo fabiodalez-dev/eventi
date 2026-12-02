@@ -38,7 +38,7 @@ final class FintoServerDiRilascio
 
     public string $nonTracciati = '';
 
-    public string $inArrivo = "app/Nuovo.php\0database/migrations/2026_12_02_000000_nuova.php\0";
+    public string $inArrivo = "A\0app/Nuovo.php\0A\0database/migrations/2026_12_02_000000_nuova.php\0";
 
     public string $modificheTracciate = '';
 

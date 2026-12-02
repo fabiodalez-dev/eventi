@@ -360,7 +360,9 @@ class DeployCommand extends Command
          * perché guarda solo i tracciati. Se il commit in arrivo ne contiene
          * uno, `git merge --ff-only` si rifiuta di sovrascriverlo: saperlo
          * adesso, a sito aperto e senza aver toccato niente, invece che dopo
-         * `artisan down`.
+         * `artisan down`. Quelli in un percorso ignorato git invece li
+         * sovrascrive senza dire niente, e un annullamento li cancella: per
+         * questo i percorsi aggiunti si cercano anche sul disco.
          */
         $nonTracciati = $this->gitOutput(ReleaseCollisions::untrackedCommand());
         $inArrivo = $this->gitOutput(ReleaseCollisions::incomingCommand($sha));
@@ -369,9 +371,9 @@ class DeployCommand extends Command
 
             return self::FAILURE;
         }
-        $collisioni = ReleaseCollisions::between($nonTracciati, $inArrivo);
+        $collisioni = ReleaseCollisions::between($nonTracciati, $inArrivo, base_path());
         if ($collisioni !== []) {
-            $this->error('Sul server ci sono file non tracciati che questo rilascio porta con sé: deploy interrotto, nessun file modificato e sito aperto. Vanno tolti o spostati a mano, poi il rilascio riparte da solo.');
+            $this->error('Sul server ci sono file non tracciati (o ignorati) che questo rilascio porta con sé: deploy interrotto, nessun file modificato e sito aperto. Vanno tolti o spostati a mano, poi il rilascio riparte da solo.');
             foreach (array_slice($collisioni, 0, 30) as $file) {
                 $this->line('  '.$file);
             }

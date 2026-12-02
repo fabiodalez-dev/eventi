@@ -75,10 +75,12 @@ beforeEach(function (): void {
     file_put_contents($this->progetto.'/vendor/autoload.php', "<?php\n");
     file_put_contents($this->progetto.'/appunti.txt', "miei\n");
 
-    $this->collisioni = fn (): array => ReleaseCollisions::between(
+    $this->collisioni = fn (?string $commit = null): array => ReleaseCollisions::between(
         nelRepository($this->progetto, ReleaseCollisions::untrackedCommand())->mustRun()->getOutput(),
-        nelRepository($this->progetto, ReleaseCollisions::incomingCommand($this->dopo))->mustRun()->getOutput(),
+        nelRepository($this->progetto, ReleaseCollisions::incomingCommand($commit ?? $this->dopo))->mustRun()->getOutput(),
+        $this->progetto,
     );
+    $this->git = $git;
     $this->allinea = fn (): bool => nelRepository($this->progetto, ['git', 'merge', '--ff-only', $this->dopo])->run() === 0;
     $this->head = fn (): string => $git('rev-parse', 'HEAD');
     $this->stato = fn (): string => $git('status', '--porcelain', '--untracked-files=no');
@@ -116,8 +118,68 @@ it('vede anche un file che sta dove il commit porta una cartella', function (): 
 });
 
 it('confronta nomi con spazi e accenti senza farsi ingannare dalle virgolette di git', function (): void {
-    expect(ReleaseCollisions::between("così com'è.txt\0altro.txt\0", "docs/x.md\0così com'è.txt\0"))
+    expect(ReleaseCollisions::between("così com'è.txt\0altro.txt\0", "M\0docs/x.md\0A\0così com'è.txt\0"))
         ->toBe(["così com'è.txt"]);
+});
+
+it('vede il file del server in un percorso ignorato che il commit aggiunge con add -f', function (): void {
+    /* Il commit da rilasciare porta `vendor/configurazione.php`, che `.gitignore` esclude. */
+    ($this->git)('checkout', '-q', '-b', 'forzato');
+    file_put_contents($this->progetto.'/vendor/configurazione.php', "<?php // dal repository\n");
+    ($this->git)('add', '-f', 'vendor/configurazione.php');
+    ($this->git)('commit', '-q', '-m', 'forzato');
+    $forzato = ($this->git)('rev-parse', 'HEAD');
+    ($this->git)('checkout', '-q', 'main');
+
+    /* Sul server, nello stesso posto, un file che c'era già: ignorato, quindi invisibile a `ls-files --others --exclude-standard`. */
+    file_put_contents($this->progetto.'/vendor/configurazione.php', "<?php // del server\n");
+
+    expect(($this->collisioni)($forzato))->toBe(['vendor/configurazione.php']);
+
+    /* Il guaio che il controllo evita: guardando solo i non ignorati non si vedeva niente, e git sovrascrive senza fermarsi. */
+    expect(ReleaseCollisions::between(
+        nelRepository($this->progetto, ReleaseCollisions::untrackedCommand())->mustRun()->getOutput(),
+        nelRepository($this->progetto, ReleaseCollisions::incomingCommand($forzato))->mustRun()->getOutput(),
+    ))->toBe([])
+        ->and(nelRepository($this->progetto, ['git', 'merge', '--ff-only', $forzato])->run())->toBe(0)
+        ->and(file_get_contents($this->progetto.'/vendor/configurazione.php'))->toContain('dal repository');
+
+    /* E l'annullamento lo cancella: del file del server non resta niente. */
+    nelRepository($this->progetto, ReleaseSnapshots::restoreCodeCommand($this->prima))->mustRun();
+
+    expect(file_exists($this->progetto.'/vendor/configurazione.php'))->toBeFalse();
+});
+
+it('vede un file ignorato che sta dove il commit porta una cartella', function (): void {
+    /* `appunti` è ignorato, file o cartella che sia; il commit da rilasciare porta `appunti/oggi.md` con `add -f`. */
+    file_put_contents($this->progetto.'/.gitignore', "vendor/\nappunti\n");
+    ($this->git)('add', '.gitignore');
+    ($this->git)('commit', '-q', '-m', 'ignora gli appunti');
+    ($this->git)('checkout', '-q', '-b', 'cartella');
+    mkdir($this->progetto.'/appunti');
+    file_put_contents($this->progetto.'/appunti/oggi.md', "dal repository\n");
+    ($this->git)('add', '-f', 'appunti/oggi.md');
+    ($this->git)('commit', '-q', '-m', 'cartella');
+    $cartella = ($this->git)('rev-parse', 'HEAD');
+    ($this->git)('checkout', '-q', 'main');
+
+    expect(is_dir($this->progetto.'/appunti'))->toBeFalse()
+        ->and(($this->collisioni)($cartella))->toBe([]);
+
+    /* Sul server `appunti` è un file: ignorato, quindi fuori dall'elenco dei non tracciati. */
+    file_put_contents($this->progetto.'/appunti', "miei\n");
+
+    expect(($this->collisioni)($cartella))->toBe(['appunti']);
+
+    /* Lo stesso per un file del server dentro una cartella ignorata, e per un file non tracciato al posto di una cartella. */
+    expect(ReleaseCollisions::between('', "A\0vendor/autoload.php\0", $this->progetto))->toBe(['vendor/autoload.php'])
+        ->and(ReleaseCollisions::between('', "A\0appunti.txt/nuovo.md\0", $this->progetto))->toBe(['appunti.txt']);
+});
+
+it('non scambia per collisione un file tracciato che il commit stesso toglie per metterci una cartella', function (): void {
+    /* `codice.txt` è tracciato: se il commit lo toglie e porta `codice.txt/leggimi.md`, git sa cosa fare. */
+    expect(ReleaseCollisions::between('', "D\0codice.txt\0A\0codice.txt/leggimi.md\0", $this->progetto))->toBe([])
+        ->and(ReleaseCollisions::between('', "A\0codice.txt/leggimi.md\0", $this->progetto))->toBe(['codice.txt']);
 });
 
 it('torna al commit di prima tenendo ciò che sul server è stato messo a mano', function (): void {
