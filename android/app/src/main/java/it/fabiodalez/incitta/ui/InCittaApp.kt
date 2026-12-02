@@ -73,16 +73,17 @@ import it.fabiodalez.incitta.data.offersPresence
 @Composable
 fun InCittaApp(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val container = it.fabiodalez.incitta.appContainer()
     InCittaTheme(light = state.appearance == "light") {
     androidx.compose.runtime.CompositionLocalProvider(LocalCardLayout provides state.cardLayout, LocalCardLayoutChange provides viewModel::setCardLayout, it.fabiodalez.incitta.ui.submission.LocalProposeEvent provides viewModel::openSubmission) {
         /* Salvato: una rotazione o la chiusura dell'app da parte del sistema riportano nella gestione, non nel profilo. */
         var managementOpen by androidx.compose.runtime.saveable.rememberSaveable(state.session?.token) { mutableStateOf(false) }
         var managementDestination by remember(state.session?.token) { mutableStateOf<it.fabiodalez.incitta.data.management.ManagementDestination?>(null) }
         /* Cambiando account il repository della gestione (e il ritentativo delle letture) della sessione vecchia si chiude. */
-        LaunchedEffect(state.session?.token) { it.fabiodalez.incitta.data.management.ManagementGraph.retain(state.session?.token) }
+        LaunchedEffect(state.session?.token) { container.management.retain(state.session?.token) }
         /* La redazione nell'app (riga «Amministrazione» del profilo): salvata come la gestione; cambiando account si chiude e il suo sblocco si butta. */
         var editorialOpen by androidx.compose.runtime.saveable.rememberSaveable(state.session?.token) { mutableStateOf(false) }
-        LaunchedEffect(state.session?.token) { it.fabiodalez.incitta.data.editorial.EditorialGraph.retain(state.session?.token) }
+        LaunchedEffect(state.session?.token) { container.editorial.retain(state.session?.token) }
         /* R14: un indirizzo `/admin/…` (avviso, collegamento dell'app) da aprire nell'area appena è sbloccata. */
         var editorialDestination by remember(state.session?.token) { mutableStateOf<it.fabiodalez.incitta.data.editorial.EditorialDestination?>(null) }
         var collectionsOpen by remember(state.session?.token) { mutableStateOf(false) }

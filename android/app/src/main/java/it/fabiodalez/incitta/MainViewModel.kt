@@ -159,9 +159,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         data class Place(val venue: Venue, val upcoming: List<Occurrence>, val past: List<Occurrence>) : DetailSnapshot
     }
 
-    private val repository = AppRepository(application)
+    private val repository = application.appContainer.repository
     /* Q2: le bozze dei moduli di registrazione scritte anche da ospite; si cancellano all'uscita dall'account. */
-    private val applicationDrafts = it.fabiodalez.incitta.data.management.ApplicationDrafts.of(application)
+    private val applicationDrafts = application.appContainer.applicationDrafts
     private val _state = MutableStateFlow(
         AppUiState(
             appearance = repository.appearance(),

@@ -20,10 +20,11 @@ class CalendarConfirmationUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun asksBeforeAddingAndCancelDoesNotConnectAnything() {
-        val store = LocalStore(compose.activity)
+        /* La sessione si scrive passando dal contenitore dell'app: è lì che il codice in prova la legge (in memoria), non più dal disco a ogni chiamata. */
+        val sessions = compose.activity.appContainer.sessions
         try {
             NativeCalendar.disconnect(compose.activity)
-            store.writeSession(Session("confirmation-test", User(990, "Test", "test@example.test"), "2099-01-01T00:00:00Z"))
+            sessions.accept(Session("confirmation-test", User(990, "Test", "test@example.test"), "2099-01-01T00:00:00Z"))
             compose.runOnIdle { compose.activity.setContent {
                 InCittaTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CalendarSubscriptionPanel(initiallyExpanded = true) } }
             } }
@@ -41,6 +42,6 @@ class CalendarConfirmationUiTest {
             compose.onNodeWithText("Aggiungere il calendario inCittà?").assertIsDisplayed()
             compose.onNodeWithText("Annulla").performClick()
             assertFalse(NativeCalendar.enabled(compose.activity))
-        } finally { store.clearSession() }
+        } finally { sessions.close() }
     }
 }

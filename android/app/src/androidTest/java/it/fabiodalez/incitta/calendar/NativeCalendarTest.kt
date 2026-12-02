@@ -5,6 +5,7 @@ import android.content.*
 import android.provider.CalendarContract
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.*
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -12,7 +13,8 @@ import org.junit.Assert.*
 
 class NativeCalendarTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val store = LocalStore(context)
+    /* La sessione si scrive passando dal contenitore dell'app: è lì che il codice in prova la legge (in memoria), non più dal disco a ogni chiamata. */
+    private val sessions = context.appContainer.sessions
     private val session = Session("calendar-test-token", User(160, "Test", "calendar@example.test"), "2099-12-01T00:00:00Z")
     private fun entry(title: String = "Concerto") = CalendarEntry(7, title, "Descrizione", "Teatro", 1800000000000, 1800003600000, false, "Europe/Rome", "scheduled", "https://example.test/eventi/concerto")
     private fun eventRows(): List<Pair<Long, String>> {
@@ -32,9 +34,9 @@ class NativeCalendarTest {
         context.getSystemService(android.app.job.JobScheduler::class.java).cancelAll()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         Thread.sleep(2_000)
-        NativeCalendar.disconnect(context); store.writeSession(session)
+        NativeCalendar.disconnect(context); sessions.accept(session)
     }
-    @After fun after() { store.clearSession() }
+    @After fun after() { sessions.close() }
 
     @Test fun updatesWithoutDuplicatesAndRemovesWithdrawnDates() = runBlocking {
         NativeCalendar.sync(context, "days=30") { token, _ -> assertEquals(session.token, token); CalendarExport(listOf(entry()), "") }
@@ -58,23 +60,23 @@ class NativeCalendarTest {
 
     @Test fun logoutAndAccountSwitchRemoveOwnedCalendar() = runBlocking {
         NativeCalendar.sync(context, "days=7") { _, _ -> CalendarExport(listOf(entry()), "") }
-        store.writeSession(session.copy(user = User(161, "Altro", "altro@example.test")))
+        sessions.accept(session.copy(user = User(161, "Altro", "altro@example.test")))
         assertFalse(NativeCalendar.enabled(context))
         assertTrue(eventRows().isEmpty())
-        store.writeSession(session)
+        sessions.accept(session)
         NativeCalendar.sync(context, "days=7") { _, _ -> CalendarExport(listOf(entry()), "") }
-        store.clearSession()
+        sessions.close()
         assertFalse(NativeCalendar.enabled(context))
         assertTrue(eventRows().isEmpty())
     }
 
     @Test fun guestAndChangedSessionCannotImportEvenAfterAnInFlightRequest() = runBlocking {
-        store.clearSession()
+        sessions.close()
         var requested = false
         assertTrue(runCatching { NativeCalendar.sync(context, "days=30") { _, _ -> requested = true; CalendarExport(listOf(entry()), "") } }.isFailure)
         assertFalse(requested)
-        store.writeSession(session)
-        assertTrue(runCatching { NativeCalendar.sync(context, "days=30") { _, _ -> store.clearSession(); CalendarExport(listOf(entry()), "") } }.isFailure)
+        sessions.accept(session)
+        assertTrue(runCatching { NativeCalendar.sync(context, "days=30") { _, _ -> sessions.close(); CalendarExport(listOf(entry()), "") } }.isFailure)
         assertTrue(eventRows().isEmpty())
     }
 

@@ -221,24 +221,28 @@ internal class ManagementRepository(
 /**
  * Tiene il repository della sessione collegata. Cambiando account (o uscendo)
  * il vecchio si chiude e il ritentativo si ferma: le letture in attesa di un
- * account non partono mai con il token di un altro.
+ * account non partono mai con il token di un altro. Ce n'è uno, in
+ * `AppContainer`, che gli passa il client e la memoria del telefono.
  */
-internal object ManagementGraph {
+internal class ManagementGraph(
+    private val api: ApiClient,
+    private val device: ManagementDeviceStore,
+    private val cacheDir: java.io.File,
+) {
     private var current: ManagementRepository? = null
     private var currentClient: ApiClient? = null
-    private var cacheDir: java.io.File? = null
 
+    /** `client` è l'OkHttp finto dei test; nell'app è sempre quello del contenitore. */
     @Synchronized
-    fun repository(context: android.content.Context, session: Session, client: ApiClient? = null): ManagementRepository {
+    fun repository(session: Session, client: ApiClient? = null): ManagementRepository {
         current?.takeIf { it.token == session.token && it.userId == session.user.id && (client == null || client === currentClient) }?.let { return it }
         current?.close()
         // I file scaricati dalla sessione di prima (nomi e recapiti) non restano alla nuova.
-        cacheDir = context.applicationContext.cacheDir.also { runCatching { ManagementFiles.purge(it, maxAgeMillis = 0) } }
-        val store = LocalStore(context.applicationContext)
-        val api = client ?: ApiClient(store.installationId)
-        return ManagementRepository.create(session, api, LocalManagementStore(store), CoroutineScope(SupervisorJob() + Dispatchers.IO)).also {
+        runCatching { ManagementFiles.purge(cacheDir, maxAgeMillis = 0) }
+        val used = client ?: api
+        return ManagementRepository.create(session, used, device, CoroutineScope(SupervisorJob() + Dispatchers.IO)).also {
             current = it
-            currentClient = api
+            currentClient = used
         }
     }
 
@@ -246,7 +250,7 @@ internal object ManagementGraph {
     @Synchronized
     fun retain(token: String?) {
         if (current != null && current?.token != token) {
-            cacheDir?.let { runCatching { ManagementFiles.purge(it, maxAgeMillis = 0) } }
+            runCatching { ManagementFiles.purge(cacheDir, maxAgeMillis = 0) }
             current?.close()
             current = null
             currentClient = null

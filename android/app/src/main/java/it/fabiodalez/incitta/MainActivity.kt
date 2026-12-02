@@ -37,7 +37,9 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         it.fabiodalez.incitta.notifications.PushRegistration.refresh(applicationContext)
         handleIntent(intent)
-        setContent { InCittaApp(viewModel) }
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalAppContainer provides appContainer) { InCittaApp(viewModel) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

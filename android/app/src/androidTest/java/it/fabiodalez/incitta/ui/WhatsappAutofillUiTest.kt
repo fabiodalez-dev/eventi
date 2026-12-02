@@ -11,7 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import it.fabiodalez.incitta.R
 import it.fabiodalez.incitta.community.WhatsappAutofill
-import it.fabiodalez.incitta.data.LocalStore
+import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.User
 import it.fabiodalez.incitta.data.WhatsappPendingRequest
@@ -33,12 +33,14 @@ class WhatsappAutofillUiTest {
 
     @Before fun prepare() {
         reset()
-        LocalStore(context).writeSession(session)
-        LocalStore(context).writeWhatsappRequest(WhatsappPendingRequest(nonce, WhatsappPendingRequest.digest(session.token), System.currentTimeMillis(), challenge))
+        /* La sessione si scrive passando dal contenitore dell'app: è lì che il codice in prova la legge (in memoria), non più dal disco a ogni chiamata. */
+        context.appContainer.sessions.accept(session)
+        context.appContainer.store.writeWhatsappRequest(WhatsappPendingRequest(nonce, WhatsappPendingRequest.digest(session.token), System.currentTimeMillis(), challenge))
     }
 
     @After fun reset() {
         WhatsappAutofill.discard()
+        context.appContainer.sessions.close()
         context.getSharedPreferences("incitta", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -70,7 +72,7 @@ class WhatsappAutofillUiTest {
             assertEquals("123456", submitted?.get("code")?.jsonPrimitive?.content)
             // The form never clears the handshake itself: only a successful confirmation in CommunityScreen does,
             // so a failed attempt can be retried with the same code.
-            assertEquals(challenge, LocalStore(context).readWhatsappRequest()?.challengeId)
+            assertEquals(challenge, context.appContainer.store.readWhatsappRequest()?.challengeId)
         }
     }
 

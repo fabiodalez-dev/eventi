@@ -1,7 +1,5 @@
 package it.fabiodalez.incitta.data
 
-import android.content.Context
-import android.os.Build
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,11 +11,21 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class AppRepository(context: Context) {
-    private val store = LocalStore(context)
-    private val api = ApiClient(store.installationId)
+/*
+ * Le dipendenze arrivano dal costruttore (`AppContainer` nell'app, dei doppi
+ * nei test): la memoria del telefono, il client, chi tiene la sessione, le
+ * bozze dei moduli, il segnale del 401 e il nome del dispositivo.
+ */
+class AppRepository internal constructor(
+    private val store: LocalStore,
+    private val api: ApiClient,
+    /* La sessione e le regole con cui cambia stanno in `SessionKeeper`; qui si legge soltanto. */
+    private val sessions: SessionKeeper,
     /* Le bozze dei moduli di registrazione (Q2): seguono la sessione, vedi `clearAuthenticatedState` e `acceptSession`. */
-    private val applicationDrafts = it.fabiodalez.incitta.data.management.ApplicationDrafts.of(context)
+    private val applicationDrafts: it.fabiodalez.incitta.data.management.ApplicationDrafts,
+    expiry: SessionExpiry,
+    private val deviceName: String,
+) {
 
     suspend fun sponsoredBanner(excludeEvent: String?, venue: String? = null, tag: String? = null, filters: Map<String, String> = emptyMap()): SponsoredBanner? =
         api.get<ApiEnvelope<SponsoredBanner?>>("sponsorships/banner?platform=android" +
@@ -27,10 +35,7 @@ class AppRepository(context: Context) {
             (tag?.let { "&tag=" + URLEncoder.encode(it, "UTF-8") } ?: ""), _session.value?.token).data
 
     suspend fun sponsorshipMetric(banner: SponsoredBanner, click: Boolean, page: String) = api.sponsorshipMetric(banner, click, page)
-    private val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
-    /* La sessione e le regole con cui cambia stanno in `SessionKeeper`; qui si legge soltanto. */
-    private val sessions = SessionKeeper(store)
     private val _session get() = sessions.session
     val session: StateFlow<Session?> = sessions.session
 
@@ -565,7 +570,7 @@ class AppRepository(context: Context) {
      * solo se è ancora quella. Arriva dal thread della rete.
      */
     init {
-        SessionExpiry.shared.listen { token -> if (sessions.expire(token)) afterSessionClosed() }
+        expiry.listen { token -> if (sessions.expire(token)) afterSessionClosed() }
     }
 
     private fun String.urlEncoded(): String = URLEncoder.encode(this, StandardCharsets.UTF_8.toString())

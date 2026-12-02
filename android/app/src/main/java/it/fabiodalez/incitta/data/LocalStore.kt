@@ -133,18 +133,36 @@ class LocalStore(private val context: Context) : SessionStorage {
 
     internal fun clearBookings() { prefs.edit(commit = true) { remove(KEY_BOOKINGS) } }
 
+    /*
+     * La sessione si decifra una volta sola e poi resta in memoria: ogni
+     * lettura dal disco passa dalla chiave del Keystore, e prima capitava a
+     * ogni ricomposizione di un pannello. Vale perché di `LocalStore` ce n'è
+     * uno solo (`AppContainer`): scritture e cancellazioni passano tutte da
+     * qui e aggiornano la copia. Il lucchetto copre solo la lettura e la
+     * scrittura della copia, mai le pulizie che seguono (calendario, push),
+     * che chiamano altro codice.
+     */
+    private class Held(val session: Session?)
+    private val sessionLock = Any()
+    @Volatile private var held: Held? = null
+
     override fun readSession(): Session? {
-        val encrypted = prefs.getString(KEY_SESSION, null) ?: return null
-        return runCatching {
-            json.decodeFromString<StoredSession>(decrypt(encrypted)).toSession()
-        }.getOrElse {
-            clearSession()
-            null
+        held?.let { return it.session }
+        var unreadable = false
+        val session = synchronized(sessionLock) {
+            held?.let { return it.session }
+            val encrypted = prefs.getString(KEY_SESSION, null)
+            val read = encrypted?.let { runCatching { json.decodeFromString<StoredSession>(decrypt(it)).toSession() }.getOrNull() }
+            unreadable = encrypted != null && read == null
+            if (!unreadable) held = Held(read)
+            read
         }
+        /* Una sessione che non si legge più (chiave cambiata, dato rovinato) si butta, con tutto quello che la segue. */
+        if (unreadable) clearSession()
+        return session
     }
 
     override fun writeSession(session: Session) {
-        /* Letta una volta sola: ogni lettura è una decifratura con la chiave del Keystore. */
         val previous = readSession()
         if (previous?.token != session.token) {
             clearWhatsappRequest()
@@ -158,7 +176,10 @@ class LocalStore(private val context: Context) : SessionStorage {
             runCatching { it.fabiodalez.incitta.calendar.NativeCalendar.disconnect(context) }
         }
         val stored = StoredSession(session.token, session.user, session.expiresAt)
-        prefs.edit { putString(KEY_SESSION, encrypt(json.encodeToString(stored))) }
+        synchronized(sessionLock) {
+            prefs.edit { putString(KEY_SESSION, encrypt(json.encodeToString(stored))) }
+            held = Held(session)
+        }
     }
 
     override fun clearSession() {
@@ -167,7 +188,10 @@ class LocalStore(private val context: Context) : SessionStorage {
         clearWhatsappRequest()
         clearCarpoolPending()
         it.fabiodalez.incitta.community.WhatsappAutofill.discard()
-        prefs.edit { remove(KEY_SESSION); remove(KEY_OCCURRENCES) }
+        synchronized(sessionLock) {
+            prefs.edit { remove(KEY_SESSION); remove(KEY_OCCURRENCES) }
+            held = Held(null)
+        }
         runCatching { it.fabiodalez.incitta.calendar.NativeCalendar.disconnect(context) }
         it.fabiodalez.incitta.notifications.PushRegistration.disable(context)
     }
