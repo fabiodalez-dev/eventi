@@ -44,7 +44,14 @@ object NativeCalendar {
     }
 
     internal suspend fun sync(context: Context, selection: String?, load: suspend (String, String) -> CalendarExport): Int = withContext(Dispatchers.IO) {
-        /* La sessione dal contenitore: in memoria, senza lucchetti (qui sotto si legge anche dentro `lock`, che l'uscita dall'account prende a sua volta). */
+        /*
+         * La sessione dal contenitore: in memoria e senza lucchetti (qui sotto
+         * si legge anche dentro `lock`, che l'uscita dall'account prende a sua
+         * volta per scollegare). `SessionKeeper` cambia la memoria PRIMA di
+         * far partire le pulizie: quando `disconnect` ha tolto il calendario
+         * di chi è uscito, il controllo dentro `lock` vede già la sessione
+         * nuova (o nessuna) e questa sincronizzazione si ferma senza scrivere.
+         */
         val current = context.appContainer.session
         val session = requireNotNull(current.value) { "Accedi per collegare il calendario." }
         check(allowed(context)) { "Consenti l'accesso al calendario nelle impostazioni Android." }

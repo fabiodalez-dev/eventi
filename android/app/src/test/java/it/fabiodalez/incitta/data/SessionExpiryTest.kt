@@ -172,6 +172,57 @@ class SessionExpiryTest {
         assertEquals(7L, keeper.session.value?.user?.id)
     }
 
+    /*
+     * Le pulizie che seguono un'uscita o un cambio di account (calendario del
+     * telefono scollegato, push spente) partono dentro la memoria del
+     * telefono. `during` è quello che un lavoro su un altro thread vedrebbe
+     * controllando il suo token proprio in quel momento: `NativeCalendar.sync`
+     * lo fa prima di scrivere gli eventi.
+     */
+    private class CleaningMemory(stored: Session?) : SessionStorage {
+        var stored: Session? = stored
+        var during: (() -> Unit)? = null
+        var failing = false
+        override fun readSession(): Session? = stored
+        override fun writeSession(session: Session) {
+            during?.invoke()
+            if (failing) error("Keystore non disponibile")
+            stored = session
+        }
+        override fun clearSession() { during?.invoke(); stored = null }
+    }
+
+    @Test fun aJobOfThePreviousAccountNeverPassesItsCheckOnceTheCleanupHasStarted() {
+        val memory = CleaningMemory(session("gettone-di-marta"))
+        val keeper = SessionKeeper(memory)
+        val seen = mutableListOf<String?>()
+        memory.during = { seen += keeper.session.value?.token }
+
+        /* Uscita: mentre il calendario viene scollegato la sessione in memoria non è già più quella. */
+        keeper.close()
+        assertEquals(listOf<String?>(null), seen)
+
+        /* Cambio di account senza passare dall'uscita: durante la pulizia dei dati di Marta in memoria c'è già l'altro. */
+        keeper.accept(session("gettone-di-marta"))
+        seen.clear()
+        keeper.accept(session("gettone-di-luca", userId = 8))
+        assertEquals(listOf<String?>("gettone-di-luca"), seen)
+
+        /* Il 401 passa dalla stessa strada. */
+        seen.clear()
+        assertTrue(keeper.expire("gettone-di-luca"))
+        assertEquals(listOf<String?>(null), seen)
+    }
+
+    @Test fun aSessionThatCannotBeWrittenLeavesThePreviousOneInMemory() {
+        val memory = CleaningMemory(session("gettone-di-marta"))
+        val keeper = SessionKeeper(memory)
+        memory.failing = true
+        assertTrue(runCatching { keeper.accept(session("gettone-di-luca", userId = 8)) }.isFailure)
+        assertEquals(session("gettone-di-marta"), keeper.session.value)
+        assertEquals(session("gettone-di-marta"), memory.stored)
+    }
+
     @Test fun signingInAndOutGoThroughTheSameKeeper() {
         val memory = Memory(null)
         val keeper = SessionKeeper(memory)
