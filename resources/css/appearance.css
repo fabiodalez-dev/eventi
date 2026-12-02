@@ -9,7 +9,8 @@
     --overlay: rgb(38 38 36 / 45%);
     --ink: #262624;
     --ink-muted: #686863;
-    --ink-subtle: #686863;
+    /* Lo stesso valore di light.css, che arriva dopo e vince: lì la ragione. */
+    --ink-subtle: #6d6c67;
     --ink-inverted: #faf9f6;
     --line: #deddd7;
     --line-strong: #85847e;

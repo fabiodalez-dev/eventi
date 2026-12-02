@@ -40,7 +40,26 @@
     --line-strong: #c5c3bb;
     --ink: #262624;
     --ink-muted: #686863;
-    --ink-subtle: #85847e;
+    /* Il testo di terzo livello, portato a WCAG AA (4,5:1).
+
+       Il valore del prototipo, #85847e, dava 3,56:1 sul fondo della pagina e
+       3,29:1 dentro i riquadri: sotto soglia in tutti e 98 i punti in cui il
+       token è usato, molti dei quali a 11–12 px. #6d6c67 dà 5,00:1 sul fondo
+       (#faf9f6), 5,13:1 sulle superfici rialzate (#fdfcf9), 4,61:1 nei
+       riquadri e nei campi (#f1f0ec), 4,74:1 sul grigio del passaggio del
+       puntatore (#f4f3ef) e 4,65:1 sulla card col velo d'accento.
+
+       Non passa sul fondo incassato (#eae9e3, 4,33:1) né sul terracotta tenue
+       (#f7e9e1, 4,43:1): lì il testo va scritto con `--ink-muted`, che regge
+       (4,60:1 e 4,72:1). L'unico punto che lo faceva — la frase di ripiego
+       dentro il riquadro della mappa — è stato corretto.
+
+       Resta più chiaro di `--ink-muted` (5,32:1 sul fondo), ma di poco: su
+       questi fondi AA lascia fra i due meno di mezzo punto di contrasto. La
+       gerarchia fra secondo e terzo livello la portano corpo e peso, non il
+       grigio. Lo stesso valore sta in `appearance.css`, che è lo strato di
+       partenza: chi ne cambia uno cambi l'altro. */
+    --ink-subtle: #6d6c67;
     --accent-soft: #f7e9e1;
     --brand-soft: #f7e9e1;
     --light-hover: #f4f3ef;

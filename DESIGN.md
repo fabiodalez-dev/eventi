@@ -207,7 +207,7 @@ visitatori, con memoria locale di supporto. Il profilo prevale sulle preferenze 
 
 Sul web il chiaro usa bianco morbido `oklch(98.8% 0.002 80)`, superfici
 `oklch(96.5% 0.003 80)`, grafite #262624, testo secondario #686863 e
-accento #B54D23. Bordi neutri da 1 px e controlli con raggio 6–8 px. Sul web Bricolage Grotesque variabile, ospitato localmente, distingue i titoli
+accento #B54D23. Il testo di terzo livello (`--ink-subtle`) è #6D6C67: passa WCAG AA sul fondo (5,00:1), sulle superfici rialzate (5,13:1), nei riquadri e nei campi (4,61:1) e sul grigio del passaggio del puntatore (4,74:1); sul fondo incassato e sul terracotta tenue non passa, e lì si usa il testo secondario. Fra secondo e terzo livello AA lascia meno di mezzo punto di contrasto: la gerarchia la portano corpo e peso, non il grigio. I contrasti sono verificati da `tests/Feature/Design/LightThemeContrastTest.php`. Bordi neutri da 1 px e controlli con raggio 6–8 px. Sul web Bricolage Grotesque variabile, ospitato localmente, distingue i titoli
 con peso 700 e dimensione ottica adattiva. Manrope resta per testo,
 metadati e comandi. Il titolo della homepage usa la dimensione ottica 96,
 interlinea 0,94, fino a 132 px e tre righe: città, promessa, scelta. Tutte le righe

@@ -115,7 +115,7 @@
             role="application"
             aria-label="{{ __('map.label') }}"
         >
-            <p class="flex h-full items-center justify-center px-6 text-center text-[0.813rem] text-ink-subtle" data-map-placeholder>
+            <p class="flex h-full items-center justify-center px-6 text-center text-[0.813rem] text-ink-muted" data-map-placeholder>
                 {{ __('map.unavailable') }}
             </p>
         </div>

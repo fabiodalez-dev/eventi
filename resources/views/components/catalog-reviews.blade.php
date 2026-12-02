@@ -10,7 +10,7 @@
     <div class="grid gap-4 md:gap-6">
         @foreach ($reviews['reviews'] as $review)
             <article class="border border-line p-5">
-                <div class="flex flex-wrap justify-between gap-3"><strong>{{ $review['author'] }}</strong>@if($review['rating'] !== null)<span aria-label="{{ __('reviews.average', ['rating' => $review['rating']]) }}"><span aria-hidden="true" class="text-accent">{{ str_repeat('★', $review['rating']) }}{{ str_repeat('☆', 5 - $review['rating']) }}</span></span>@endif</div>
+                <div class="flex flex-wrap justify-between gap-3"><strong>{{ $review['author'] }}</strong>@if($review['rating'] !== null)<span role="img" aria-label="{{ __('reviews.average', ['rating' => $review['rating']]) }}"><span aria-hidden="true" class="text-accent">{{ str_repeat('★', $review['rating']) }}{{ str_repeat('☆', 5 - $review['rating']) }}</span></span>@endif</div>
                 <p class="mt-3 whitespace-pre-line break-words">{{ $review['body'] }}</p>
                 <time class="mt-3 block text-xs text-ink-muted" datetime="{{ $review['date'] }}">{{ $review['date'] }}</time>
                 @if ($review['reply'])

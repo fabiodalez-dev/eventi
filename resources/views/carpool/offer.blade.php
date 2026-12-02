@@ -165,14 +165,14 @@
                 <x-notice :title="__('carpool.demo_label')">{{ __('carpool.demo_notice') }}</x-notice>
             @elseif ($offer['can_request'])
                 <x-card :title="__('carpool.web.request_form_title')" :description="__('carpool.web.request_form_description')" data-offer-request-form>
-                    <form method="post" action="{{ route('carpool.action', 'request') }}" class="flex flex-col gap-4" x-data="{ seats: {{ (int) old('seats', 1) }} }">
+                    <form method="post" action="{{ route('carpool.action', 'request') }}" class="flex flex-col gap-4">
                         @include('carpool.partials.key')
                         <input type="hidden" name="offer_id" value="{{ $offer['id'] }}">
                         <input type="hidden" name="revision" value="{{ $offer['revision'] }}">
                         <div class="flex min-w-0 flex-col gap-1.5">
                             <label for="richiesta-posti" class="text-sm font-semibold text-ink">{{ __('carpool.seats') }}</label>
                             <p id="richiesta-posti-aiuto" class="text-xs text-ink-subtle">{{ __('carpool.group_help') }}</p>
-                            <input id="richiesta-posti" required type="number" name="seats" min="1" max="{{ max(1, $offer['available']) }}" value="{{ old('seats', 1) }}" x-model="seats"
+                            <input id="richiesta-posti" required type="number" name="seats" min="1" max="{{ max(1, $offer['available']) }}" value="{{ old('seats', 1) }}" data-companions-seats
                                 aria-describedby="richiesta-posti-aiuto @error('seats') richiesta-posti-errore @enderror" @error('seats') aria-invalid="true" @enderror
                                 @class(['min-h-12 w-full border bg-surface px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:outline-none', 'border-live' => $errors->has('seats'), 'border-line' => ! $errors->has('seats')])>
                             @error('seats')<p id="richiesta-posti-errore" class="text-xs font-semibold text-live">{{ $message }}</p>@enderror
@@ -181,7 +181,11 @@
                             @include('carpool.partials.field', ['name' => 'stop_index', 'id' => 'richiesta-tappa', 'label' => __('carpool.stop_select'), 'type' => 'select',
                                 'options' => ['' => __('carpool.origin')] + $offer['stops'], 'value' => old('stop_index')])
                         @endif
-                        <label x-show="Number(seats) > 1" class="flex items-start gap-3 text-sm text-ink"><input type="checkbox" name="companions_adult" value="1" :required="Number(seats) > 1" class="mt-0.5 size-5 shrink-0 accent-brand"><span>{{ __('carpool.companions') }}</span></label>
+                        {{-- Compare, ed è obbligatoria, solo con più di un posto:
+                             lo decide `resources/js/carpool-companions.js`
+                             leggendo il campo qui sopra. Senza JavaScript resta
+                             visibile e facoltativa, e a convalidare è il server. --}}
+                        <label data-companions class="flex items-start gap-3 text-sm text-ink"><input type="checkbox" name="companions_adult" value="1" @checked(old('companions_adult')) class="mt-0.5 size-5 shrink-0 accent-brand"><span>{{ __('carpool.companions') }}</span></label>
                         @include('carpool.partials.field', ['name' => 'note', 'id' => 'richiesta-nota', 'label' => __('carpool.note'), 'type' => 'textarea', 'maxlength' => 500, 'value' => old('note')])
                         <p class="text-sm text-ink-muted">{{ __('carpool.request_help') }}</p>
                         <div><x-button type="submit">{{ __('carpool.request') }}</x-button></div>

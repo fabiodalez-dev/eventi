@@ -1,3 +1,5 @@
+import { companionsConsent } from './carpool-companions.js';
+
 const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
 async function request(url, body = null) {
     const controller = new AbortController();
@@ -28,7 +30,9 @@ function badges() {
                 const value = Number(data[node.dataset.communityCount] || 0);
                 node.textContent = value > 99 ? '99+' : String(value);
                 node.hidden = value === 0;
-                node.setAttribute('aria-label', String(value));
+                /* Niente `aria-label` sul contatore: è uno `span` senza ruolo, e
+                   lì l'attributo non è ammesso. Il numero è già il suo testo, e
+                   il collegamento che lo contiene porta la frase completa. */
             });
             const link = source.closest('a, summary');
             if (link) link.setAttribute('aria-label', `${source.dataset.label}: ${data.total}`);
@@ -205,6 +209,7 @@ export function carpool() {
         }
     }));
     departureWindows();
+    companionsConsent();
     // `form[data-confirm]` (annulla, rinuncia, rimuovi recensione) lo gestisce già ticketing.js,
     // caricato da app.js per qualunque pagina con quel modulo: un secondo ascoltatore qui
     // faceva comparire la conferma due volte.
