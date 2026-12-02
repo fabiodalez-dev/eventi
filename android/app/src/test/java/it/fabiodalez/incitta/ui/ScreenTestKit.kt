@@ -163,6 +163,45 @@ abstract class CarpoolPageContract : ScreenViewModelTest() {
         assertEquals("La sessione è scaduta: accedi di nuovo.", model.state.value.errors.general)
     }
 
+    /*
+     * Ogni schermata può mostrare la richiesta di maggiore età e regole e le
+     * segnalazioni: qui le prove d'invio che valgono per tutte, anche per
+     * quelle che non hanno un modulo loro.
+     */
+    @Test fun theAgeGateIsSentOnceAndItsOutcomeComesBackAfterTheProcessDies() = screen {
+        val phone = phone()
+        phone.server.on("POST", "carpool/actions/declare") { invalid("terms" to "Devi accettare le regole.") }
+        val saved = entry(route)
+        val model = opened(phone, saved)
+        model.gate { it.copy(adult = true) }
+        model.report("offer") { it.copy(open = true, reason = "safety", body = "Guida in modo pericoloso.") }
+
+        model.enable("2026-09"); model.enable("2026-09"); advanceUntilIdle()
+        assertEquals("un doppio tocco manda una dichiarazione sola", 1, phone.server.seen("POST", "carpool/actions/declare").size)
+        assertEquals("Devi accettare le regole.", model.state.value.errors.field("gate.terms"))
+        assertNull("l'errore va sotto la spunta, non in cima", model.state.value.errors.general)
+        assertEquals("le spunte restano come erano", CarpoolGateForm(adult = true), model.state.value.gate)
+
+        /* Morte del processo: spunte, segnalazione aperta ed errore sotto il campo tornano dallo stesso stato salvato. */
+        val again = create(phone.carpool(), saved).kept()
+        assertEquals(CarpoolGateForm(adult = true), again.state.value.gate)
+        assertEquals(CarpoolReportForm(open = true, reason = "safety", body = "Guida in modo pericoloso."), again.state.value.reports["offer"])
+        assertEquals("Devi accettare le regole.", again.state.value.errors.field("gate.terms"))
+
+        phone.server.on("POST", "carpool/actions/declare") { changed("profile", 7) }
+        model.gate { it.copy(terms = true) }
+        model.enable("2026-09"); advanceUntilIdle()
+        val body = phone.server.seen("POST", "carpool/actions/declare").last().json()
+        assertEquals("true", body.string("adult"))
+        assertEquals("true", body.string("terms"))
+        assertEquals("2026-09", body.string("version"))
+        assertEquals("riuscita, le spunte si svuotano", CarpoolGateForm(), model.state.value.gate)
+        assertTrue(model.state.value.errors.isEmpty)
+        assertNull("si resta su questa schermata, che si rilegge", model.state.value.navigate)
+        assertEquals(2, phone.server.seen("GET", reads).size)
+        assertFalse(model.state.value.busy)
+    }
+
     @Test fun comingBackReadsAgainButARotationDoesNot() = screen {
         val phone = phone()
         val model = opened(phone)
