@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-internal class LocalStore(private val context: Context) : AppStorage {
+internal class LocalStore(private val context: Context) : AppStorage, CarpoolPendings {
     private val prefs = context.getSharedPreferences("incitta", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -74,10 +74,10 @@ internal class LocalStore(private val context: Context) : AppStorage {
 
     internal fun clearWhatsappRequest() { prefs.edit(commit = true) { remove("whatsapp_handshake") } }
 
-    internal fun writeCarpoolPending(command: CarpoolPending) { writeCarpoolPendings((readCarpoolPendings().filterNot { it.key == command.key } + command).takeLast(30)) }
+    override fun writeCarpoolPending(command: CarpoolPending) { writeCarpoolPendings((readCarpoolPendings().filterNot { it.key == command.key } + command).takeLast(30)) }
     private fun writeCarpoolPendings(commands: List<CarpoolPending>) { prefs.edit(commit = true) { putString("carpool_pending", encrypt(json.encodeToString(commands))) } }
-    internal fun removeCarpoolPending(key: String) { writeCarpoolPendings(readCarpoolPendings().filterNot { it.key == key }) }
-    internal fun readCarpoolPendings(): List<CarpoolPending> = prefs.getString("carpool_pending", null)?.let { runCatching { json.decodeFromString<List<CarpoolPending>>(decrypt(it)) }.getOrNull() }.orEmpty()
+    override fun removeCarpoolPending(key: String) { writeCarpoolPendings(readCarpoolPendings().filterNot { it.key == key }) }
+    override fun readCarpoolPendings(): List<CarpoolPending> = prefs.getString("carpool_pending", null)?.let { runCatching { json.decodeFromString<List<CarpoolPending>>(decrypt(it)) }.getOrNull() }.orEmpty()
     internal fun clearCarpoolPending() { prefs.edit(commit = true) { remove("carpool_pending") } }
 
     internal fun readCheckins(): List<PendingCheckin> = prefs.getString("checkin_pending", null)?.let {

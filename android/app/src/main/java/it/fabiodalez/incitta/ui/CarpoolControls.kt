@@ -1,8 +1,6 @@
 package it.fabiodalez.incitta.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -10,8 +8,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import kotlinx.serialization.json.*
 import it.fabiodalez.incitta.data.*
+import it.fabiodalez.incitta.ui.management.common.FormErrors
+import it.fabiodalez.incitta.ui.management.common.FormTextField
 
 @Composable
 internal fun CpButton(key: String, enabled: Boolean = true, action: () -> Unit) {
@@ -22,9 +21,15 @@ internal fun CpButton(key: String, enabled: Boolean = true, action: () -> Unit) 
 internal fun CpPrimaryButton(key: String, enabled: Boolean = true, action: () -> Unit) {
     androidx.compose.material3.Button(onClick=action, enabled=enabled, modifier=Modifier.heightIn(min=48.dp)) { Text(cpText(key)) }
 }
+/** Un campo di testo dei passaggi; con `errors` e `field` mostra sotto di sé l'errore del server per quel campo, come nella gestione. */
 @Composable
-internal fun CpField(key: String, value: String, limit: Int, onChange: (String) -> Unit, multiline: Boolean = false) {
-    OutlinedTextField(value, { if(it.length <= limit) onChange(it) }, label={Text(cpText(key))}, singleLine=!multiline, minLines=if(multiline) 3 else 1, modifier=Modifier.fillMaxWidth())
+internal fun CpField(key: String, value: String, limit: Int, onChange: (String) -> Unit, multiline: Boolean = false, errors: FormErrors = FormErrors.None, field: String = "") {
+    FormTextField(value, { if(it.length <= limit) onChange(it) }, cpText(key), errors, field, singleLine=!multiline, minLines=if(multiline) 3 else 1)
+}
+/** L'errore del server per un campo che non è una casella di testo (posti, data, scelta, spunta): sta sotto il controllo. */
+@Composable
+internal fun CpFieldError(errors: FormErrors, field: String) {
+    errors.field(field)?.let { Text(it, color=MaterialTheme.colorScheme.error, style=MaterialTheme.typography.bodySmall) }
 }
 @Composable
 internal fun CpCheck(key: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -59,40 +64,35 @@ internal fun CpDateTime(key: String, value: String, onChange: (String) -> Unit) 
 }
 internal val cpAccessibility = listOf("not_specified", "folding_chair", "wheelchair_space").map { it to "RideAccessibility.$it" }
 internal val cpLegs = listOf("outbound", "return").map { it to "RideLeg.$it" }
-internal fun cpData(vararg values: Pair<String, Any?>): JsonObject = buildJsonObject { values.forEach { (key,value) ->
-    put(key, when(value) { null -> JsonNull; is JsonElement -> value; is Boolean -> JsonPrimitive(value); is Number -> JsonPrimitive(value); else -> JsonPrimitive(value.toString()) })
-} }
 internal fun cpLocal(value: String, zone: String): String = runCatching { java.time.Instant.parse(value).atZone(java.time.ZoneId.of(zone.ifBlank { "Europe/Rome" })).toLocalDateTime().withSecond(0).withNano(0).toString() }.getOrDefault("")
 
+/** Il modulo di un'offerta, nuova o da modificare. Quello che c'è scritto sta in `CarpoolOfferFormViewModel`, non qui. */
 @Composable
-internal fun CpOfferForm(data: JsonObject, offer: JsonObject?, busy: Boolean, submit: (JsonObject) -> Unit) {
-    var zone by remember(offer) { mutableStateOf(offer?.text("zone").orEmpty()) }
-    var departure by remember(offer) { mutableStateOf(offer?.text("departure_local") ?: cpLocal(data.text("starts_at"), data.text("timezone"))) }
-    var seats by remember(offer) { mutableIntStateOf(offer?.number("capacity")?.toInt() ?: 1) }
-    var leg by remember(offer) { mutableStateOf(offer?.text("leg") ?: "outbound") }
-    var accessibility by remember(offer) { mutableStateOf(offer?.text("accessibility") ?: "not_specified") }
-    var accessibilityNote by remember(offer) { mutableStateOf(offer?.text("accessibility_note").orEmpty()) }
-    var note by remember(offer) { mutableStateOf(offer?.text("note").orEmpty()) }
-    var stops by remember(offer) { mutableStateOf((offer?.get("stops") as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()) }
-    var declaration by remember { mutableStateOf(false) }
-    val templates=data.rows("templates")
-    if(offer==null && templates.isNotEmpty()) {
+internal fun CpOfferForm(data: CarpoolCreatePage, state: CarpoolUi<CarpoolCreatePage, CarpoolOfferForm>, model: CarpoolOfferFormViewModel) {
+    val form=state.form
+    val busy=state.busy
+    val errors=state.errors
+    val creating=!model.editing
+    if(creating && data.templates.isNotEmpty()) {
         var expanded by remember { mutableStateOf(false) }
-        Box { CpButton("templates") { expanded=true }; DropdownMenu(expanded,{expanded=false}) { templates.forEach { template -> DropdownMenuItem(text={Text(template.text("name"))},onClick={
-            val settings=template.obj("settings");zone=settings.text("zone");seats=settings.number("capacity").toInt().coerceIn(1,8);accessibility=settings.text("accessibility","not_specified");note=settings.text("note");accessibilityNote=settings.text("accessibility_note");stops=(settings["stops"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty();expanded=false
+        Box { CpButton("templates") { expanded=true }; DropdownMenu(expanded,{expanded=false}) { data.templates.forEach { template -> DropdownMenuItem(text={Text(template.name)},onClick={
+            model.useTemplate(template);expanded=false
         }) } } }
     }
-    if(offer==null) CpChoice("seek",leg,cpLegs) {leg=it}
-    CpField(if(leg=="return") "return_zone" else "zone",zone,120,{zone=it})
-    CpDateTime("departure",departure) {departure=it}
-    CpSeats(seats,{seats=it});Text(cpText("seat_help"),style=MaterialTheme.typography.bodySmall)
-    CpChoice("accessibility",accessibility,cpAccessibility) {accessibility=it}
+    if(creating) { CpChoice("seek",form.leg,cpLegs) {leg -> model.edit {it.copy(leg=leg)}}; CpFieldError(errors,"offer.leg") }
+    CpField(if(form.leg=="return") "return_zone" else "zone",form.zone,120,{zone -> model.edit {it.copy(zone=zone)}},errors=errors,field="offer.zone")
+    CpDateTime("departure",form.departure) {departure -> model.edit {it.copy(departure=departure)}}
+    CpFieldError(errors,"offer.departure_at")
+    CpSeats(form.seats,{seats -> model.edit {it.copy(seats=seats)}});Text(cpText("seat_help"),style=MaterialTheme.typography.bodySmall)
+    CpFieldError(errors,"offer.capacity")
+    CpChoice("accessibility",form.accessibility,cpAccessibility) {accessibility -> model.edit {it.copy(accessibility=accessibility)}}
+    CpFieldError(errors,"offer.accessibility")
     Text(cpText("accessibility_disclaimer"),style=MaterialTheme.typography.bodySmall)
-    CpField("accessibility_note",accessibilityNote,300,{accessibilityNote=it})
-    Text(cpText("stops")); (0..2).forEach { index -> CpField("stop",stops.getOrNull(index).orEmpty(),120,{value -> stops=List(3){if(it==index)value else stops.getOrNull(it).orEmpty()} }) }
-    CpField("note",note,500,{note=it},true)
-    if(offer==null) CpCheck("driver_declaration",declaration) {declaration=it}
-    fun payload(draft: Boolean) = cpData("occurrence_id" to data.number("occurrence_id"), "leg" to leg, "zone" to zone.trim(), "departure_at" to departure, "capacity" to seats, "accessibility" to accessibility, "accessibility_note" to accessibilityNote, "note" to note, "stops" to JsonArray(stops.filter {it.isNotBlank()}.map(::JsonPrimitive)), "driver_declaration" to declaration, "draft" to draft, "offer_id" to offer?.number("id"), "revision" to offer?.number("revision"))
-    CpButton(if(offer==null) "create" else "update", !busy && zone.isNotBlank() && departure.isNotBlank() && (offer!=null || declaration)) {submit(payload(false))}
-    if(offer==null) CpButton("draft",!busy && zone.isNotBlank() && declaration) {submit(payload(true))}
+    CpField("accessibility_note",form.accessibilityNote,300,{note -> model.edit {it.copy(accessibilityNote=note)}},errors=errors,field="offer.accessibility_note")
+    Text(cpText("stops")); (0..2).forEach { index -> CpField("stop",form.stops.getOrNull(index).orEmpty(),120,{value -> model.stop(index,value)}) }
+    CpFieldError(errors,"offer.stops")
+    CpField("note",form.note,500,{note -> model.edit {it.copy(note=note)}},true,errors,"offer.note")
+    if(creating) { CpCheck("driver_declaration",form.declaration) {declaration -> model.edit {it.copy(declaration=declaration)}}; CpFieldError(errors,"offer.driver_declaration") }
+    CpButton(if(creating) "create" else "update", !busy && form.zone.isNotBlank() && form.departure.isNotBlank() && (!creating || form.declaration)) {model.submit(false)}
+    if(creating) CpButton("draft",!busy && form.zone.isNotBlank() && form.declaration) {model.submit(true)}
 }

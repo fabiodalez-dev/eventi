@@ -1,187 +1,228 @@
 package it.fabiodalez.incitta.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import it.fabiodalez.incitta.R
 import it.fabiodalez.incitta.data.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.*
+import kotlinx.serialization.Serializable
 
+/** Una voce della pila dei passaggi: l'indirizzo interno della schermata («offers/12», «occurrences/5?zone=…»). */
+@Serializable
+internal data class CarpoolEntry(val route: String)
+
+/*
+ * I passaggi in auto. La schermata tiene l'intestazione e la pila delle sue
+ * schermate interne; ogni voce della pila ha il suo ViewModel (vedi
+ * `CarpoolViewModels.kt`), che vive finché la voce è nella pila e conserva
+ * nello stato salvato quello che la persona ha scritto.
+ */
 @Composable
-internal fun CarpoolScreen(session: Session?, padding: PaddingValues, initialRoute: String, onBack: () -> Unit, onLogin: (String) -> Unit, onVerify: (String) -> Unit, onDestination: (String) -> Unit) {
+internal fun CarpoolScreen(session: Session?, padding: PaddingValues, initialRoute: String, onBack: () -> Unit, onLogin: (String) -> Unit, onVerify: (String) -> Unit, onDestination: (String) -> Unit) = ScreenViewModels {
     val container=it.fabiodalez.incitta.appContainer()
     val api=remember(session?.token) {session?.token?.let(container::carpool)}
-    var route by remember(session?.token,initialRoute) {mutableStateOf(initialRoute)}
-    val history=remember(session?.token,initialRoute) {mutableStateListOf<String>()}
-    fun navigate(path: String) {if(route!=path) {history.add(route);route=path}}
-    fun back() {if(history.isEmpty()) onBack() else route=history.removeAt(history.lastIndex)}
+    val models=remember(api) {carpoolViewModels(api)}
+    val nav=rememberNavController()
+    val start=remember {CarpoolEntry(initialRoute)}
+    /* L'indirizzo con cui il guscio ha aperto la schermata. Salvato: dopo una rotazione non è «un indirizzo nuovo» e la pila ritrovata resta com'è. */
+    var opened by rememberSaveable {mutableStateOf(initialRoute)}
+    val entry by nav.currentBackStackEntryAsState()
+    val route=entry?.toRoute<CarpoolEntry>()?.route ?: opened
+    fun navigate(path: String) {if(route!=path) nav.navigate(CarpoolEntry(path))}
+    fun back() {if(nav.previousBackStackEntry!=null) nav.popBackStack() else onBack()}
     BackHandler {back()}
-    var data by remember(route,session?.token) {mutableStateOf<JsonObject?>(null)}
-    var busy by remember {mutableStateOf(false)}
-    var error by remember(route) {mutableStateOf<String?>(null)}
-    var refresh by remember {mutableIntStateOf(0)}
-    val scope=rememberCoroutineScope()
-    val currentRoute by rememberUpdatedState(route)
-    val identity=route
-    val uri=LocalUriHandler.current
-    val parts=route.substringBefore('?').split('/')
-    val endpoint=if(parts.first()=="create") "occurrences/${parts[1]}/offer" else if(parts.first()=="edit") "offers/${parts[1]}" else route
-    suspend fun load() {
-        if(api==null) return
-        val response=if(route.startsWith("inbox")) api.notifications(route.substringAfter("cursor=","").takeIf {it.isNotBlank()}) else api.get(endpoint)
-        if(currentRoute==identity) data=if(route.startsWith("inbox")) response else response.obj("data")
+    /* Il guscio chiede un'altra schermata mentre questa è aperta (un avviso, la campanella): si riparte da lì, senza la pila di prima. */
+    LaunchedEffect(initialRoute) {
+        if(opened!=initialRoute) {opened=initialRoute;nav.navigate(CarpoolEntry(initialRoute)) {popUpTo(nav.graph.id) {inclusive=true}}}
     }
-    LaunchedEffect(route,session?.token,refresh) {
-        if(parts.first()=="chats" && parts.size==2) return@LaunchedEffect
-        data=null;error=null;busy=true
-        try {load()} catch(e: CancellationException) {throw e} catch(e: Exception) {error=requestFailureMessage(e)} finally {busy=false}
-    }
-    fun mutate(path: String,body: JsonObject=cpData(), stay: Boolean=false) {
-        if(busy || api==null) return
-        scope.launch {
-            busy=true;error=null
-            try {
-                val result=api.change(path,body).obj("data");CommunityUpdates.changed()
-                if(currentRoute!=identity) return@launch
-                val destination=when(result.text("entity")) {"offer"->"offers/${result.number("id")}";"request"->"requests/${result.number("id")}";"case"->"cases/${result.number("id")}";else->null}
-                if(!stay && destination!=null && destination!=route) navigate(destination) else load()
-            } catch(e: CancellationException) {throw e} catch(e: Exception) {error=requestFailureMessage(e)} finally {busy=false}
-        }
-    }
+    /* Una sola posizione di scorrimento per tutte le schermate interne, come prima. */
+    val scroll=rememberScrollState()
     Column(Modifier.fillMaxSize().padding(padding)) {
         Row(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=16.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
             CpButton("back") {back()}; Text(cpText("title"),style=MaterialTheme.typography.titleLarge)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             listOf("mine" to "me","messages" to "chats","notice_summary" to "inbox","support" to "cases","requirements" to "requirements").forEach { (key,path) ->
-                TextButton(onClick={navigate(path)}) {Text(if(key=="notice_summary") androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.community_inbox) else cpText(key))}
+                TextButton(onClick={navigate(path)}) {Text(if(key=="notice_summary") stringResource(R.string.community_inbox) else cpText(key))}
             }
         }
-        if(session==null) {
-            Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {Text(cpText("free"));Text(cpText("onboarding"));CpButton("login"){onLogin(route)}}
-        } else if(parts.first()=="chats" && parts.size==2 && api!=null) {
-            CpChat(api,parts[1].toLong(),onRequest={navigate("requests/$it")},onChanged={CommunityUpdates.changed()})
-        } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            error?.let {Text(it,color=MaterialTheme.colorScheme.error);CpButton("retry",!busy) {refresh++}}
-            data?.let {row ->
-                val access=row.obj("access")
-                if((parts.first() in listOf("occurrences","create","edit") || route=="requirements") && !access.flag("eligible")) {
-                    CpGate(access,busy,{onVerify(route)},{onLogin(route)},onTerms={navigate("terms")},onEnable={mutate("actions/declare",it,true)},onSupport={navigate("cases")})
-                } else when(parts.first()) {
-                    "terms" -> {Text(cpText("terms"),style=MaterialTheme.typography.headlineMedium);Text(row.text("terms"))}
-                    "requirements" -> {
-                        Text(cpText("verified"));Text(cpText("adult_status"));CpButton("terms") {navigate("terms")}
-                        CpCheck("push",access.flag("push_enabled")) {mutate("actions/preferences",cpData("push_enabled" to it),true)}
-                        Text(cpText("adult_revoke_help"));var confirm by remember {mutableStateOf(false)}
-                        CpCheck("adult_revoke",confirm) {confirm=it};CpButton("adult_revoke",confirm && !busy) {mutate("actions/revoke-adult",cpData("confirm" to true),true)}
-                    }
-                    "create","edit" -> {Text(row.text("event_title",row.obj("offer").text("event_title")),style=MaterialTheme.typography.headlineMedium);Text(row.text("event_date"));CpOfferForm(row,if(parts.first()=="edit")row.obj("offer") else null,busy) {mutate("actions/"+if(parts.first()=="edit")"update" else "offer",it)}}
-                    "occurrences" -> {
-                        Text(row.text("event_title"),style=MaterialTheme.typography.headlineMedium);Text(row.text("event_date"));CpButton("offer") {navigate("create/${row.number("occurrence_id")}")}
-                        var filter by remember {mutableStateOf(false)};CpButton("filter") {filter=!filter}
-                        if(filter) CpFilters {query->navigate("occurrences/${row.number("occurrence_id")}?$query")}
-                        if(row.rows("offers").isEmpty()) Text(cpText("empty_offers"))
-                        row.rows("offers").forEach {offer -> CpOffer(offer,{navigate("offers/${offer.number("id")}")},{navigate("drivers/${offer.obj("driver").number("id")}/reviews")})}
-                        CpPaging(row,route,::navigate)
-                        if(row.rows("wanted").isNotEmpty()) {
-                            Text(cpText("wanted"),style=MaterialTheme.typography.titleLarge)
-                            row.rows("wanted").forEach {wanted ->
-                                Text("${wanted.text("name")} · ${wanted.text("zone")} · ${wanted.text("leg_label")}")
-                                Text(cpText("requested_seats","count" to wanted.number("seats")))
-                                row.rows("my_offers").forEach {offer -> OutlinedButton(onClick={mutate("discovery/suggest",cpData("search_id" to wanted.number("id"),"offer_id" to offer.number("id")),true)},enabled=!busy) {Text(cpText("suggest")+" · "+offer.text("departure_label"))} }
-                            }
-                            CpPaging(row,route,::navigate,"wanted_page","wanted_has_more")
-                        }
-                        HorizontalDivider();CpSearch(row,busy) {mutate("discovery/search",it)}
-                    }
-                    "offers" -> {
-                        val offer=row.obj("offer")
-                        CpOffer(offer,null,{navigate("drivers/${offer.obj("driver").number("id")}/reviews")})
-                        CpButton("event") {offer.text("event_url").takeIf{it.isNotBlank()}?.let(onDestination)}
-                        // Con un blocco tra chi guarda e il conducente zona, orario e mappa arrivano null: niente pulsante che non apre nulla.
-                        offer.text("map_url").takeIf{it.startsWith("https://www.google.com/maps/search/?") }?.let {url -> CpButton("map") {uri.openUri(url)}}
-                        offer.text("note").takeIf{it.isNotBlank()}?.let {Text(it)}
-                        Text(offer.text("accessibility_label"));offer.text("accessibility_note").takeIf{it.isNotBlank()}?.let{Text(it)};Text(cpText("accessibility_disclaimer"),style=MaterialTheme.typography.bodySmall)
-                        if(offer.flag("is_own")) {
-                            if(offer.text("status") in listOf("draft","open","closed")) {
-                                CpButton("update",!busy) {navigate("edit/${offer.number("id")}")}
-                                val action=when(offer.text("status")) {"draft"->"publish";"open"->"close";else->"reopen"}
-                                var declaration by remember {mutableStateOf(false)}
-                                if(action=="publish") CpCheck("driver_declaration",declaration) {declaration=it}
-                                CpButton(action,!busy && (action!="publish" || declaration)) {mutate("actions/$action",cpData("offer_id" to offer.number("id"),"driver_declaration" to declaration),true)}
-                                var cancel by remember {mutableStateOf(false)}
-                                CpButton("cancel",!busy) {cancel=true}
-                                if(cancel) AlertDialog(onDismissRequest={cancel=false},text={Text(cpText("confirm_cancel"))}, confirmButton={CpButton("cancel",!busy){cancel=false;mutate("actions/cancel",cpData("offer_id" to offer.number("id")),true)}},dismissButton={CpButton("back"){cancel=false}})
-                            }
-                            var templateName by remember {mutableStateOf("")};CpField("template_name",templateName,80,{templateName=it});CpButton("template",templateName.isNotBlank() && !busy) {mutate("discovery/template",cpData("offer_id" to offer.number("id"),"name" to templateName),true)}
-                        } else if(offer.flag("can_request") && row.rows("requests").none {it.text("status") in listOf("pending","accepted")}) {
-                            CpRequestForm(offer,busy) {mutate("actions/request",it)}
-                        }
-                        row.rows("requests").forEach {ride -> CpRide(ride,busy,::navigate) {action,payload->mutate(action,payload,true)}}
-                        CpPaging(row,route,::navigate)
-                        CpReport(cpData("offer_id" to offer.number("id")),busy) {mutate("reports",it)}
-                    }
-                    "requests" -> {
-                        val offer=row.obj("offer");val ride=row.obj("ride")
-                        CpOffer(offer,{navigate("offers/${offer.number("id")}")},{navigate("drivers/${offer.obj("driver").number("id")}/reviews")})
-                        CpRide(ride,busy,::navigate) {action,payload->mutate(action,payload,true)}
-                        if(ride.flag("can_review")) CpRideReview(ride,busy) {action,payload->mutate("requests/${ride.number("id")}/review/$action",payload,true)}
-                        if(ride.flag("can_feedback")) CpFeedback(ride,busy) {mutate("discovery/feedback",it,true)}
-                        CpReport(cpData("request_id" to ride.number("id")),busy) {mutate("reports",it)}
-                    }
-                    "me" -> {
-                        Text(cpText("mine"),style=MaterialTheme.typography.headlineMedium)
-                        if(row.rows("offers").isEmpty() && row.rows("requests").isEmpty()) Text(cpText("empty_mine"))
-                        Text(cpText("offered"),style=MaterialTheme.typography.titleLarge)
-                        row.rows("offers").forEach {offer->CpOffer(offer,{navigate("offers/${offer.number("id")}")},{navigate("drivers/${offer.obj("driver").number("id")}/reviews")})};CpPaging(row,route,::navigate)
-                        Text(cpText("requested"),style=MaterialTheme.typography.titleLarge)
-                        row.rows("requests").forEach {ride->CpOffer(ride.obj("offer"),{navigate("requests/${ride.number("id")}")},null);Text(ride.text("status_label"))};CpPaging(row,route,::navigate,"requests_page","requests_has_more")
-                        Text(cpText("searches"),style=MaterialTheme.typography.titleLarge)
-                        row.rows("searches").forEach {search->Text(search.text("event_title")+" · "+search.text("zone"));Text(search.text("leg_label"));CpButton(if(search.flag("active"))"search_stop" else "search_start",!busy){mutate("discovery/toggle-search",cpData("search_id" to search.number("id"),"active" to !search.flag("active")),true)}}
-                        CpPaging(row,route,::navigate,"searches_page","searches_has_more")
-                        if(row.rows("templates").isNotEmpty()) Text(cpText("templates"),style=MaterialTheme.typography.titleLarge)
-                        row.rows("templates").forEach {template->Text(template.text("name"));CpButton("delete",!busy){mutate("discovery/delete-template",cpData("template_id" to template.number("id")),true)}}
-                    }
-                    "chats" -> {
-                        Text(cpText("messages"),style=MaterialTheme.typography.headlineMedium)
-                        CpButton(if(row.flag("archived"))"active_chats" else "archived_chats") {navigate("chats?archived="+if(row.flag("archived"))"0" else "1")}
-                        if(row.rows("chats").isEmpty()) Text(cpText("empty_messages"))
-                        row.rows("chats").forEach {chat-> Text(chat.obj("offer").text("event_title"));Text(chat.obj("offer").text("zone")+" · "+chat.obj("ride").obj("requester").text("name"));if(chat.number("unread")>0)Text(cpText("notice_summary","count" to chat.number("unread")));CpButton("open_chat",chat.flag("readable")){navigate("chats/${chat.number("id")}")};HorizontalDivider()};CpPaging(row,route,::navigate)
-                    }
-                    "cases" -> {
-                        if(parts.size==1) {Text(cpText("cases"),style=MaterialTheme.typography.headlineMedium);if(row.rows("cases").isEmpty()) Text(cpText("empty_cases"));row.rows("cases").forEach {case->OutlinedButton(onClick={navigate("cases/${case.number("id")}")}) {Text(cpText("case","id" to case.number("id"))+" · "+cpText("CarpoolCaseStatus.${case.text("status")}"))}};CpPaging(row,route,::navigate)}
-                        else {Text(cpText("case","id" to row.number("case_id")),style=MaterialTheme.typography.headlineMedium);Text(row.text("case_status"));Text(row.text("body"));row.rows("messages").forEach {Text(it.text("body"));Text(it.text("created_at"),style=MaterialTheme.typography.labelSmall);HorizontalDivider()};if(row.rows("messages").size==50) CpButton("older"){navigate("cases/${row.number("case_id")}?before=${row.rows("messages").first().number("id")}")};var reply by remember {mutableStateOf("")};CpField("reply",reply,2000,{reply=it},true);CpButton("send",!busy && reply.trim().length>=10){mutate("cases/${row.number("case_id")}",cpData("body" to reply),true);reply=""}}
-                    }
-                    "drivers" -> {Text(row.text("driver_name"),style=MaterialTheme.typography.headlineMedium);Text(cpText("reviews.period"));val summary=row.obj("summary");if(summary.number("count")>0)Text(cpText("reviews.summary","average" to summary.text("average"),"count" to summary.number("count"))) else Text(cpText("reviews.none"));row.rows("reviews").forEach {review->Text(review.text("name"),style=MaterialTheme.typography.titleMedium);Text("★ "+review.text("rating")+" / 5");Text(review.text("body"));CpReport(cpData("review_id" to review.number("id")),busy){mutate("reports",it)};HorizontalDivider()};CpPaging(row,route,::navigate)}
-                    "inbox" -> {
-                        val meta=row.obj("meta");CpButton("read_all",!busy){scope.launch {try{api?.readNotifications(meta.number("watermark"));CommunityUpdates.changed();load()}catch(e:Exception){if(e is CancellationException)throw e;error=requestFailureMessage(e)}}}
-                        row.rows("data").forEach {notice->val payload=notice.obj("data");Text(payload.text("title"),style=MaterialTheme.typography.titleMedium);Text(payload.text("body"));Text(notice.text("created_at"),style=MaterialTheme.typography.labelSmall)
-                            OutlinedButton(onClick={scope.launch{try{api?.readNotification(notice.text("id"));CommunityUpdates.changed();onDestination(payload.text("url"))}catch(e:Exception){if(e is CancellationException)throw e;error=requestFailureMessage(e)}}}){Text(cpText("notifications.open"))};HorizontalDivider()}
-                        meta.text("next_cursor").takeIf{it.isNotBlank()}?.let {cursor->CpButton("older"){navigate("inbox?cursor=$cursor")}}
-                    }
-                }
+        NavHost(nav,startDestination=start,modifier=Modifier.fillMaxSize(),
+            enterTransition={EnterTransition.None},exitTransition={ExitTransition.None},popEnterTransition={EnterTransition.None},popExitTransition={ExitTransition.None}) {
+            composable<CarpoolEntry> {stackEntry ->
+                val here=remember(stackEntry) {CarpoolRoute(stackEntry.toRoute<CarpoolEntry>().route)}
+                if(session==null) Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {Text(cpText("free"));Text(cpText("onboarding"));CpButton("login"){onLogin(here.raw)}}
+                else CarpoolDestination(here,models,scroll,::navigate,onLogin,onVerify,onDestination)
             }
         }
     }
 }
 
+/** La schermata di una voce della pila, con il ViewModel del suo tipo. */
 @Composable
-internal fun CpGate(access: JsonObject, busy: Boolean, onVerify: () -> Unit, onLogin: () -> Unit, onTerms: () -> Unit, onEnable: (JsonObject) -> Unit, onSupport: () -> Unit) {
+private fun CarpoolDestination(route: CarpoolRoute, models: ViewModelProvider.Factory, scroll: ScrollState, navigate: (String) -> Unit, onLogin: (String) -> Unit, onVerify: (String) -> Unit, onDestination: (String) -> Unit) {
+    if(route.isChat) {CpChat(viewModel<CarpoolChatViewModel>(factory=models),onRequest={navigate("requests/$it")});return}
+    when(route.kind) {
+        "terms","requirements" -> CarpoolPageFrame(viewModel<CarpoolRequirementsViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            if(route.raw=="requirements" && !row.access.eligible) CpGate(row.access,state,model,{onVerify(route.raw)},{onLogin(route.raw)},navigate)
+            else if(route.kind=="terms") {Text(cpText("terms"),style=MaterialTheme.typography.headlineMedium);Text(row.terms)}
+            else {
+                Text(cpText("verified"));Text(cpText("adult_status"));CpButton("terms") {navigate("terms")}
+                CpCheck("push",row.access.pushEnabled) {model.push(it)}
+                Text(cpText("adult_revoke_help"))
+                CpCheck("adult_revoke",state.form.revoke) {revoke -> model.edit {it.copy(revoke=revoke)}};CpButton("adult_revoke",state.form.revoke && !state.busy) {model.revokeAdult()}
+            }
+        }
+        "create","edit" -> CarpoolPageFrame(viewModel<CarpoolOfferFormViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            if(!row.access.eligible) CpGate(row.access,state,model,{onVerify(route.raw)},{onLogin(route.raw)},navigate)
+            else {Text(row.eventTitle.ifEmpty {row.offer?.eventTitle.orEmpty()},style=MaterialTheme.typography.headlineMedium);Text(row.eventDate);CpOfferForm(row,state,model)}
+        }
+        "occurrences" -> CarpoolPageFrame(viewModel<CarpoolDatesViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            if(!row.access.eligible) CpGate(row.access,state,model,{onVerify(route.raw)},{onLogin(route.raw)},navigate)
+            else {
+                val busy=state.busy
+                Text(row.eventTitle,style=MaterialTheme.typography.headlineMedium);Text(row.eventDate);CpButton("offer") {navigate("create/${row.occurrenceId}")}
+                CpButton("filter") {model.edit {it.copy(filterOpen=!it.filterOpen)}}
+                if(state.form.filterOpen) CpFilters(state.form.filter,{update -> model.edit {it.copy(filter=update(it.filter))}}) {model.filterRoute()?.let(navigate)}
+                if(row.offers.isEmpty()) Text(cpText("empty_offers"))
+                row.offers.forEach {offer -> CpOffer(offer,{navigate("offers/${offer.id}")},{navigate("drivers/${offer.driver.id}/reviews")})}
+                CpPaging(row.page,row.hasMore,route,navigate)
+                if(row.wanted.isNotEmpty()) {
+                    Text(cpText("wanted"),style=MaterialTheme.typography.titleLarge)
+                    row.wanted.forEach {wanted ->
+                        Text("${wanted.name} · ${wanted.zone.orEmpty()} · ${wanted.legLabel}")
+                        Text(cpText("requested_seats","count" to wanted.seats))
+                        row.myOffers.forEach {offer -> OutlinedButton(onClick={model.suggest(wanted.id,offer.id)},enabled=!busy) {Text(cpText("suggest")+" · "+offer.departureLabel.orEmpty())} }
+                    }
+                    CpPaging(row.wantedPage,row.wantedHasMore,route,navigate,"wanted_page")
+                }
+                HorizontalDivider();CpSearch(state,model)
+            }
+        }
+        "offers","requests" -> CarpoolPageFrame(viewModel<CarpoolRideViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            val busy=state.busy
+            val form=state.form
+            val offer=row.offer
+            if(route.kind=="offers") {
+                val uri=LocalUriHandler.current
+                CpOffer(offer,null,{navigate("drivers/${offer.driver.id}/reviews")})
+                CpButton("event") {offer.eventUrl?.takeIf{it.isNotBlank()}?.let(onDestination)}
+                // Con un blocco tra chi guarda e il conducente zona, orario e mappa arrivano null: niente pulsante che non apre nulla.
+                offer.mapUrl?.takeIf{it.startsWith("https://www.google.com/maps/search/?") }?.let {url -> CpButton("map") {uri.openUri(url)}}
+                offer.note?.takeIf{it.isNotBlank()}?.let {Text(it)}
+                Text(offer.accessibilityLabel);offer.accessibilityNote?.takeIf{it.isNotBlank()}?.let{Text(it)};Text(cpText("accessibility_disclaimer"),style=MaterialTheme.typography.bodySmall)
+                if(offer.isOwn) {
+                    if(offer.status in listOf("draft","open","closed")) {
+                        CpButton("update",!busy) {navigate("edit/${offer.id}")}
+                        val action=model.offerStep()
+                        if(action=="publish") {CpCheck("driver_declaration",form.declaration) {declaration -> model.edit {it.copy(declaration=declaration)}};CpFieldError(state.errors,"status.driver_declaration")}
+                        CpButton(action,!busy && (action!="publish" || form.declaration)) {model.changeStatus()}
+                        CpButton("cancel",!busy) {model.edit {it.copy(cancelAsk=true)}}
+                        if(form.cancelAsk) AlertDialog(onDismissRequest={model.edit {it.copy(cancelAsk=false)}},text={Text(cpText("confirm_cancel"))}, confirmButton={CpButton("cancel",!busy){model.cancelOffer()}},dismissButton={CpButton("back"){model.edit {it.copy(cancelAsk=false)}}})
+                    }
+                    CpField("template_name",form.templateName,80,{name -> model.edit {it.copy(templateName=name)}},errors=state.errors,field="template.name");CpButton("template",form.templateName.isNotBlank() && !busy) {model.saveTemplate()}
+                } else if(offer.canRequest && row.requests.none {it.status in listOf("pending","accepted")}) {
+                    CpRequestForm(offer,form.seat,busy,state.errors,{update -> model.edit {it.copy(seat=update(it.seat))}}) {model.requestSeats()}
+                }
+                row.requests.forEach {ride -> CpRide(ride,state,model,navigate)}
+                CpPaging(row.page,row.hasMore,route,navigate)
+                CpReport("offer",state,model) {model.sendReport("offer",offerId=offer.id)}
+            } else {
+                val ride=row.ride ?: RideRequestItem()
+                CpOffer(offer,{navigate("offers/${offer.id}")},{navigate("drivers/${offer.driver.id}/reviews")})
+                CpRide(ride,state,model,navigate)
+                if(ride.canReview) CpRideReview(ride,state,model)
+                if(ride.canFeedback) CpFeedback(state,model)
+                CpReport("request",state,model) {model.sendReport("request",requestId=ride.id)}
+            }
+        }
+        "me" -> CarpoolPageFrame(viewModel<CarpoolMineViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            val busy=state.busy
+            Text(cpText("mine"),style=MaterialTheme.typography.headlineMedium)
+            if(row.offers.isEmpty() && row.requests.isEmpty()) Text(cpText("empty_mine"))
+            Text(cpText("offered"),style=MaterialTheme.typography.titleLarge)
+            row.offers.forEach {offer->CpOffer(offer,{navigate("offers/${offer.id}")},{navigate("drivers/${offer.driver.id}/reviews")})};CpPaging(row.page,row.hasMore,route,navigate)
+            Text(cpText("requested"),style=MaterialTheme.typography.titleLarge)
+            row.requests.forEach {ride->CpOffer(ride.offer ?: RideOffer(),{navigate("requests/${ride.id}")},null);Text(ride.statusLabel)};CpPaging(row.requestsPage,row.requestsHasMore,route,navigate,"requests_page")
+            Text(cpText("searches"),style=MaterialTheme.typography.titleLarge)
+            row.searches.forEach {search->Text(search.eventTitle.orEmpty()+" · "+search.zone.orEmpty());Text(search.legLabel);CpButton(if(search.active)"search_stop" else "search_start",!busy){model.toggleSearch(search)}}
+            CpPaging(row.searchesPage,row.searchesHasMore,route,navigate,"searches_page")
+            if(row.templates.isNotEmpty()) Text(cpText("templates"),style=MaterialTheme.typography.titleLarge)
+            row.templates.forEach {template->Text(template.name);CpButton("delete",!busy){model.deleteTemplate(template.id)}}
+        }
+        "chats" -> CarpoolPageFrame(viewModel<CarpoolChatsViewModel>(factory=models),scroll,navigate,onDestination) {_,_,row ->
+            Text(cpText("messages"),style=MaterialTheme.typography.headlineMedium)
+            CpButton(if(row.archived)"active_chats" else "archived_chats") {navigate("chats?archived="+if(row.archived)"0" else "1")}
+            if(row.chats.isEmpty()) Text(cpText("empty_messages"))
+            row.chats.forEach {chat-> Text(chat.offer.eventTitle);Text(chat.offer.zone.orEmpty()+" · "+chat.ride.requester.name);if(chat.unread>0)Text(cpText("notice_summary","count" to chat.unread));CpButton("open_chat",chat.readable){navigate("chats/${chat.id}")};HorizontalDivider()};CpPaging(row.page,row.hasMore,route,navigate)
+        }
+        "cases" -> CarpoolPageFrame(viewModel<CarpoolSupportViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            if(route.parts.size==1) {Text(cpText("cases"),style=MaterialTheme.typography.headlineMedium);if(row.cases.isEmpty()) Text(cpText("empty_cases"));row.cases.forEach {case->OutlinedButton(onClick={navigate("cases/${case.id}")}) {Text(cpText("case","id" to case.id)+" · "+cpText("CarpoolCaseStatus.${case.status}"))}};CpPaging(row.page,row.hasMore,route,navigate)}
+            else {Text(cpText("case","id" to row.caseId),style=MaterialTheme.typography.headlineMedium);Text(row.caseStatus);Text(row.body.orEmpty());row.messages.forEach {Text(it.body);Text(it.createdAt,style=MaterialTheme.typography.labelSmall);HorizontalDivider()};if(row.messages.size==50) CpButton("older"){navigate("cases/${row.caseId}?before=${row.messages.first().id}")};CpField("reply",state.form.reply,2000,{reply -> model.edit {it.copy(reply=reply)}},true,state.errors,"reply.body");CpButton("send",!state.busy && state.form.reply.trim().length>=10){model.reply()}}
+        }
+        "drivers" -> CarpoolPageFrame(viewModel<CarpoolReviewsViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            Text(row.driverName,style=MaterialTheme.typography.headlineMedium);Text(cpText("reviews.period"));val summary=row.summary ?: RideReviewSummary();if(summary.count>0)Text(cpText("reviews.summary","average" to summary.average.orEmpty(),"count" to summary.count)) else Text(cpText("reviews.none"))
+            row.reviews.forEach {review->Text(review.name,style=MaterialTheme.typography.titleMedium);Text("★ "+review.rating+" / 5");Text(review.body.orEmpty());CpReport("review:${review.id}",state,model){model.sendReport("review:${review.id}",reviewId=review.id)};HorizontalDivider()};CpPaging(row.page,row.hasMore,route,navigate)
+        }
+        "inbox" -> CarpoolPageFrame(viewModel<CarpoolInboxViewModel>(factory=models),scroll,navigate,onDestination) {model,state,row ->
+            CpButton("read_all",!state.busy){model.readAll()}
+            row.data.forEach {notice->Text(notice.data.title,style=MaterialTheme.typography.titleMedium);Text(notice.data.body);Text(notice.createdAt,style=MaterialTheme.typography.labelSmall)
+                OutlinedButton(onClick={model.open(notice)}){Text(cpText("notifications.open"))};HorizontalDivider()}
+            row.meta.nextCursor?.takeIf{it.isNotBlank()}?.let {cursor->CpButton("older"){navigate("inbox?cursor=$cursor")}}
+        }
+    }
+}
+
+/**
+ * Il telaio comune delle schermate dei passaggi: la barra mentre si legge o
+ * si invia, l'errore con «Riprova», poi il contenuto quando la pagina c'è.
+ * Qui si dice anche al ViewModel quando la schermata è davanti alla persona,
+ * e si va dove lui chiede dopo un'azione riuscita.
+ */
+@Composable
+private fun <D : Any, F : Any, M : CarpoolPageViewModel<D, F>> CarpoolPageFrame(model: M, scroll: ScrollState, navigate: (String) -> Unit, onDestination: (String) -> Unit,
+    content: @Composable ColumnScope.(M, CarpoolUi<D, F>, D) -> Unit) {
+    val state by model.state.collectAsStateWithLifecycle()
+    ScreenPresence(model,model::shown,model::left)
+    LaunchedEffect(state.navigate) {state.navigate?.let {model.navigated();navigate(it)}}
+    LaunchedEffect(state.open) {state.open?.let {model.opened();onDestination(it)}}
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        if(state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.errors.general?.let {Text(it,color=MaterialTheme.colorScheme.error);CpButton("retry",!state.busy) {model.retry()}}
+        /* Gli errori sono tutti sotto i campi: in cima basta dire di guardarli. */
+        if(state.errors.general==null && state.errors.fields.isNotEmpty()) Text(stringResource(R.string.management_form_fix),color=MaterialTheme.colorScheme.error)
+        state.data?.let {row -> content(model,state,row)}
+    }
+}
+
+/** Quello che manca per usare i passaggi: accedere, verificare email o WhatsApp, oppure dichiarare la maggiore età e accettare le regole. */
+@Composable
+internal fun <D : Any, F : Any> CpGate(access: CarpoolAccess, state: CarpoolUi<D, F>, model: CarpoolPageViewModel<D, F>, onVerify: () -> Unit, onLogin: () -> Unit, navigate: (String) -> Unit) {
     Text(cpText("requirements"),style=MaterialTheme.typography.headlineMedium);Text(cpText("free"));Text(cpText("onboarding"))
-    when(access.text("reason")) {
+    when(access.reason) {
         "login"->CpButton("login",action=onLogin)
-        "email","whatsapp"->CpButton(if(access.text("reason")=="email")"email" else "whatsapp",action=onVerify)
-        "suspended"->{Text(cpText("suspended"));CpButton("support",action=onSupport)}
-        else->{var adult by remember{mutableStateOf(false)};var terms by remember{mutableStateOf(false)};CpCheck("adult",adult){adult=it};CpCheck("terms_accept",terms){terms=it};CpButton("terms",action=onTerms);CpPrimaryButton("enable",adult&&terms&&!busy){onEnable(cpData("adult" to adult,"terms" to terms,"version" to access.text("terms_version")))}}
+        "email","whatsapp"->CpButton(if(access.reason=="email")"email" else "whatsapp",action=onVerify)
+        "suspended"->{Text(cpText("suspended"));CpButton("support"){navigate("cases")}}
+        else->{val gate=state.gate;CpCheck("adult",gate.adult){adult->model.gate{it.copy(adult=adult)}};CpFieldError(state.errors,"gate.adult");CpCheck("terms_accept",gate.terms){terms->model.gate{it.copy(terms=terms)}};CpFieldError(state.errors,"gate.terms");CpButton("terms"){navigate("terms")};CpPrimaryButton("enable",gate.adult&&gate.terms&&!state.busy){model.enable(access.termsVersion)}}
     }
 }
 
@@ -189,17 +230,17 @@ internal fun CpGate(access: JsonObject, busy: Boolean, onVerify: () -> Unit, onL
 internal fun cpLine(vararg parts: String): String = parts.filter { it.isNotBlank() }.joinToString(" · ")
 
 @Composable
-internal fun CpOffer(offer: JsonObject, onOpen: (() -> Unit)?, onReviews: (() -> Unit)?) {
-    HorizontalDivider();Text(offer.text("event_title"),style=MaterialTheme.typography.titleLarge);Text(cpLine(offer.text("zone"),offer.text("leg_label")));offer.text("departure_label").takeIf{it.isNotBlank()}?.let{Text(it)};Text(offer.obj("driver").text("name"),style=MaterialTheme.typography.titleMedium)
-    if(offer.obj("driver").flag("verified")) Text(cpText("verified"),style=MaterialTheme.typography.labelMedium)
-    Text(cpText("available","count" to offer.number("available"))+" · "+offer.text("status_label"))
-    if(onReviews!=null && offer["reviews"] is JsonObject) {val summary=offer.obj("reviews");TextButton(onClick=onReviews){Text(if(summary.number("count")==0L)cpText("reviews.title") else cpText("reviews.summary","average" to summary.text("average"),"count" to summary.number("count")))}}
+internal fun CpOffer(offer: RideOffer, onOpen: (() -> Unit)?, onReviews: (() -> Unit)?) {
+    HorizontalDivider();Text(offer.eventTitle,style=MaterialTheme.typography.titleLarge);Text(cpLine(offer.zone.orEmpty(),offer.legLabel));offer.departureLabel?.takeIf{it.isNotBlank()}?.let{Text(it)};Text(offer.driver.name,style=MaterialTheme.typography.titleMedium)
+    if(offer.driver.verified) Text(cpText("verified"),style=MaterialTheme.typography.labelMedium)
+    Text(cpText("available","count" to offer.available)+" · "+offer.statusLabel)
+    val summary=offer.reviews
+    if(onReviews!=null && summary!=null) TextButton(onClick=onReviews){Text(if(summary.count==0L)cpText("reviews.title") else cpText("reviews.summary","average" to summary.average.orEmpty(),"count" to summary.count))}
     if(onOpen!=null) CpButton("open_details",action=onOpen)
 }
 
 @Composable
-internal fun CpPaging(data: JsonObject,route: String, navigate: (String)->Unit, pageKey: String="page", moreKey: String="has_more") {
-    val page=data.number(pageKey).coerceAtLeast(1)
-    fun target(p: Long): String {val query=route.substringAfter('?',"").split('&').filter {it.isNotBlank() && !it.startsWith("$pageKey=")};return route.substringBefore('?')+"?"+(query+"$pageKey=$p").joinToString("&")}
-    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {if(page>1)CpButton("back"){navigate(target(page-1))};if(data.flag(moreKey))CpButton("older"){navigate(target(page+1))}}
+internal fun CpPaging(page: Int, more: Boolean, route: CarpoolRoute, navigate: (String)->Unit, pageKey: String="page") {
+    val current=page.coerceAtLeast(1)
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {if(current>1)CpButton("back"){navigate(route.withPage(pageKey,current-1))};if(more)CpButton("older"){navigate(route.withPage(pageKey,current+1))}}
 }
