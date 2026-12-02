@@ -35,4 +35,14 @@ return [
      */
     'assets_branch' => env('DEPLOY_ASSETS_BRANCH', 'assets'),
 
+    /*
+     * Dopo un rilascio annullato (sito riaperto sul codice di prima), per
+     * quanti minuti il giro automatico dello scheduler lascia stare lo stesso
+     * commit. Ogni tentativo fa un backup e chiude il sito per qualche decina
+     * di secondi: senza questa attesa un guasto che non passa da solo
+     * diventerebbe un sito che lampeggia ogni cinque minuti. Un commit nuovo e
+     * `deploy:pull` lanciato a mano non aspettano. `0` toglie l'attesa.
+     */
+    'retry_after_minutes' => (int) env('DEPLOY_RETRY_AFTER_MINUTES', 15),
+
 ];

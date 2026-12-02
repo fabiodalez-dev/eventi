@@ -6,12 +6,17 @@ namespace App\Console\Commands;
 
 use App\Support\BuildHtaccess;
 use App\Support\HostingHtaccess;
+use App\Support\ReleaseCollisions;
+use App\Support\ReleaseFailure;
 use App\Support\ReleaseManifest;
 use App\Support\ReleaseSnapshots;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
-use Symfony\Component\Process\Process;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Process;
 
 /**
  * Il rilascio, eseguito **dal server su se stesso**.
@@ -34,6 +39,15 @@ use Symfony\Component\Process\Process;
  *
  * **Cosa non tocca**: `.env`, `vendor` prima di aggiornarlo, `storage`, i
  * media caricati. Sono di questa installazione, non del repository.
+ *
+ * **Se un passo fallisce**, dipende da dove. Prima di chiudere il sito non è
+ * cambiato niente e il sito resta aperto. Fra la chiusura e le migrazioni
+ * (allineamento del codice, dipendenze, asset) il rilascio si annulla da sé:
+ * codice, dipendenze e asset tornano quelli di prima e il sito riapre. Dalle
+ * migrazioni in poi lo schema può essere già cambiato e non c'è un ritorno
+ * automatico che non rischi di perdere dati: il sito resta chiuso, e ad
+ * avvisare è il controllo di salute sulla manutenzione, che gira anche a sito
+ * chiuso (`docs/RUNBOOK.md`, «Il sito è rimasto in manutenzione»).
  */
 class DeployCommand extends Command
 {
@@ -118,12 +132,11 @@ class DeployCommand extends Command
         $ramoAsset = config('deploy.assets_branch');
         $ramoAsset = is_string($ramoAsset) && $ramoAsset !== '' ? $ramoAsset : 'assets';
 
-        $fetch = new Process(['git', 'fetch', '--deepen=100', 'origin', $branch, $ramoAsset], base_path(), $this->ambiente(), timeout: 120);
-        $fetch->run();
+        $fetch = $this->esegui(['git', 'fetch', '--deepen=100', 'origin', $branch, $ramoAsset], 120);
 
-        if (! $fetch->isSuccessful()) {
+        if (! $fetch->successful()) {
             $this->error('Non riesco a interrogare il repository:');
-            $this->line(trim($fetch->getErrorOutput()) ?: '  (nessun output)');
+            $this->line(trim($fetch->errorOutput()) ?: '  (nessun output)');
 
             return false;
         }
@@ -156,10 +169,39 @@ class DeployCommand extends Command
      */
     private function gitOutput(array $comando): ?string
     {
-        $processo = new Process($comando, base_path(), $this->ambiente(), timeout: 60);
-        $processo->run();
+        $processo = $this->esegui($comando, 60);
 
-        return $processo->isSuccessful() ? trim($processo->getOutput()) : null;
+        return $processo->successful() ? trim($processo->output()) : null;
+    }
+
+    /**
+     * Un comando esterno, nella cartella del progetto e con l'ambiente giusto.
+     *
+     * Passa dalla facciata `Process` di Laravel e non da un `new Process`:
+     * il comportamento è lo stesso, ma così i test possono sostituire git,
+     * composer e artisan e far fallire un passo alla volta — che è l'unico
+     * modo di provare cosa succede quando un rilascio si ferma a metà.
+     *
+     * @param  list<string>  $comando
+     */
+    private function esegui(array $comando, int $timeout = 600): ProcessResult
+    {
+        return Process::path(base_path())->env($this->ambiente())->timeout($timeout)->run($comando);
+    }
+
+    /**
+     * `composer install` come lo vuole la produzione. Serve due volte: per
+     * installare le dipendenze del commit nuovo e, se il rilascio si annulla,
+     * per rimettere quelle del commit di prima.
+     *
+     * @return list<string>
+     */
+    private function composerInstall(): array
+    {
+        return [
+            $this->php(), $this->eseguibile('deploy.composer_binary', ['/usr/local/bin/composer', '/usr/bin/composer'], 'composer'), 'install',
+            '--no-dev', '--no-interaction', '--prefer-dist', '--optimize-autoloader',
+        ];
     }
 
     /**
@@ -305,14 +347,59 @@ class DeployCommand extends Command
 
             return self::FAILURE;
         }
+        /*
+         * **I file copiati a mano**, che il controllo qui sopra non vede
+         * perché guarda solo i tracciati. Se il commit in arrivo ne contiene
+         * uno, `git merge --ff-only` si rifiuta di sovrascriverlo: saperlo
+         * adesso, a sito aperto e senza aver toccato niente, invece che dopo
+         * `artisan down`.
+         */
+        $nonTracciati = $this->gitOutput(ReleaseCollisions::untrackedCommand());
+        $inArrivo = $this->gitOutput(ReleaseCollisions::incomingCommand($sha));
+        if ($nonTracciati === null || $inArrivo === null) {
+            $this->error('Non riesco a confrontare i file non tracciati con il commit in arrivo: deploy interrotto, nessun file modificato.');
+
+            return self::FAILURE;
+        }
+        $collisioni = ReleaseCollisions::between($nonTracciati, $inArrivo);
+        if ($collisioni !== []) {
+            $this->error('Sul server ci sono file non tracciati che questo rilascio porta con sé: deploy interrotto, nessun file modificato e sito aperto. Vanno tolti o spostati a mano, poi il rilascio riparte da solo.');
+            foreach (array_slice($collisioni, 0, 30) as $file) {
+                $this->line('  '.$file);
+            }
+            if (count($collisioni) > 30) {
+                $this->line('  … e altri '.(count($collisioni) - 30).'.');
+            }
+
+            return self::FAILURE;
+        }
         if (app()->isDownForMaintenance()) {
             $this->error('Sito già in manutenzione: serve verificare il precedente rilascio.');
 
             return self::FAILURE;
         }
+        /*
+         * Il giro automatico non riprova subito il commit che ha appena
+         * fallito: ogni tentativo fa un backup, chiude il sito e lo riapre, e
+         * un guasto che non passa da solo (un pacchetto che non si installa)
+         * diventerebbe un sito che lampeggia ogni cinque minuti. Un commit
+         * nuovo, o `deploy:pull` lanciato a mano, non aspettano.
+         */
+        $riprovaDa = $this->option('if-behind') ? $this->riprovaNonPrimaDi($sha) : null;
+        if ($riprovaDa !== null) {
+            $this->line('L\'ultimo tentativo su '.mb_substr($sha, 0, 7).' è fallito: il giro automatico riprova dopo le '.$riprovaDa->format('H:i').' UTC.');
+
+            return self::SUCCESS;
+        }
+        $precedente = $this->gitOutput(['git', 'rev-parse', 'HEAD']);
+        if (! is_string($precedente) || $precedente === '') {
+            $this->error('Non riesco a leggere il commit in uso: deploy interrotto, nessun file modificato.');
+
+            return self::FAILURE;
+        }
         // Keep one prior release until the new deployment is verified.
         app(ReleaseSnapshots::class)->prune(storage_path('app/private/releases'), 1);
-        $snapshot = storage_path('app/private/releases/'.gmdate('Ymd-His').'-'.substr($sha, 0, 12));
+        $snapshot = storage_path('app/private/releases/'.now()->utc()->format('Ymd-His').'-'.substr($sha, 0, 12));
         if (! mkdir($snapshot, 0700, true)) {
             return self::FAILURE;
         }
@@ -324,24 +411,21 @@ class DeployCommand extends Command
             ['tar', '-czf', $snapshot.'/build.tar.gz', '-C', public_path(), 'build'],
             [$this->php(), 'artisan', 'down', '--retry=60'],
         ] as $command) {
-            $process = new Process($command, base_path(), $this->ambiente(), timeout: 600);
-            $process->run();
-            if (! $process->isSuccessful()) {
-                $this->error('Preparazione/backup fallito: '.$process->getErrorOutput().$process->getOutput());
+            $process = $this->esegui($command);
+            if (! $process->successful()) {
+                $this->error('Preparazione/backup fallito: '.$process->errorOutput().$process->output());
 
                 return self::FAILURE;
             }
         }
 
+        $allineamento = 'allinea il commit verificato';
         $passi = [
-            'allinea il commit verificato' => ['git', 'merge', '--ff-only', $sha],
+            $allineamento => ['git', 'merge', '--ff-only', $sha],
         ];
 
         if (! $this->option('skip-composer')) {
-            $passi['dipendenze PHP'] = [
-                $this->php(), $this->eseguibile('deploy.composer_binary', ['/usr/local/bin/composer', '/usr/bin/composer'], 'composer'), 'install',
-                '--no-dev', '--no-interaction', '--prefer-dist', '--optimize-autoloader',
-            ];
+            $passi['dipendenze PHP'] = $this->composerInstall();
         }
 
         /*
@@ -392,21 +476,42 @@ class DeployCommand extends Command
             mkdir(public_path('build'), 0o755, recursive: true);
         }
 
+        /*
+         * **Fin qui il sito è chiuso ma niente è cambiato; da qui alle
+         * migrazioni si può ancora tornare indietro.** Ogni passo che
+         * fallisce in questo tratto annulla il rilascio e riapre il sito sul
+         * codice di prima: lasciarlo in manutenzione per un pacchetto che non
+         * si è scaricato significava un 503 fino a un intervento a mano.
+         */
+        $avviati = [];
+
         foreach ($passi as $nome => $comando) {
             $this->line("→ {$nome}");
 
-            $processo = new Process($comando, base_path(), $this->ambiente(), timeout: 600);
-            $processo->run();
+            /* Si segna PRIMA di eseguire: un passo che fallisce a metà ha già
+               scritto qualcosa, ed è proprio quello il caso da ripristinare. */
+            $avviati[] = $nome;
 
-            if (! $processo->isSuccessful()) {
+            $processo = $this->esegui($comando);
+
+            if (! $processo->successful()) {
                 $this->error("«{$nome}» è fallito:");
                 /* Il comando per esteso: senza, un fallimento con output vuoto
                    — un eseguibile non trovato — non dice niente su cosa si sia
                    provato a eseguire. */
                 $this->line('  comando: '.implode(' ', $comando));
-                $this->line(trim($processo->getErrorOutput() ?: $processo->getOutput()) ?: '  (nessun output)');
+                $this->line(trim($processo->errorOutput() ?: $processo->output()) ?: '  (nessun output)');
 
-                return self::FAILURE;
+                return $nome === $allineamento
+                    ? $this->riapriSeIntatto($precedente, (string) $dirty, $sha, $nome)
+                    : $this->annulla(
+                        $precedente,
+                        $snapshot,
+                        $sha,
+                        $nome,
+                        vendor: in_array('dipendenze PHP', $avviati, true),
+                        asset: in_array('installa gli asset', $avviati, true),
+                    );
             }
         }
 
@@ -414,7 +519,7 @@ class DeployCommand extends Command
         if (! BuildHtaccess::write(public_path('build'))) {
             $this->error('Non riesco a scrivere public/build/.htaccess: deploy interrotto.');
 
-            return self::FAILURE;
+            return $this->annulla($precedente, $snapshot, $sha, 'public/build/.htaccess', vendor: isset($passi['dipendenze PHP']), asset: true);
         }
 
         /*
@@ -484,19 +589,13 @@ class DeployCommand extends Command
         foreach ($artisan as [$comando, $argomenti]) {
             $this->line("→ {$comando}");
 
-            $processo = new Process(
-                [$this->php(), 'artisan', $comando, ...$argomenti],
-                base_path(),
-                $this->ambiente(),
-                timeout: 600,
-            );
-            $processo->run();
+            $processo = $this->esegui([$this->php(), 'artisan', $comando, ...$argomenti]);
 
-            if (! $processo->isSuccessful()) {
+            if (! $processo->successful()) {
                 $this->error("«{$comando}» è fallito:");
-                $this->line(trim($processo->getErrorOutput() ?: $processo->getOutput()) ?: '  (nessun output)');
+                $this->line(trim($processo->errorOutput() ?: $processo->output()) ?: '  (nessun output)');
 
-                return self::FAILURE;
+                return $this->restaChiuso($sha, $comando);
             }
         }
 
@@ -514,20 +613,183 @@ class DeployCommand extends Command
         $status = ['sha' => $sha, 'deployed_at' => gmdate(DATE_ATOM)];
         $statusFile = storage_path('app/private/release-status.json');
         if (file_put_contents($statusFile.'.tmp', json_encode($status, JSON_THROW_ON_ERROR)) === false || ! rename($statusFile.'.tmp', $statusFile)) {
-            $this->error('Impossibile registrare il rilascio. Il sito resta in manutenzione.');
+            $this->error('Impossibile registrare il rilascio.');
 
-            return self::FAILURE;
+            return $this->restaChiuso($sha, 'registrazione del rilascio');
         }
-        $up = new Process([$this->php(), 'artisan', 'up'], base_path(), $this->ambiente(), timeout: 60);
-        $up->run();
-        if (! $up->isSuccessful()) {
-            return self::FAILURE;
+        $up = $this->esegui([$this->php(), 'artisan', 'up'], 60);
+        if (! $up->successful()) {
+            $this->error('«up» è fallito: '.trim($up->errorOutput() ?: $up->output()));
+
+            return $this->restaChiuso($sha, 'up');
         }
 
-        $this->info('Rilasciato '.trim((new Process(['git', 'log', '-1', '--format=%h %s'], base_path()))->mustRun()->getOutput()));
+        ReleaseFailure::clear();
+
+        $this->info('Rilasciato '.($this->gitOutput(['git', 'log', '-1', '--format=%h %s']) ?? mb_substr($sha, 0, 7)));
 
         app(ReleaseSnapshots::class)->prune(storage_path('app/private/releases'), 1);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Fino a quando il giro automatico lascia stare questo commit, o `null`
+     * se può provarci adesso.
+     */
+    private function riprovaNonPrimaDi(string $sha): ?CarbonImmutable
+    {
+        /* Il valore predefinito sta anche qui, per la stessa ragione di
+           `deploy.assets_branch`: una configurazione in cache scritta prima
+           che la chiave esistesse non la contiene. */
+        $minuti = config('deploy.retry_after_minutes');
+        $minuti = is_numeric($minuti) ? (int) $minuti : 15;
+
+        $ultimo = ReleaseFailure::last();
+
+        if ($minuti <= 0 || $ultimo === null || ! $ultimo['reopened'] || $ultimo['sha'] !== $sha) {
+            return null;
+        }
+
+        $quando = $ultimo['failed_at']->addMinutes($minuti);
+
+        return $quando->isFuture() ? $quando->utc() : null;
+    }
+
+    /**
+     * `git merge --ff-only` è fallito: git controlla prima di scrivere, quindi
+     * di norma non ha toccato niente e il sito può riaprire subito.
+     *
+     * «Di norma» si verifica invece di darlo per buono: se il commit in uso e
+     * lo stato dei file tracciati non sono quelli di un attimo prima (un disco
+     * pieno a metà scrittura), riaprire mostrerebbe un codice misto.
+     */
+    private function riapriSeIntatto(string $precedente, string $dirty, string $sha, string $passo): int
+    {
+        $intatto = $this->gitOutput(['git', 'rev-parse', 'HEAD']) === $precedente
+            && $this->gitOutput(['git', 'status', '--porcelain', '--untracked-files=no']) === $dirty;
+
+        if (! $intatto) {
+            $this->error('Dopo l\'allineamento fallito il codice non è più quello di prima.');
+
+            return $this->restaChiuso($sha, $passo);
+        }
+
+        return $this->riapri($precedente, $sha, $passo);
+    }
+
+    /**
+     * Annulla un rilascio che si è fermato fra l'allineamento del codice e le
+     * migrazioni: il database non è stato toccato, quindi basta rimettere al
+     * loro posto i file.
+     *
+     * Tre cose, ciascuna solo se il rilascio l'aveva toccata: il codice
+     * (`git reset --keep`, vedi `ReleaseSnapshots::restoreCodeCommand`), le
+     * dipendenze (`composer install` sul lock tornato quello di prima: git
+     * non conosce `vendor`), gli asset (`build.tar.gz` dello snapshot). Poi la
+     * stessa verifica che precede ogni riapertura. Se uno di questi passi non
+     * riesce il sito **resta chiuso**: meglio un 503 dichiarato di un sito
+     * riaperto su un codice a metà.
+     */
+    private function annulla(string $precedente, string $snapshot, string $sha, string $passo, bool $vendor, bool $asset): int
+    {
+        $this->warn('Annullo il rilascio e riporto il sito a '.mb_substr($precedente, 0, 7).'.');
+
+        $ripristino = ['codice di prima' => ReleaseSnapshots::restoreCodeCommand($precedente)];
+
+        if ($vendor) {
+            $ripristino['dipendenze PHP di prima'] = $this->composerInstall();
+        }
+
+        if ($asset) {
+            $ripristino['asset di prima'] = ReleaseSnapshots::restoreBuildCommand($snapshot, public_path());
+        }
+
+        $ripristino['verifica del sito ripristinato'] = [$this->php(), 'artisan', 'deploy:verify'];
+
+        foreach ($ripristino as $nome => $comando) {
+            $this->line("← {$nome}");
+
+            $processo = $this->esegui($comando);
+
+            if (! $processo->successful()) {
+                $this->error("Il ripristino si è fermato a «{$nome}»:");
+                $this->line('  comando: '.implode(' ', $comando));
+                $this->line(trim($processo->errorOutput() ?: $processo->output()) ?: '  (nessun output)');
+
+                return $this->restaChiuso($sha, $passo.' (ripristino fermo a: '.$nome.')');
+            }
+        }
+
+        if ($this->gitOutput(['git', 'rev-parse', 'HEAD']) !== $precedente) {
+            $this->error('Dopo il ripristino il commit in uso non è quello di prima.');
+
+            return $this->restaChiuso($sha, $passo.' (ripristino non verificato)');
+        }
+
+        /* L'archivio degli asset del rilascio annullato non serve più. */
+        if (is_file(storage_path('app/asset-rilascio.tar'))) {
+            @unlink(storage_path('app/asset-rilascio.tar'));
+        }
+
+        return $this->riapri($precedente, $sha, $passo);
+    }
+
+    /** Riapre il sito sul codice di prima e lascia scritto cosa è successo. */
+    private function riapri(string $precedente, string $sha, string $passo): int
+    {
+        $up = $this->esegui([$this->php(), 'artisan', 'up'], 60);
+
+        if (! $up->successful()) {
+            $this->error('Non riesco a riaprire il sito: '.trim($up->errorOutput() ?: $up->output()));
+
+            return $this->restaChiuso($sha, $passo.' (riapertura fallita)');
+        }
+
+        ReleaseFailure::record($sha, $passo, reopened: true);
+
+        /* Nel registro, perché il rilascio partito dal cron gira in
+           background e il suo output non lo legge nessuno. */
+        Log::error('Rilascio annullato: il sito è aperto sul codice di prima.', [
+            'commit' => $sha,
+            'passo' => $passo,
+            'in_uso' => $precedente,
+        ]);
+
+        $this->error(sprintf(
+            'Rilascio di %s annullato a «%s»: il sito è di nuovo aperto su %s.',
+            mb_substr($sha, 0, 7),
+            $passo,
+            mb_substr($precedente, 0, 7),
+        ));
+
+        return self::FAILURE;
+    }
+
+    /**
+     * Il sito resta in manutenzione, e lo si dice chiaramente.
+     *
+     * Succede dalle migrazioni in poi — lo schema può essere già cambiato, e
+     * tornare indietro da soli rischierebbe di cancellare prenotazioni
+     * arrivate nel frattempo — oppure quando un ripristino non è riuscito.
+     * L'avviso lo manda il controllo di salute sulla manutenzione, che legge
+     * anche il passo scritto qui.
+     */
+    private function restaChiuso(string $sha, string $passo): int
+    {
+        ReleaseFailure::record($sha, $passo, reopened: false);
+
+        Log::critical('Rilascio interrotto: il sito resta in manutenzione.', [
+            'commit' => $sha,
+            'passo' => $passo,
+        ]);
+
+        $this->error(sprintf(
+            'Il sito RESTA IN MANUTENZIONE: il rilascio di %s si è fermato a «%s». Procedura in docs/RUNBOOK.md, «Il sito è rimasto in manutenzione dopo un rilascio».',
+            mb_substr($sha, 0, 7),
+            $passo,
+        ));
+
+        return self::FAILURE;
     }
 }
