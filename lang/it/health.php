@@ -19,6 +19,8 @@ return [
         'database' => 'Database',
         'cache' => 'Cache',
         'disk' => 'Spazio su disco',
+        'account_quota' => 'Quota dell\'account',
+        'maintenance' => 'Sito in manutenzione',
         'queue' => 'Coda dei lavori',
         'schedule' => 'Esecuzione dello scheduler',
         'import_sources' => 'Sorgenti di import',

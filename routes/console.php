@@ -267,6 +267,23 @@ Schedule::command('backup:monitor')
  */
 Schedule::command('health:check')
     ->everyFiveMinutes()
+    ->withoutOverlapping()
+    /*
+     * Anche a sito chiuso: un rilascio che si ferma dopo le migrazioni lascia
+     * il sito in manutenzione, e in manutenzione lo scheduler salta tutto ciò
+     * che non lo chiede esplicitamente. Senza questa riga il guasto che tiene
+     * il sito in 503 era anche l'unico di cui nessuno veniva avvisato
+     * (`App\Support\Health\MaintenanceModeCheck`).
+     */
+    ->evenInMaintenanceMode();
+
+/*
+ * `storage/logs` non cresce più da sola: di notte si accorciano i due file su
+ * cui il cron accoda con `>>` e si cancellano i log giornalieri scaduti. Le
+ * soglie stanno in `config/operations.php`.
+ */
+Schedule::command('logs:prune')
+    ->dailyAt('04:35')
     ->withoutOverlapping();
 
 /*
@@ -294,6 +311,10 @@ Schedule::command('health:queue-check-heartbeat')
  */
 Schedule::command('health:schedule-check-heartbeat')
     ->everyMinute()
+    /* Il cron è vivo anche a sito chiuso, e ora che `health:check` gira in
+       manutenzione il battito deve continuare: fermo, farebbe dire al
+       controllo «lo scheduler si è fermato» tre minuti dopo ogni `down`. */
+    ->evenInMaintenanceMode()
     ->doNotMonitor();
 
 /*

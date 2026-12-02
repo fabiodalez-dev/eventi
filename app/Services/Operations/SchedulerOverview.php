@@ -83,6 +83,7 @@ final class SchedulerOverview
             str_starts_with($name, 'backup:run') => 'Esegue il backup giornaliero solo se lo spazio disponibile è sufficiente.',
             str_starts_with($name, 'backup:clean') => 'Elimina le copie oltre la conservazione configurata.',
             str_starts_with($name, 'backup:monitor') => 'Controlla età e dimensione dei backup e segnala anomalie.',
+            str_starts_with($name, 'logs:prune') => 'Accorcia i log del cron cresciuti oltre la soglia e cancella i log giornalieri scaduti.',
             str_starts_with($name, 'health:check') => 'Aggiorna i controlli di salute del sito e gli eventuali allarmi.',
             str_starts_with($name, 'health:queue-check-heartbeat') => 'Accoda il battito che consente di rilevare un worker fermo.',
             str_starts_with($name, 'health:schedule-check-heartbeat') => 'Registra il battito dello scheduler per rilevare interruzioni del cron.',
