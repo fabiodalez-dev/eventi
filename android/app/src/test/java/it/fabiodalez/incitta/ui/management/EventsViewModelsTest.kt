@@ -44,11 +44,11 @@ class EventsViewModelsTest {
     @Before fun main() { Dispatchers.setMain(dispatcher) }
     @After fun reset() { Dispatchers.resetMain() }
 
-    /* `ApiClient` lavora su `Dispatchers.IO`, fuori dal tempo finto del test: si aspetta che la condizione diventi vera. */
-    private fun eventually(condition: () -> Boolean) {
-        repeat(300) { if (condition()) return; Thread.sleep(10) }
-        fail("la condizione non si è avverata")
-    }
+    /*
+     * `ApiClient` gira sul dispatcher del test: ogni chiamata finisce prima di tornare, quindi la condizione è già vera.
+     * Con `Dispatchers.IO` una risposta poteva arrivare dopo la fine della prova e far fallire a caso quella dopo.
+     */
+    private fun settled(condition: () -> Boolean) = assertTrue("la condizione non si è avverata", condition())
 
     /** Un server che risponde secondo metodo e percorso e ricorda le richieste. */
     private class Server(private val routes: (method: String, path: String, body: String?) -> Pair<Int, String>) {
@@ -70,7 +70,7 @@ class EventsViewModelsTest {
         7, "token", FakeTicketing(),
         FakeIdentity(list = ManagementSubjects(venues = listOf(ManagedVenue(id = 12, name = "Circolo Aurora", role = "owner",
             permissions = mapOf("events_create" to true, "events_publish_directly" to true))))),
-        null, MemoryDevice(), scope, events = ManagementEventsApi(ApiClient("test", server.client), "token"),
+        null, MemoryDevice(), scope, events = ManagementEventsApi(ApiClient("test", server.client, dispatcher), "token"),
     )
 
     private fun detail(id: Long, status: String = "draft") =
@@ -83,15 +83,15 @@ class EventsViewModelsTest {
         }
         val saved = SavedStateHandle()
         val viewModel = EventsListViewModel(repository(TestScope(testScheduler), server), saved)
-        eventually { viewModel.uiState.value.loaded && !viewModel.uiState.value.busy }
+        settled { viewModel.uiState.value.loaded && !viewModel.uiState.value.busy }
         assertEquals("GET management/venues/12/events?tab=all&page=1", server.calls.last())
         viewModel.more()
-        eventually { viewModel.uiState.value.events.size == 3 && !viewModel.uiState.value.busy }
+        settled { viewModel.uiState.value.events.size == 3 && !viewModel.uiState.value.busy }
         assertEquals(listOf(1L, 2L, 3L), viewModel.uiState.value.events.map { it.id })
         viewModel.showTab(EventsTab.Drafts)
-        eventually { viewModel.uiState.value.loaded && !viewModel.uiState.value.busy }
+        settled { viewModel.uiState.value.loaded && !viewModel.uiState.value.busy }
         viewModel.typeQuery("jazz"); viewModel.search()
-        eventually { server.calls.last().contains("q=jazz") && !viewModel.uiState.value.busy }
+        settled { server.calls.last().contains("q=jazz") && !viewModel.uiState.value.busy }
         assertEquals("GET management/venues/12/events?tab=drafts&page=1&q=jazz", server.calls.last())
         assertEquals("drafts", saved.get<String>(EventsListViewModel.KEY_TAB))
         assertEquals("venue:12", saved.get<String>("events_subject"))
@@ -107,7 +107,7 @@ class EventsViewModelsTest {
             }
         }
         val viewModel = EventEditorViewModel(repository(TestScope(testScheduler), server), SavedStateHandle())
-        eventually { viewModel.uiState.value.options is Loadable.Ready }
+        settled { viewModel.uiState.value.options is Loadable.Ready }
         assertEquals(EventFormMode.VenueCreate, viewModel.uiState.value.mode)
 
         // Senza titolo la bozza non parte: l'errore è sotto il campo, nessuna chiamata.
@@ -116,16 +116,16 @@ class EventsViewModelsTest {
         assertTrue(server.bodies.isEmpty())
         viewModel.edit { it.copy(title = "Jazz al circolo") }
         viewModel.saveDraft()
-        eventually { viewModel.uiState.value.eventId == 50L && !viewModel.uiState.value.busy }
+        settled { viewModel.uiState.value.eventId == 50L && !viewModel.uiState.value.busy }
         assertEquals(1, server.bodies.size)
         assertFalse(server.bodies.last().contains("draft_id"))
 
         viewModel.saveDraft()
-        eventually { server.bodies.size == 2 && !viewModel.uiState.value.busy }
+        settled { server.bodies.size == 2 && !viewModel.uiState.value.busy }
         assertEquals(50, Json.parseToJsonElement(server.bodies.last()).let { (it as JsonObject)["draft_id"]!!.jsonPrimitive.content.toInt() })
 
         viewModel.publish()
-        eventually { viewModel.uiState.value.finishedId == 50L }
+        settled { viewModel.uiState.value.finishedId == 50L }
         assertTrue(server.bodies.last().contains("\"draft_id\":50"))
         assertTrue(server.bodies.last().contains("\"publish\":true"))
     }
@@ -140,10 +140,10 @@ class EventsViewModelsTest {
             }
         }
         val viewModel = EventEditorViewModel(repository(TestScope(testScheduler), server), SavedStateHandle(mapOf("id" to 8L)))
-        eventually { viewModel.uiState.value.options is Loadable.Ready }
+        settled { viewModel.uiState.value.options is Loadable.Ready }
         assertEquals(EventFormMode.VenueEdit, viewModel.uiState.value.mode)
         viewModel.save()
-        eventually { !viewModel.uiState.value.errors.isEmpty }
+        settled { !viewModel.uiState.value.errors.isEmpty }
         assertEquals("Il link non è valido.", viewModel.uiState.value.errors.field("ticket_url"))
         assertEquals("Altro", viewModel.uiState.value.errors.general)
     }
@@ -157,9 +157,9 @@ class EventsViewModelsTest {
             }
         }
         val viewModel = EventOverviewViewModel(repository(TestScope(testScheduler), server), SavedStateHandle(mapOf("id" to 9L)))
-        eventually { viewModel.uiState.value.event is Loadable.Ready }
+        settled { viewModel.uiState.value.event is Loadable.Ready }
         viewModel.publish()
-        eventually { (viewModel.uiState.value.event as? Loadable.Ready)?.value?.status?.value == "published" }
+        settled { (viewModel.uiState.value.event as? Loadable.Ready)?.value?.status?.value == "published" }
         assertEquals("published", (viewModel.uiState.value.event as Loadable.Ready).value.status.value)
         assertEquals("POST management/venues/12/events/9/publish", server.calls.last())
     }

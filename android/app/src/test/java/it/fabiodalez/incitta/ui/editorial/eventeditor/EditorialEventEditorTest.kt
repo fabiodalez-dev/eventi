@@ -53,10 +53,11 @@ class EditorialEventEditorTest {
     @Before fun main() { Dispatchers.setMain(dispatcher) }
     @After fun reset() { Dispatchers.resetMain() }
 
-    private fun eventually(condition: () -> Boolean) {
-        repeat(300) { if (condition()) return; Thread.sleep(10) }
-        fail("la condizione non si è avverata")
-    }
+    /*
+     * `ApiClient` gira sul dispatcher del test: ogni chiamata finisce prima di tornare, quindi la condizione è già vera.
+     * Con `Dispatchers.IO` una risposta poteva arrivare dopo la fine della prova e far fallire a caso quella dopo.
+     */
+    private fun settled(condition: () -> Boolean) = assertTrue("la condizione non si è avverata", condition())
 
     private class Server(private val routes: (method: String, path: String, body: String?) -> Pair<Int, String>) {
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -74,7 +75,7 @@ class EditorialEventEditorTest {
     }
 
     private fun repository(server: Server): EditorialRepository =
-        EditorialRepository(1, "t", FakeDesk(unlocked = true), EditorialLocalLock(clock = { 0L }), ApiClient("test", server.client)).also { it.selectedCity = "padova" }
+        EditorialRepository(1, "t", FakeDesk(unlocked = true), EditorialLocalLock(clock = { 0L }), ApiClient("test", server.client, dispatcher)).also { it.selectedCity = "padova" }
 
     private val options = """{"categories":[{"id":2,"name":"Musica"}],"cities":[{"id":1,"name":"Padova","timezone":"Europe/Rome"}],
         "statuses":[{"value":"draft","label":"Bozza"}],"price_types":[{"value":"ticket","label":"Biglietto"}],
@@ -179,7 +180,7 @@ class EditorialEventEditorTest {
         }
         val saved = SavedStateHandle()
         val viewModel = EventEditorViewModel(repository(server), saved)
-        eventually { viewModel.uiState.value.options != null }
+        settled { viewModel.uiState.value.options != null }
         assertTrue(viewModel.uiState.value.creating)
         assertEquals(1L, viewModel.uiState.value.draft.base.cityId)
         assertEquals("unknown", viewModel.uiState.value.draft.base.priceType)
@@ -187,7 +188,7 @@ class EditorialEventEditorTest {
         viewModel.editBase { it.copy(title = "Rassegna", categoryId = 2) }
         viewModel.edit { it.copy(newDates = listOf(NewDateRow(startsAt = LocalDateTime.of(2026, 12, 5, 21, 0)))) }
         viewModel.save()
-        eventually { !viewModel.uiState.value.creating }
+        settled { !viewModel.uiState.value.creating }
         assertEquals("GET editorial/events/form?city=padova", server.calls.first())
         assertTrue(server.calls.contains("POST editorial/events?city=padova"))
         val body = Json.parseToJsonElement(server.bodies.last()).jsonObject
@@ -207,9 +208,9 @@ class EditorialEventEditorTest {
             }
         }
         val viewModel = EventEditorViewModel(repository(server), SavedStateHandle(mapOf("id" to 41L)))
-        eventually { viewModel.uiState.value.values != null }
+        settled { viewModel.uiState.value.values != null }
         viewModel.save()
-        eventually { viewModel.uiState.value.errors.fields.isNotEmpty() }
+        settled { viewModel.uiState.value.errors.fields.isNotEmpty() }
         assertEquals(EditorTab.Tickets, viewModel.uiState.value.tab)
         assertEquals("Il campo valuta è obbligatorio.", viewModel.uiState.value.errors.field("currency"))
         assertTrue(server.calls.any { it.startsWith("PATCH editorial/events/41") })
@@ -225,9 +226,9 @@ class EditorialEventEditorTest {
             }
         }
         val viewModel = EventEditorViewModel(repository(server), SavedStateHandle(mapOf("id" to 41L)))
-        eventually { viewModel.uiState.value.values != null }
+        settled { viewModel.uiState.value.values != null }
         viewModel.selectVenue(NamedRef(7, "Teatro"))
-        eventually { viewModel.uiState.value.draft.base.kidsArea == "yes" }
+        settled { viewModel.uiState.value.draft.base.kidsArea == "yes" }
         val body = Json.parseToJsonElement(server.bodies.last()).jsonObject
         assertEquals(3L, body["previous_venue_id"]!!.jsonPrimitive.content.toLong())
         assertEquals(7L, body["venue_id"]!!.jsonPrimitive.content.toLong())
@@ -268,24 +269,24 @@ class EditorialEventEditorTest {
             }
         }
         val viewModel = EventDatesViewModel(repository(server), SavedStateHandle(mapOf(EventDatesViewModel.KEY_EVENT to 41L)))
-        eventually { viewModel.uiState.value.dates is Loadable.Ready }
+        settled { viewModel.uiState.value.dates is Loadable.Ready }
         assertEquals(2, viewModel.uiState.value.meta.choices.scopes.size)
         val date = (viewModel.uiState.value.dates as Loadable.Ready).value.single()
 
         viewModel.shift(date, 30, "series")
-        eventually { viewModel.uiState.value.message == "1 data aggiornata" }
+        settled { viewModel.uiState.value.message == "1 data aggiornata" }
         val shift = Json.parseToJsonElement(server.bodies.last()).jsonObject
         assertEquals(30, shift["shift_minutes"]!!.jsonPrimitive.content.toInt())
         assertEquals("series", shift["scope"]!!.jsonPrimitive.content)
 
         viewModel.toggleSoldOut(date)
-        eventually { server.bodies.last().contains("sold_out") }
+        settled { server.bodies.last().contains("sold_out") }
         viewModel.cancel(date, "<p>Festa</p>", "single")
-        eventually { server.bodies.last().contains("cancel") }
+        settled { server.bodies.last().contains("cancel") }
         assertEquals("<p>Festa</p>", Json.parseToJsonElement(server.bodies.last()).jsonObject["status_note"]!!.jsonPrimitive.content)
 
         viewModel.delete(date)
-        eventually { viewModel.uiState.value.dates is Loadable.Empty }
+        settled { viewModel.uiState.value.dates is Loadable.Empty }
         assertTrue(server.calls.contains("DELETE editorial/events/41/dates/70?city=padova"))
         assertTrue(server.calls.count { it.startsWith("GET editorial/events/41/dates") } >= 3)
     }
@@ -305,13 +306,13 @@ class EditorialEventEditorTest {
             }
         }
         val viewModel = EventEditorViewModel(repository(server), SavedStateHandle(mapOf(EventEditorViewModel.KEY_ID to 41L)))
-        eventually { viewModel.uiState.value.values != null }
+        settled { viewModel.uiState.value.values != null }
         assertEquals(listOf("7"), viewModel.uiState.value.catalog.choices("event_features").map { it.value })
         viewModel.editBase { it.copy(title = "Rassegna d'inverno", featureIds = setOf(7L)) }
 
         created = true
         viewModel.featureCreated(12L)
-        eventually { viewModel.uiState.value.catalog.choices("event_features").size == 2 }
+        settled { viewModel.uiState.value.catalog.choices("event_features").size == 2 }
         assertEquals(setOf(7L, 12L), viewModel.uiState.value.draft.base.featureIds)
         assertEquals("Rassegna d'inverno", viewModel.uiState.value.draft.base.title)
         assertEquals("Interprete LIS", viewModel.uiState.value.catalog.choices("event_features").last().label)
