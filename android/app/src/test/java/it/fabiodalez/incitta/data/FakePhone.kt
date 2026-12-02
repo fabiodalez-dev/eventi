@@ -107,7 +107,10 @@ internal class MemoryStorage(var stored: Session? = null) : AppStorage {
     }
     override fun clearSession() { stored = null; bookings = null; occurrences = emptyList() }
 
-    override fun guestSavedIds(): Set<Long> = guestWishlist
+    /** Chiamato a ogni lettura dei salvati da ospite: una prova ci ferma un thread nel mezzo della pulizia dopo un 401. */
+    var onGuestSavedRead: (() -> Unit)? = null
+
+    override fun guestSavedIds(): Set<Long> { onGuestSavedRead?.invoke(); return guestWishlist }
     override fun setGuestSaved(ids: Set<Long>) { guestWishlist = ids }
     override fun cachedOccurrences(): List<Occurrence> = occurrences
     override fun cacheOccurrences(items: List<Occurrence>) { occurrences = items.take(60) }

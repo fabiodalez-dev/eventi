@@ -13,6 +13,8 @@ import it.fabiodalez.incitta.data.management.ManagementRepository
 import it.fabiodalez.incitta.data.management.ManagementSubjects
 import it.fabiodalez.incitta.data.management.MemoryDevice
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -221,6 +223,51 @@ class SessionExpiryTest {
         assertTrue(runCatching { keeper.accept(session("gettone-di-luca", userId = 8)) }.isFailure)
         assertEquals(session("gettone-di-marta"), keeper.session.value)
         assertEquals(session("gettone-di-marta"), memory.stored)
+    }
+
+    /*
+     * L'ordine sfavorevole: un 401 del token vecchio arriva dal thread della
+     * rete mentre la persona sta entrando. La pulizia che segue la chiusura
+     * (bozze dei collegati, salvati) non deve poter finire DOPO l'accesso
+     * nuovo: cancellerebbe le bozze dell'account appena entrato. Il thread
+     * della rete si ferma nel mezzo della pulizia; l'accesso, partito in quel
+     * momento, deve restare fermo finché la pulizia non è finita.
+     */
+    @Test fun aSignInWaitsForTheCleanupOfASessionThatExpiredMeanwhile() = runTest(dispatcher) {
+        val phone = FakePhone(dispatcher, signedIn = session("gettone-vecchio"))
+        val inCleanup = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        phone.storage.onGuestSavedRead = {
+            if (Thread.currentThread().name == "rete") {
+                inCleanup.countDown()
+                finish.await()
+                order += "pulizia finita"
+            }
+        }
+
+        val network = Thread({ phone.expiry.report("gettone-vecchio") }, "rete")
+        network.start()
+        inCleanup.await()
+
+        val signIn = Thread({ phone.sessions.accept(session("gettone-nuovo", userId = 8)); order += "accesso" }, "interfaccia")
+        try {
+            signIn.start()
+            /* Senza orologio: si aspetta che l'accesso o si blocchi sul lucchetto o finisca. */
+            while (signIn.state != Thread.State.BLOCKED && signIn.state != Thread.State.TERMINATED) Thread.onSpinWait()
+            assertEquals("l'accesso aspetta la pulizia", Thread.State.BLOCKED, signIn.state)
+        } finally {
+            finish.countDown()
+            network.join()
+            signIn.join()
+        }
+
+        assertEquals(listOf("pulizia finita", "accesso"), order)
+        assertEquals(session("gettone-nuovo", userId = 8), phone.sessions.session.value)
+
+        /* Le bozze dell'account appena entrato restano: nessuna pulizia arriva dopo. */
+        phone.drafts.save("venue", "{}", "luca@esempio.it")
+        assertEquals(8L, phone.drafts.load("venue")?.ownerId)
     }
 
     @Test fun signingInAndOutGoThroughTheSameKeeper() {

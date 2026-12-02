@@ -75,10 +75,18 @@ internal class SessionKeeper(private val storage: SessionStorage) {
         storage.clearSession()
     }
 
-    /** Il server ha rifiutato `token`: vero se era la sessione di adesso, che così si chiude. */
-    @Synchronized fun expire(token: String): Boolean {
+    /**
+     * Il server ha rifiutato `token`: vero se era la sessione di adesso, che
+     * così si chiude, e allora `afterClose` (la pulizia di bozze e salvati)
+     * gira subito, dentro lo stesso blocco. Fuori dal blocco un accesso
+     * partito intanto dall'interfaccia poteva entrare fra la chiusura e la
+     * pulizia, e la pulizia, arrivata dopo, cancellava le bozze dell'account
+     * appena entrato. Qui `accept` aspetta che la pulizia sia finita.
+     */
+    @Synchronized fun expire(token: String, afterClose: () -> Unit = {}): Boolean {
         if (state.value?.token != token) return false
         close()
+        afterClose()
         return true
     }
 }

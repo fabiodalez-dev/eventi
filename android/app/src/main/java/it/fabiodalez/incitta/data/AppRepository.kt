@@ -568,10 +568,12 @@ class AppRepository internal constructor(
      * Il 401 di una richiesta qualunque (profilo, gestione, redazione, un
      * pannello con il suo client): `ApiClient` dice quale token il server ha
      * rifiutato, e la sessione si chiude come con l'uscita, una volta sola e
-     * solo se è ancora quella. Arriva dal thread della rete.
+     * solo se è ancora quella. Arriva dal thread della rete: la pulizia gira
+     * dentro `SessionKeeper.expire`, così un accesso fatto intanto non può
+     * finire prima di lei e perdere le bozze appena scritte.
      */
     init {
-        expiry.listen { token -> if (sessions.expire(token)) afterSessionClosed() }
+        expiry.listen { token -> sessions.expire(token) { afterSessionClosed() } }
     }
 
     private fun String.urlEncoded(): String = URLEncoder.encode(this, StandardCharsets.UTF_8.toString())
