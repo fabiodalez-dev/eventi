@@ -112,3 +112,25 @@ it('dice con che seme ha girato un test e come rifarlo con gli stessi dati', fun
         ->toContain('base 987')
         ->toContain("TEST_FAKER_SEED=987 vendor/bin/pest 'tests/Feature/EsempioTest.php'");
 });
+
+it('ripete le righe dei test falliti nel file indicato, per quando Pest gira in parallelo', function (): void {
+    $precedente = getenv(FakerSeed::LOG_ENV);
+    $file = sys_get_temp_dir().'/semi-'.bin2hex(random_bytes(6)).'.txt';
+
+    try {
+        putenv(FakerSeed::LOG_ENV);
+        FakerSeed::log("senza file non scrive niente\n");
+        expect(file_exists($file))->toBeFalse();
+
+        putenv(FakerSeed::LOG_ENV.'='.$file);
+        FakerSeed::log("primo test fallito\n");
+        FakerSeed::log("secondo test fallito\n");
+
+        expect(file_get_contents($file))->toBe("primo test fallito\nsecondo test fallito\n");
+    } finally {
+        $precedente === false ? putenv(FakerSeed::LOG_ENV) : putenv(FakerSeed::LOG_ENV.'='.$precedente);
+        if (file_exists($file)) {
+            unlink($file);
+        }
+    }
+});

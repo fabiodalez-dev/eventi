@@ -32,6 +32,11 @@ use InvalidArgumentException;
  * `Str::random()`, gli UUID e `random_int()` usano il generatore sicuro del
  * sistema e restano casuali: non sono dati di Faker.
  *
+ * Un test fallito scrive su `STDERR` il suo seme e il comando per rifarlo. Con
+ * Pest in parallelo l'uscita dei processi non arriva a chi guarda: se
+ * `TEST_FAKER_SEED_LOG` indica un file, le stesse righe finiscono anche lì, e
+ * la CI lo stampa quando uno shard fallisce.
+ *
  * **Perché i generatori di `fake()` si tengono in vita.** `Faker\Generator`
  * ha un distruttore che risemina il generatore globale a caso (`mt_srand()`
  * senza argomenti). `fake()` ne crea uno per applicazione, cioè uno per test:
@@ -44,6 +49,9 @@ use InvalidArgumentException;
 final class FakerSeed
 {
     public const string ENV = 'TEST_FAKER_SEED';
+
+    /** Il file in cui si ripetono le righe dei test falliti, se indicato. */
+    public const string LOG_ENV = 'TEST_FAKER_SEED_LOG';
 
     private static ?int $base = null;
 
@@ -136,8 +144,30 @@ final class FakerSeed
     }
 
     /**
-     * Le due righe stampate quando un test fallisce: con che seme ha girato e
-     * il comando che lo rifà con gli stessi dati.
+     * Fa sapere con che seme ha girato un test fallito: su `STDERR`, perché
+     * l'uscita standard di un test è catturata da PHPUnit, e nel file di
+     * `TEST_FAKER_SEED_LOG` quando è indicato.
+     */
+    public static function report(string $hint): void
+    {
+        fwrite(STDERR, $hint);
+
+        self::log($hint);
+    }
+
+    /** Aggiunge le righe al file di `TEST_FAKER_SEED_LOG`, se è indicato. */
+    public static function log(string $hint): void
+    {
+        $log = getenv(self::LOG_ENV);
+
+        if (is_string($log) && $log !== '') {
+            file_put_contents($log, $hint, FILE_APPEND | LOCK_EX);
+        }
+    }
+
+    /**
+     * Le due righe di un test fallito: con che seme ha girato e il comando
+     * che lo rifà con gli stessi dati.
      */
     public static function hint(string $file, string $description, ?int $base = null, ?int $seed = null): string
     {

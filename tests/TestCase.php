@@ -21,13 +21,12 @@ abstract class TestCase extends BaseTestCase
 
     /**
      * Un test fallito dice con che seme ha girato e come rifarlo con gli
-     * stessi dati. Su `STDERR`, perché l'uscita standard di un test è
-     * catturata da PHPUnit.
+     * stessi dati.
      */
     protected function tearDown(): void
     {
         if ($this->status()->isFailure() || $this->status()->isError()) {
-            fwrite(STDERR, FakerSeed::hint($this->seedHintFile(), $this->seedHintDescription()));
+            FakerSeed::report(FakerSeed::hint($this->seedHintFile(), $this->seedHintDescription()));
         }
 
         parent::tearDown();
