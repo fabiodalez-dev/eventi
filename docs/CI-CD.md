@@ -41,8 +41,9 @@ il mirror GitLab rimane privato. Vedere `docs/PUBLIC-REPOSITORY.md`.
    cancella un rilascio già in esecuzione per un nuovo push.
 - Backup database obbligatorio più copie private di codice e asset prima di
    aggiornare; modifiche tracciate sul server fanno fermare il rilascio, e così
-   i file non tracciati che occupano un percorso che il commit aggiunge: in
-   entrambi i casi prima di chiudere il sito e senza toccare niente.
+   i file già presenti sul disco (non tracciati o ignorati) in un percorso che
+   il commit aggiunge, e un commit che non discende da quello in uso: sempre
+   prima di chiudere il sito e senza toccare niente.
 - Breve manutenzione durante installazione dipendenze, migrazioni e cache.
    Dopo verifica di database, migrazioni, rotte e asset, il sito riapre.
 - Un rilascio che fallisce prima delle migrazioni si annulla da sé e riapre il
@@ -104,9 +105,9 @@ Cosa succede quando un passo del rilascio fallisce dipende da dove:
 
 | Dove si ferma | Stato del sito | Cosa fare |
 |---|---|---|
-| Controlli e backup, prima di `artisan down` (manifesto, asset, modifiche tracciate, file non tracciati in collisione) | aperto, niente toccato | togliere la causa: il giro successivo riparte da solo |
+| Controlli e backup, prima di `artisan down` (manifesto, asset, modifiche tracciate, file non tracciati o ignorati in collisione, commit che non discende da quello in uso) | aperto, niente toccato | togliere la causa: il giro successivo riparte da solo; per il commit che non discende, RUNBOOK «Rilascio annullato o non avviato» |
 | `git merge --ff-only` | riaperto subito, se commit e file tracciati sono quelli di prima | come sopra |
-| `composer install`, recupero o estrazione degli asset | riaperto sul codice di prima: `git reset --keep`, `composer install` sul lock di prima, `build.tar.gz` dello snapshot, `deploy:verify` | leggere `storage/app/private/release-failed.json`; il giro automatico riprova lo stesso commit dopo 15 minuti |
+| `composer install`, recupero o estrazione degli asset | riaperto sul codice di prima: `git reset --keep`, `composer install` sul lock di prima, `build.tar.gz` dello snapshot, `deploy:verify`, `optimize` se composer era partito; controllo «Sito in manutenzione» giallo | leggere `storage/app/private/release-failed.json`; il giro automatico riprova lo stesso commit dopo 15 minuti, e dopo due fallimenti di fila non lo riprova più fino a un commit nuovo o a un `deploy:pull` a mano |
 | `migrate` e passi successivi, oppure un annullamento che non riesce | **resta in manutenzione** | intervento a mano, vedi RUNBOOK |
 
 Dalle migrazioni in poi il sito **resta in manutenzione** per scelta: non viene esposto uno schema parzialmente aggiornato, e un ritorno automatico al database di prima cancellerebbe le prenotazioni arrivate nel frattempo. Il cron non riprova a modificare un sito già in manutenzione. A sito chiuso lo scheduler esegue comunque `health:check` (`evenInMaintenanceMode()`), e il controllo «Sito in manutenzione» diventa rosso dopo dieci minuti: l'allarme parte per email, senza passare dalla coda, e dice a quale passo si è fermato il rilascio. Coda e comandi schedulati in quel frangente non vengono giudicati, perché a sito chiuso sono fermi per costruzione. Esaminare prima `release-failed.json`, i log di GitHub e `storage/logs`, poi `artisan migrate:status`; non eseguire `up` alla cieca. La procedura passo per passo è in [RUNBOOK](RUNBOOK.md), «Il sito è rimasto in manutenzione dopo un rilascio».

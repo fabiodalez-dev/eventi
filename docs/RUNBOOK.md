@@ -106,34 +106,43 @@ Cosa fa `deploy:pull`, in ordine, e cosa succede se un passo fallisce:
 
 | Fase | Passi | Se un passo fallisce |
 |---|---|---|
-| Controlli, a sito aperto | manifesto della CI per quel commit, ramo degli asset con soli file statici, nessuna modifica ai file tracciati, nessun file non tracciato nei percorsi che il commit aggiunge | si ferma: niente è stato toccato |
+| Controlli, a sito aperto | manifesto della CI per quel commit, ramo degli asset con soli file statici, nessuna modifica ai file tracciati, nessun file già presente sul disco (non tracciato o ignorato) nei percorsi che il commit aggiunge, attesa dopo un annullamento, commit discendente da quello in uso (`git merge-base --is-ancestor`) | si ferma: niente è stato toccato |
 | Preparazione, a sito aperto | `backup:run --only-db`, `backup:clean`, snapshot in `storage/app/private/releases/<data>-<sha>/` (`code.tar` e `build.tar.gz`), poi `artisan down` | si ferma: sito aperto |
 | Codice, a sito chiuso | `git merge --ff-only`, `composer install --no-dev`, asset estratti in `public/build` | **il rilascio si annulla da sé** e il sito riapre sul codice di prima |
 | Database e cache, a sito chiuso | `migrate --force`, seeder di ruoli e cookie, `schedule-monitor:sync`, `filament:assets`, `optimize`, `queue:restart`, `deploy:verify`, `artisan up` | **il sito resta in manutenzione** e dopo dieci minuti arriva l'allarme |
 
-L'annullamento rimette le cose nell'ordine inverso: `git reset --keep <commit di prima>`, `composer install` sul lock tornato quello di prima (solo se composer era già partito), `build.tar.gz` dello snapshot estratto in `public` (solo se gli asset erano già stati toccati), poi `deploy:verify` e `artisan up`. Si usa `git reset --keep` e non `code.tar` perché toglie i file che il commit nuovo aveva aggiunto, riallinea l'indice e lascia stare la riga che cPanel aggiunge a `public/.htaccess`; `code.tar` resta per un ripristino a mano. Se uno dei passi dell'annullamento non riesce il sito resta chiuso: vale la procedura qui sotto.
+L'annullamento rimette le cose nell'ordine inverso: `git reset --keep <commit di prima>`, `composer install` sul lock tornato quello di prima (solo se composer era già partito), `build.tar.gz` dello snapshot estratto in `public` (solo se gli asset erano già stati toccati), poi `deploy:verify`, `optimize` (solo se composer era partito: `composer install` cancella `bootstrap/cache/config.php`) e `artisan up`. Si usa `git reset --keep` e non `code.tar` perché toglie i file che il commit nuovo aveva aggiunto, riallinea l'indice e lascia stare la riga che cPanel aggiunge a `public/.htaccess`; `code.tar` resta per un ripristino a mano. Se uno dei passi dell'annullamento non riesce il sito resta chiuso: vale la procedura qui sotto.
 
-Ogni rilascio che non va a buon fine lascia `storage/app/private/release-failed.json` (commit, passo, ora, e se il sito è stato riaperto) e una riga nel log dell'applicazione. Serve perché il rilascio partito dallo scheduler gira in background e il suo output non lo legge nessuno.
+Ogni rilascio che non va a buon fine lascia `storage/app/private/release-failed.json` (commit, passo, ora, se il sito è aperto e quante volte di fila quel commit è fallito a sito aperto) e una riga nel log dell'applicazione. Serve perché il rilascio partito dallo scheduler gira in background e il suo output non lo legge nessuno.
 
 ### «Il rilascio non parte: file non tracciati»
 
-Sul server c'è un file copiato a mano nello stesso percorso di un file che il commit porta con sé: `git merge --ff-only` si rifiuterebbe di sovrascriverlo. Il rilascio si ferma prima di chiudere il sito e li elenca. Si guardano, si tolgono o si spostano, e il giro successivo dello scheduler rilascia da solo.
+Sul server c'è un file copiato a mano nello stesso percorso di un file che il commit porta con sé: `git merge --ff-only` si rifiuterebbe di sovrascriverlo. Vale anche per un file in un percorso ignorato da `.gitignore` che il commit aggiunge con `git add -f`: lì git lo sovrascriverebbe senza dire niente, e un annullamento lo cancellerebbe. Il rilascio si ferma prima di chiudere il sito e li elenca. Si guardano, si tolgono o si spostano, e il giro successivo dello scheduler rilascia da solo.
 
 ```bash
 ssh fabiodalez.it "cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan deploy:pull"   # mostra l'elenco
 ssh fabiodalez.it "cd ~/eventi && git status --short"                                           # tutto ciò che git non conosce
 ```
 
-### «Il rilascio è stato annullato, il sito è aperto»
+### «Rilascio annullato o non avviato»
 
-Il sito è sul commit di prima e funziona. Il job «Deploy» della CI è rosso perché `/release-status` non ha mai mostrato lo SHA nuovo.
+Il sito è sul commit di prima e funziona. Il job «Deploy» della CI è rosso perché `/release-status` non ha mai mostrato lo SHA nuovo, e il controllo di salute «Sito in manutenzione» è giallo («rilascio annullato»): manda l'email come un rosso, ma `/stato` resta 200 perché il sito risponde. Torna verde al primo rilascio riuscito.
 
 ```bash
 ssh fabiodalez.it "cd ~/eventi && cat storage/app/private/release-failed.json"
 ssh fabiodalez.it "cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan deploy:pull"   # riprova subito, con l'output a video
 ```
 
-Il giro automatico non riprova lo stesso commit per quindici minuti (`DEPLOY_RETRY_AFTER_MINUTES`), perché ogni tentativo fa un backup e chiude il sito per qualche decina di secondi. Un commit nuovo, o il comando lanciato a mano come qui sopra, non aspettano.
+Il giro automatico non riprova lo stesso commit per quindici minuti (`DEPLOY_RETRY_AFTER_MINUTES`), perché ogni tentativo fa un backup e chiude il sito per qualche decina di secondi. **Dopo due fallimenti di fila sullo stesso commit smette del tutto** (`DEPLOY_AUTOMATIC_ATTEMPTS`, `0` toglie il tetto) e scrive a ogni giro «il giro automatico non lo riprova più»: un guasto che si ripete identico (una dipendenza che non si scarica) non passa aspettando, e prima il sito si chiudeva e riapriva ogni quindici minuti senza fine. Un commit nuovo, o il comando lanciato a mano come qui sopra (anche la rotta `POST /rilascio`), non aspettano e non contano il tetto.
+
+**Il commit non discende da quello in uso** («il commit non discende da quello in uso»): main è stato riscritto con un force-push. Il rilascio si ferma prima del backup e di `down`, perché `git merge --ff-only` fallirebbe sempre. Si decide a mano: o si rimette su main una storia che discende dal commit del server, o, se la riscrittura è voluta, si porta il server sul commit nuovo dopo averne verificato il contenuto:
+
+```bash
+ssh fabiodalez.it "cd ~/eventi && git log --oneline -3 HEAD && git log --oneline -3 origin/main"
+ssh fabiodalez.it "cd ~/eventi && git status --short"   # niente di tracciato modificato, salvo la riga di cPanel in public/.htaccess
+```
+
+Se main torna sul commit già in uso, il fallimento registrato si dimentica da solo al giro successivo («Niente di nuovo»). Per toglierlo a mano: `rm storage/app/private/release-failed.json`, solo a sito aperto.
 
 ### «Il sito è rimasto in manutenzione dopo un rilascio»
 
@@ -218,7 +227,7 @@ pulizie: `model:prune` sulle richieste WhatsApp oltre i trenta giorni e
 
 Sempre di notte, `activitylog:clean --force` toglie dal registro attività e di sicurezza (`activity_log`, che per ogni accesso porta indirizzo IP e user-agent) le righe oltre i novanta giorni dichiarati nell'informativa sulla privacy (`config/activitylog.php`, `ACTIVITYLOG_CLEAN_AFTER_DAYS`: se cambia, cambia anche l'informativa in `PageSeeder`). Oltre quella soglia la cronologia del pannello e dell'app non mostra più la modifica e «Ripristina» non la raggiunge. `sanctum:prune-expired --hours=24` toglie i token dell'app scaduti da più di un giorno. Lo storico degli import non ha bisogno di una pulizia a parte: `ImportRunner` tiene le ultime 50 esecuzioni per sorgente (`import.history_size`).
 
-**I lavori al minuto.** Dal 2 dicembre 2026 sono sette voci (prima dieci), nessuna sorvegliata da `schedule-monitor`: sette erano sorvegliate e, a due righe per esecuzione, scrivevano da sole circa ventimila righe di storico al giorno. Tre comandi — `ticketing:promote`, `social:publish-due`, `events:publish-due` — e la sincronizzazione delle abilitazioni appena cominciate girano in un processo solo, `scheduler:tick` (`App\Services\Operations\MinuteTick`): ognuno conserva il proprio blocco contro le sovrapposizioni, e un errore di uno viene scritto nel registro degli errori senza fermare gli altri. Per provarne uno a mano: `php artisan scheduler:tick --only=events:publish-due`. Restano voci a sé `health:queue-check-heartbeat`, `health:schedule-check-heartbeat`, il worker `queue:work google_calendar`, `social:daily`, `sponsorships:plan` e `carpool:maintain`. La pagina **Sistema → Cron e programmazioni** elenca ancora i tre comandi, sotto `scheduler:tick`.
+**I lavori al minuto.** Dal 2 dicembre 2026 sono sette voci (prima dieci), nessuna sorvegliata da `schedule-monitor`: sette erano sorvegliate e, a due righe per esecuzione, scrivevano da sole circa ventimila righe di storico al giorno. Tre comandi — `ticketing:promote`, `social:publish-due`, `events:publish-due` — e la sincronizzazione delle abilitazioni appena cominciate girano in un processo solo, `scheduler:tick` (`App\Services\Operations\MinuteTick`): ognuno conserva il proprio blocco contro le sovrapposizioni, e un errore di uno viene scritto nel registro degli errori senza fermare gli altri. Per provarne uno a mano: `php artisan scheduler:tick --only=events:publish-due`. L'esito di ogni lavoro (ultimo successo, ultimo errore, fallimenti di fila) sta in una voce di cache per lavoro, `scheduler-tick:esito:<nome>`, ed è quello che la pagina dei cron mostra per le loro righe; vedi «I lavori al minuto» più sotto. Restano voci a sé `health:queue-check-heartbeat`, `health:schedule-check-heartbeat`, il worker `queue:work google_calendar`, `social:daily`, `sponsorships:plan` e `carpool:maintain`. La pagina **Sistema → Cron e programmazioni** elenca ancora i tre comandi, sotto `scheduler:tick`.
 
 **Coda e import.** `retry_after` della coda `database` è 180 secondi (`DB_QUEUE_RETRY_AFTER`, in produzione non impostata): deve restare sopra il lavoro più lungo, l'import di una sorgente (`import.job.timeout`, 120). Una sorgente si legge una volta sola per volta, da qualunque parte parta (coda, `import:run --sync`, «Leggi adesso»): `ImportRunner` tiene un lock per sorgente (`import.lock_seconds`, 300, rinnovato a ogni evento scritto). Un lavoro che trova la sorgente occupata torna in coda e nel log compare `import.skipped`.
 
@@ -688,6 +697,17 @@ ssh fabiodalez.it 'cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan 
 I tredici controlli (`OperationsServiceProvider`): database, cache, spazio su disco (il volume condiviso dell'hosting: giallo al 95%, rosso al 98%), quota dell'account (letta con `uapi` una volta l'ora: giallo all'85%, rosso al 93%; saltato dove `uapi` non esiste), sito in manutenzione (rosso oltre i dieci minuti), coda dei lavori, ultima esecuzione dello scheduler, sorgenti di import (§14.2: rosso se sono **tutte** in errore, giallo se ne e caduta qualcuna), comandi schedulati, copertura del calendario, backup recente, peso delle locandine, chiavi di produzione. Lo stato si **rilegge**: lo salva `health:check` ogni cinque minuti, l'endpoint non lo ricalcola.
 
 `health:check` gira anche a sito in manutenzione, ed e l'unico modo di sapere che un rilascio ha lasciato il sito chiuso. In quel frangente coda e comandi schedulati risultano saltati, non rossi: a sito chiuso sono fermi per costruzione. Un controllo saltato non fa rispondere 503 a `/stato` (`treat_skipped_as_failure` in `config/health.php`).
+
+## I lavori al minuto
+
+`ticketing:promote`, `social:publish-due`, `events:publish-due` e le abilitazioni appena cominciate girano dentro `scheduler:tick`, fuori da `schedule-monitor`. Il controllo di salute «Lavori al minuto» diventa rosso quando lo stesso lavoro fallisce cinque volte di fila (`OPS_MINUTE_TICK_ALERT_FAILURES`) o quando un lavoro non riesce da più di trenta minuti (`OPS_MINUTE_TICK_ALERT_MINUTES`), anche senza errori: è il caso di un lavoro saltato giro dopo giro perché il suo blocco è rimasto preso. A sito chiuso tace. L'email nomina il lavoro, quante volte è fallito e un riassunto dell'errore (classe e punto del codice, senza il messaggio, che può contenere dati personali); il messaggio intero è nel log dell'applicazione.
+
+```bash
+ssh fabiodalez.it 'cd ~/eventi && tail -50 storage/logs/laravel-$(date +%F).log'                              # l'errore intero
+ssh fabiodalez.it 'cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan scheduler:tick --only=ticketing:promote'   # prova con l'output a video
+```
+
+Ogni lavoro ha un blocco contro le sovrapposizioni di al massimo quindici minuti (`MinuteTick::JOBS`). Un errore fatale lo rilascia alla chiusura del processo; un processo ucciso dall'hosting no, e il lavoro resta fermo fino alla scadenza del blocco: al massimo un quarto d'ora, non più un giorno come con i 1440 minuti predefiniti che aveva la lista d'attesa. Se il controllo dice «ultimo successo N minuti fa» senza errori, il blocco è preso: aspettare la scadenza, oppure toglierlo con `php artisan cache:forget scheduler-tick:<nome>`, solo se nessun `scheduler:tick` è in corso (`ps aux | grep scheduler:tick`).
 
 ## Comandi schedulati: accorgersi che uno ha smesso di girare
 
