@@ -4,13 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import it.fabiodalez.incitta.AppTab
 import it.fabiodalez.incitta.MainViewModel
-import it.fabiodalez.incitta.appContainer
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -21,7 +21,14 @@ class HeaderAndNativePickerTest {
     @Test fun quickThemeIsInEveryTabAndSavesTheChoiceLikeTheWebsite() {
         lateinit var model: MainViewModel
         compose.runOnIdle {
-            model = MainViewModel.create(compose.activity.appContainer)
+            /*
+             * Il ViewModel appartiene all'attività della prova, come nell'app: si chiude con lei.
+             * Creato a mano restava vivo fino alla fine del processo e a ogni accesso delle prove
+             * successive rileggeva il profilo dal server vero con il loro token finto; il 401 della
+             * risposta, che ora chiude la sessione da qualunque punto arrivi (`SessionExpiry`),
+             * chiudeva la sessione di un'altra prova a metà (`WhatsappAutofillUiTest`).
+             */
+            model = ViewModelProvider(compose.activity, MainViewModel.Factory)[MainViewModel::class.java]
             model.setPrivacyConsent(false)
             compose.activity.setContent { InCittaApp(model) }
         }
