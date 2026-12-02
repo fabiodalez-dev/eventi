@@ -13,6 +13,8 @@ che duplichi quello già testato.
 - Dettagli evento: sempre dinamici per disponibilità e finestre di prenotazione.
 - Login, pannelli, salvati, biglietti, anteprime, API e ricerche: niente cache HTML.
 - Chiavi separate per città, dominio, lingua, consenso, tema, filtri e giorno locale.
+- Il tema della chiave è `light`, `dark` o `system` (nessun cookie valido). La copia `system` vale per chiunque non abbia ancora scelto, quindi non porta niente che dipenda dal singolo visitatore: i due caratteri dei titoli vi sono annunciati entrambi, ciascuno con il `media` del sistema a cui serve (`App\Support\Fonts::preloads`).
+- Le locandine senza rinvio (`loading="eager"`) sono decise dalla pagina, non dal visitatore: la stessa copia serve telefono e scrivania. Per questo in un elenco è una sola, la prima.
 - Pubblicazione/modifica eventi invalida tramite ContentVersion; ogni release
   cambia la chiave attraverso il manifest di rilascio. Non si azzerano sessioni o lock.
 - Anche modifiche e rimozioni di locali, categorie e tag invalidano le copie;

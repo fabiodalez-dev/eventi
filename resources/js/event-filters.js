@@ -1,13 +1,23 @@
-import { captureCards, animateCards, transitionResults } from './motion.js';
+import { motionReady } from './motion-loader.js';
 import { patchFilters, searchableFilters, searchFilterOptions, navigateFilterOptions } from './filter-sidebar.js';
 
 import { wouldEmptyResults, removesFilters } from './filter-query.js';
 
-async function fadeFilterParts(region, from, to, duration, signal) {
-    if (!region.hasAttribute('data-filter-fade') || signal.aborted
-        || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+/*
+ * Le animazioni dei risultati arrivano da `motion.js`, che porta con sé GSAP e
+ * per questo non si importa più in cima al file: si chiede a `motionReady()`,
+ * che lo dà solo se è già stato scaricato. Se non c'è — movimento ridotto, o
+ * una rete lenta che non l'ha ancora consegnato — i risultati si sostituiscono
+ * lo stesso, senza dissolvenza.
+ *
+ * Lo si chiede una volta per aggiornamento e si usa quello fino in fondo: un
+ * modulo arrivato a metà farebbe comparire dal nulla risultati che non erano
+ * mai stati sfumati via.
+ */
+async function fadeFilterParts(motion, region, from, to, duration, signal) {
+    if (!motion || !region.hasAttribute('data-filter-fade') || signal.aborted) return;
 
-    await transitionResults(region, from, to, duration, signal);
+    await motion.transitionResults(region, from, to, duration, signal);
 }
 
 export function eventFilters() {
@@ -79,10 +89,11 @@ export function eventFilters() {
                 return;
             }
 
-            const cardState = await captureCards(region);
+            const motion = motionReady();
+            const cardState = motion ? await motion.captureCards(region) : null;
             if (revision !== current || signal.aborted) return;
             // Keep the current content visible until the replacement is ready.
-            await fadeFilterParts(region, 1, 0, 120, signal);
+            await fadeFilterParts(motion, region, 1, 0, 120, signal);
             if (revision !== current || signal.aborted) return;
             let activeRegion = next;
             if (region.hasAttribute('data-map-browser')) {
@@ -108,7 +119,7 @@ export function eventFilters() {
                 searchableFilters(next);
             }
             activeRegion.setAttribute('aria-busy', 'true');
-            animateCards(cardState, activeRegion);
+            motion?.animateCards(cardState, activeRegion);
             document.title = page.title;
             for (const selector of ['link[rel="canonical"]', 'meta[name="description"]', 'meta[name="robots"]']) {
                 const previous = document.head.querySelector(selector);
@@ -131,7 +142,7 @@ export function eventFilters() {
                     destination.scrollIntoView({ block: 'start', behavior: 'instant' });
                 }
             }
-            await fadeFilterParts(activeRegion, 0, 1, 200, signal);
+            await fadeFilterParts(motion, activeRegion, 0, 1, 200, signal);
         } catch (error) {
             if (error.name !== 'AbortError' && current === revision) {
                 region.querySelectorAll('aside form').forEach(form => form.reset());

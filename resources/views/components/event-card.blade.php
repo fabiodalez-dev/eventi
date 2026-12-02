@@ -26,6 +26,13 @@
        Ometterlo su un contenuto a pagamento è una violazione delle linee guida
        di Google, non una svista di stile. */
     'rel' => null,
+    /* La locandina non si rinvia: lo chiede la griglia (`event-grid`) per le prime
+       card di un elenco che sta in cima alla pagina. Un `loading="lazy"` sulla
+       card che apre la schermata fa aspettare al browser l'impaginazione prima
+       di scaricare l'immagine più grande che si vede. */
+    'eager' => false,
+    /* `fetchpriority="high"`: una sola card per pagina, la prima. */
+    'priority' => false,
 ])
 
 @php
@@ -102,7 +109,7 @@
     @if ($showPoster)
         <div data-catalog-poster class="relative">
             <a href="{{ $url }}" @if ($rel !== null) rel="{{ $rel }}" @endif tabindex="-1" aria-hidden="true" class="block">
-                <x-event-artwork :event="$event" />
+                <x-event-artwork :event="$event" :eager="$eager" :priority="$priority" :placeholder="false" />
             </a>
             @if ($isScheduled)
                 <x-save-heart :occurrence="$occurrence" :saved="app(\App\Support\CurrentSaves::class)->has((int) $occurrence->getKey())" variant="count" class="!absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)]" data-interest-control :hidden="$occurrence->interestedCount() === 0">

@@ -5,7 +5,9 @@
  * categorie sono bloccanti perche' sono punteggi composti e assorbono il
  * rumore; l'LCP e' misurato e riportato ma avvisa soltanto, perche' su un
  * runner condiviso oscilla di seicento millisecondi da solo — vedi la nota
- * accanto all'assertion.
+ * accanto all'assertion. Bloccano anche tre misure che dalla rete simulata non
+ * dipendono: gli spostamenti di impaginazione, il tempo di blocco e il peso di
+ * script e fogli di stile.
  *
  * «Lighthouse >= 90 su Performance / SEO / Accessibility, LCP < 2s su mobile
  * simulato» era scritto nel piano e non veniva misurato da nessuno: una soglia
@@ -94,12 +96,22 @@ module.exports = {
                  * fermare un rilascio.
                  *
                  * Il numero e' stato 1960, 2560, 2706 e 2254 senza che il
-                 * codice cambiasse di conseguenza: con la cache di pagina a un
-                 * minuto, una parte dei cinque giri cade a freddo (~2100) e
-                 * una parte a caldo (~1660), e la mediana salta fra i due
-                 * gruppi a seconda di quanto e' carico il runner. Piu' volte
-                 * ho inseguito una regressione che non c'era: era il metro a
-                 * muoversi, non il sito.
+                 * codice cambiasse di conseguenza. Quelle misure sono di
+                 * quando la cache di pagina durava un minuto: una parte dei
+                 * cinque giri cadeva a freddo (~2100) e una parte a caldo
+                 * (~1660), e la mediana saltava fra i due gruppi a seconda di
+                 * quanto era carico il runner. Piu' volte ho inseguito una
+                 * regressione che non c'era: era il metro a muoversi, non il
+                 * sito.
+                 *
+                 * Oggi la cache di pagina dura almeno trenta minuti
+                 * (`config/page_cache.php`, `ttl_minutes`), quindi a freddo
+                 * cade solo il primo giro di ogni indirizzo e la mediana sta
+                 * sui giri a caldo: quella causa di oscillazione non c'e'
+                 * piu'. Resta quella del runner condiviso, e finche' non ci
+                 * sono abbastanza esecuzioni a dire che il numero e' fermo il
+                 * livello resta `warn`: riportarlo a `error` e' una decisione
+                 * da prendere guardando i referti, non una riga da cambiare.
                  *
                  * Il valore resta scritto e resta misurato: chi guarda il
                  * referto lo trova, e un peggioramento vero si vede lo stesso.
@@ -117,6 +129,60 @@ module.exports = {
                  * su quel runner.
                  */
                 'largest-contentful-paint': ['warn', { maxNumericValue: 2500 }],
+
+                /*
+                 * **Tre misure che fermano il lavoro**, accanto ai punteggi.
+                 *
+                 * I punteggi composti assorbono il rumore, ma assorbono anche
+                 * le regressioni piccole: una pagina puo' perdere stabilita' o
+                 * ingrassare di parecchio e restare sopra novanta. Queste tre
+                 * guardano ciascuna una cosa sola, e sono scelte fra quelle
+                 * che **non dipendono dalla rete simulata**: e' il motivo per
+                 * cui possono bloccare dove l'LCP puo' solo avvisare.
+                 *
+                 * Le soglie stanno larghe rispetto ai valori di oggi, misurati
+                 * il 2/12/2026 sulle tre famiglie di pagina con lo stesso
+                 * nginx di questa pipeline: non devono scattare per un giro
+                 * storto, devono scattare quando qualcosa e' cambiato davvero.
+                 *
+                 * - Spostamenti di impaginazione: oggi 0 - 0,002. La soglia e'
+                 *   quella «buona» dei Core Web Vitals. A tenerla a zero sono
+                 *   le misure dichiarate sulle immagini e `font-display:
+                 *   block`: chi toglie una delle due se ne accorge qui.
+                 *
+                 * - Tempo di blocco: oggi sotto i 50 ms. Dipende dal
+                 *   processore del runner, per questo la soglia e' sei volte
+                 *   il valore misurato e non il doppio: deve cadere su uno
+                 *   script pesante finito nel percorso di avvio, non su un
+                 *   runner lento.
+                 */
+                'cumulative-layout-shift': ['error', { maxNumericValue: 0.1 }],
+                'total-blocking-time': ['error', { maxNumericValue: 300 }],
+
+                /*
+                 * **Il tetto al peso**, in byte trasferiti (compressi, come
+                 * li serve nginx qui e LiteSpeed in produzione).
+                 *
+                 * Script: oggi circa 60 kB per pagina — `app.js`, il modulo
+                 * condiviso, `map.js`, e GSAP che arriva dopo il primo
+                 * disegno — e 61,5 kB nella scheda evento, che aggiunge i
+                 * commenti. Il tetto e' a 75 kB: una PR che aggiunge quindici
+                 * kilobyte compressi di JavaScript a ogni pagina, o che fa
+                 * finire in una di queste tre una libreria pensata per
+                 * arrivare a richiesta (MapLibre sono 274 kB, l'editor 119, il
+                 * lettore di QR 115), si ferma qui.
+                 *
+                 * Fogli di stile: oggi 32,5 kB, cioe' il solo `app.css`. Il
+                 * tetto e' a 40 kB: il foglio della mappa (10,4 kB) non puo'
+                 * tornare nel `<head>` senza che qualcuno lo decida.
+                 *
+                 * Sono tetti, non obiettivi: quando il peso cresce per una
+                 * ragione buona si alza il numero in questa riga, con la
+                 * ragione nel messaggio di commit. Cio' che non deve piu'
+                 * succedere e' che cresca senza che nessuno lo abbia deciso.
+                 */
+                'resource-summary:script:size': ['error', { maxNumericValue: 75000 }],
+                'resource-summary:stylesheet:size': ['error', { maxNumericValue: 40000 }],
             },
         },
 

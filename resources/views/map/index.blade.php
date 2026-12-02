@@ -12,7 +12,10 @@
 --}}
 <x-layouts.app :meta="$meta" :wide="true">
     <x-slot:head>
-        @vite(['resources/css/map.css', 'resources/js/map.js'])
+        {{-- Il foglio di stile di MapLibre arriva con la libreria: lo
+             importa `map.js` (vedi `loadLibrary()`), e la mappa non si
+             disegna finché non è applicato. --}}
+        @vite('resources/js/map.js')
     </x-slot:head>
 
     {{--

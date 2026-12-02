@@ -585,6 +585,8 @@ export LHCI_EVENT_URL=$(curl -s http://127.0.0.1:8080/feed.rss | grep -oE '<link
 npx lhci autorun --config=lighthouserc.cjs
 ```
 
+Oltre ai tre punteggi il lavoro si ferma su quattro misure che non dipendono dalla rete simulata: spostamento dell'impaginazione sopra 0,1, tempo di blocco sopra 300 ms, più di 75 kB di script o di 40 kB di fogli di stile trasferiti per pagina. L'LCP resta un avviso (D55). I numeri e le loro ragioni stanno in `lighthouserc.cjs`; `LighthouseBudgetTest` li tiene fermi.
+
 Tre cose che sembrano dettagli e falsano tutto:
 
 - **`php -S` e non `php artisan serve`.** Il secondo legge lo standard output

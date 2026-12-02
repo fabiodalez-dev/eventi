@@ -1038,12 +1038,14 @@ import { liveSearch, continuousTicker } from './live-search';
 import { venueAutocomplete } from './venue-autocomplete';
 import { venueChips } from './venue-chips';
 import { profileHandle } from './profile-handle';
+import { startMotion } from './motion-loader';
 
 function start() {
     contentAnalytics();
     /* Motion enhances an already rendered page, so GSAP is loaded after the
-       initial module instead of competing with content on the critical path. */
-    void import('./motion').then(({ startMotion }) => startMotion());
+       initial module instead of competing with content on the critical path.
+       Chi ha chiesto meno movimento non lo scarica affatto (motion-loader.js). */
+    void startMotion();
     eventFilters();
     cardLayout();
     passwordToggles();

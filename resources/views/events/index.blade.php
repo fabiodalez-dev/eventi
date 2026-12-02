@@ -95,10 +95,16 @@
                 <div class="px-gutter"><x-card-layout-toggle class="mb-3" /></div>
 
                 <div data-results>
+                    {{-- L'elenco apre la pagina: su telefono la prima
+                         locandina è l'immagine più grande della schermata
+                         (misurato: è lei l'LCP). Le prime non si rinviano e
+                         la prima ha la precedenza di rete. --}}
                     <x-event-grid
                         :occurrences="$occurrences->getCollection()"
                         :show-poster="true"
                         :toggle="false"
+                        :eager="true"
+                        :priority="true"
                         :offset="($occurrences->currentPage() - 1) * $occurrences->perPage()"
                     />
                 </div>

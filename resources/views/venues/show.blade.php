@@ -35,9 +35,12 @@
              nella scheda evento. Questa pagina era l'unica ad averne bisogno e
              a non averlo.
 
-             `map.css` serve ai comandi della mappa (+, −, schermo intero):
-             senza, MapLibre li lascia in fondo al riquadro, fuori posto. --}}
-        @vite(['resources/css/map.css', 'resources/js/map.js'])
+             Il foglio di stile di MapLibre — quello che mette al loro posto
+             i comandi (+, −, schermo intero) — non si dichiara più qui: lo
+             chiede `map.js` insieme alla libreria, quando la mappa sta per
+             entrare nello schermo. Nel `<head>` bloccava il primo disegno
+             della pagina per una mappa che sta più in basso. --}}
+        @vite('resources/js/map.js')
     </x-slot:head>
 
     <nav aria-label="{{ __('ui.breadcrumb') }}" class="text-sm text-ink-subtle">
@@ -183,7 +186,12 @@
                         :href="route('events.index', ['venue' => $venue->slug])"
                     />
 
-                    <x-event-grid :occurrences="$occurrences->take(8)" :show-venue="false" :eager="true" />
+                    {{-- Senza `eager`: questa griglia sta a più di una
+                         schermata dall'inizio (circa 1500 px su telefono, 1650
+                         su scrivania), e l'immagine da non far aspettare qui è
+                         la copertina in cima. L'attributo c'era, ma la griglia
+                         non lo dichiarava e non faceva niente. --}}
+                    <x-event-grid :occurrences="$occurrences->take(8)" :show-venue="false" />
                 </section>
             @else
                 <x-empty-state :title="__('events.empty.venue_title')" :description="__('events.empty.venue_body')">
