@@ -22,6 +22,8 @@ class InCittaMessagingService : FirebaseMessagingService() {
         val session = LocalStore(this).readSession() ?: return
         if (!PushRegistration.enabled(this) || message.data["user_id"] != session.user.id.toString()) return
         it.fabiodalez.incitta.data.CommunityUpdates.changed()
+        /* Una notifica dell'app dice che sul server qualcosa è cambiato: se l'app è aperta rilegge profilo e salvati senza aspettare il prossimo giro. */
+        if (it.fabiodalez.incitta.data.pushConcernsSession(message.data)) it.fabiodalez.incitta.data.SessionSync.pushArrived()
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("eventi", getString(R.string.notification_channel), NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(true) })

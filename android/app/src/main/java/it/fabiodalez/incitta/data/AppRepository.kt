@@ -29,8 +29,10 @@ class AppRepository(context: Context) {
     suspend fun sponsorshipMetric(banner: SponsoredBanner, click: Boolean, page: String) = api.sponsorshipMetric(banner, click, page)
     private val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
-    private val _session = MutableStateFlow(store.readSession())
-    val session: StateFlow<Session?> = _session.asStateFlow()
+    /* La sessione e le regole con cui cambia stanno in `SessionKeeper`; qui si legge soltanto. */
+    private val sessions = SessionKeeper(store)
+    private val _session get() = sessions.session
+    val session: StateFlow<Session?> = sessions.session
 
     private val savedMutex = Mutex()
     private val _savedIds = MutableStateFlow(if (_session.value == null) store.guestSavedIds() else emptySet())
@@ -383,26 +385,22 @@ class AppRepository(context: Context) {
             return@withLock emptyList()
         }
 
-        try {
-            if (occurrenceId in _savedIds.value) {
-                api.delete<ApiEnvelope<ApiMessage>>("me/saved/$occurrenceId", token)
-                if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
-                _savedIds.value = _savedIds.value - occurrenceId
-                emptyList()
-            } else {
-                val result = api.post<ApiEnvelope<SaveResult>, SaveBody>(
-                    "me/saved",
-                    SaveBody(occurrenceId),
-                    token,
-                    idempotent = true,
-                ).data
-                if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
-                _savedIds.value = _savedIds.value + occurrenceId
-                result.conflicts.filter { it.occurrenceId != occurrenceId }
-            }
-        } catch (error: ApiException) {
-            if (error.status == 401 && _session.value?.token == token) clearAuthenticatedState()
-            throw error
+        /* Un 401 qui, come in ogni altra chiamata, chiude la sessione dentro `ApiClient` (`SessionExpiry`) prima di arrivare a chi ha chiamato. */
+        if (occurrenceId in _savedIds.value) {
+            api.delete<ApiEnvelope<ApiMessage>>("me/saved/$occurrenceId", token)
+            if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
+            _savedIds.value = _savedIds.value - occurrenceId
+            emptyList()
+        } else {
+            val result = api.post<ApiEnvelope<SaveResult>, SaveBody>(
+                "me/saved",
+                SaveBody(occurrenceId),
+                token,
+                idempotent = true,
+            ).data
+            if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
+            _savedIds.value = _savedIds.value + occurrenceId
+            result.conflicts.filter { it.occurrenceId != occurrenceId }
         }
     }
 
@@ -416,24 +414,19 @@ class AppRepository(context: Context) {
                 }.awaitAll().filterNotNull().sortedBy(Occurrence::startsAt)
             }
         }
-        try {
-            mergeGuestWishlist()
-            val result = mutableListOf<Occurrence>()
-            var cursor: String? = null
-            val seen = mutableSetOf<String>()
-            do {
-                if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
-                val page = api.get<ApiEnvelope<List<Occurrence>>>("me/saved?city=padova&upcoming=0&limit=50" + (cursor?.let { "&cursor=${it.urlEncoded()}" } ?: ""), token)
-                result += page.data
-                cursor = page.meta?.nextCursor?.takeIf { seen.add(it) }
-            } while (cursor != null)
-            result.distinctBy(Occurrence::occurrenceId).sortedBy(Occurrence::startsAt).also { items ->
-                if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
-                _savedIds.value = items.map(Occurrence::occurrenceId).toSet()
-            }
-        } catch (error: ApiException) {
-            if (error.status == 401 && _session.value?.token == token) clearAuthenticatedState()
-            throw error
+        mergeGuestWishlist()
+        val result = mutableListOf<Occurrence>()
+        var cursor: String? = null
+        val seen = mutableSetOf<String>()
+        do {
+            if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
+            val page = api.get<ApiEnvelope<List<Occurrence>>>("me/saved?city=padova&upcoming=0&limit=50" + (cursor?.let { "&cursor=${it.urlEncoded()}" } ?: ""), token)
+            result += page.data
+            cursor = page.meta?.nextCursor?.takeIf { seen.add(it) }
+        } while (cursor != null)
+        result.distinctBy(Occurrence::occurrenceId).sortedBy(Occurrence::startsAt).also { items ->
+            if (_session.value?.token != token) throw kotlinx.coroutines.CancellationException("Session changed")
+            _savedIds.value = items.map(Occurrence::occurrenceId).toSet()
         }
     }
 
@@ -452,10 +445,7 @@ class AppRepository(context: Context) {
         val current = _session.value ?: return
         appearanceRevision++
         val user = api.execute<ApiEnvelope<User>>("me", "PATCH", "{\"card_layout\":\"$value\"}", current.token).data
-        if (_session.value?.token != current.token) return
-        val updated = current.copy(user = user)
-        store.writeSession(updated)
-        _session.value = updated
+        rememberUser(current.token, user)
     }
 
     /**
@@ -484,9 +474,7 @@ class AppRepository(context: Context) {
         try {
             val user = api.execute<ApiEnvelope<User>>("me", "PATCH", "{\"appearance\":\"$value\"}", current.token).data
             if (_session.value?.token != current.token) throw kotlinx.coroutines.CancellationException("Session changed")
-            val updated = current.copy(user = user)
-            store.writeSession(updated)
-            _session.value = updated
+            rememberUser(current.token, user)
         } finally { appearanceUpdating = false }
     }
 
@@ -494,17 +482,19 @@ class AppRepository(context: Context) {
         if (appearanceUpdating) return
         val revision = appearanceRevision
         val current = _session.value ?: return
-        try {
-            val user = api.get<ApiEnvelope<User>>("me", current.token).data
-            if (_session.value?.token != current.token || user.id != current.user.id || revision != appearanceRevision) return
-            val updated = current.copy(user = user)
-            store.writeSession(updated)
-            _session.value = updated
-        } catch (error: ApiException) {
-            if (error.status == 401 && _session.value?.token == current.token) clearAuthenticatedState()
-            throw error
-        }
+        /* Con un 401 la sessione la chiude `ApiClient` (`SessionExpiry`), come per ogni altra chiamata. */
+        val user = api.get<ApiEnvelope<User>>("me", current.token).data
+        if (revision != appearanceRevision) return
+        rememberUser(current.token, user)
     }
+
+    /*
+     * Il profilo appena letto entra nella sessione, se è ancora quella. La
+     * sessione cifrata si riscrive solo quando l'utente è cambiato, e fuori
+     * dal thread principale: la cifratura passa dal Keystore.
+     */
+    private suspend fun rememberUser(token: String, user: User): Boolean =
+        kotlinx.coroutines.withContext(api.io) { sessions.updateUser(token, user) }
 
     suspend fun logout() {
         _session.value?.token?.let { token ->
@@ -523,12 +513,12 @@ class AppRepository(context: Context) {
         clearAuthenticatedState()
     }
 
-    private fun acceptSession(payload: AuthPayload) {
+    private suspend fun acceptSession(payload: AuthPayload) {
         val session = Session(payload.token, payload.user, payload.expiresAt)
         /* Un altro account non trova le bozze di chi c'era prima; quelle dell'ospite restano per il primo accesso. */
         applicationDrafts.forgetOthers(session.user.id)
-        store.writeSession(session)
-        _session.value = session
+        /* La cifratura della sessione passa dal Keystore: fuori dal thread principale. */
+        kotlinx.coroutines.withContext(api.io) { sessions.accept(session) }
         // Keep guest ids in storage until the merge transaction has succeeded.
         _savedIds.value = emptySet()
     }
@@ -554,15 +544,28 @@ class AppRepository(context: Context) {
     /*
      * Ogni chiusura della sessione passa da qui: l'uscita, l'eliminazione
      * dell'account, un nuovo accesso e il 401 di una sessione revocata o
-     * scaduta. Le bozze dei moduli scritte da collegati vanno via con lei;
+     * scaduta (dal segnale qui sotto). Le bozze dei moduli scritte da collegati vanno via con lei;
      * quelle scritte da ospite restano, perché `login` e lo scambio del
      * collegamento passano da qui proprio prima del primo accesso.
      */
     private fun clearAuthenticatedState() {
+        sessions.close()
+        afterSessionClosed()
+    }
+
+    private fun afterSessionClosed() {
         applicationDrafts.forgetOthers(null)
-        store.clearSession()
-        _session.value = null
         _savedIds.value = store.guestSavedIds()
+    }
+
+    /*
+     * Il 401 di una richiesta qualunque (profilo, gestione, redazione, un
+     * pannello con il suo client): `ApiClient` dice quale token il server ha
+     * rifiutato, e la sessione si chiude come con l'uscita, una volta sola e
+     * solo se è ancora quella. Arriva dal thread della rete.
+     */
+    init {
+        SessionExpiry.shared.listen { token -> if (sessions.expire(token)) afterSessionClosed() }
     }
 
     private fun String.urlEncoded(): String = URLEncoder.encode(this, StandardCharsets.UTF_8.toString())

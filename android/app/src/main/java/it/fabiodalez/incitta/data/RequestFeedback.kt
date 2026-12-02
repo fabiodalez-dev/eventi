@@ -1,7 +1,7 @@
 package it.fabiodalez.incitta.data
 
 import java.io.IOException
-import java.net.SocketTimeoutException
+import java.io.InterruptedIOException
 import javax.net.ssl.SSLException
 
 @PublishedApi
@@ -39,17 +39,28 @@ private fun explainedRateLimit(error: ApiException): String? {
 private const val RATE_LIMITED = "RATE_LIMITED"
 
 private fun friendlyRequestFailureMessage(error: Throwable): String = when {
-    error is ApiException && error.status == 401 -> "La sessione è scaduta. Esci dal profilo e accedi di nuovo."
+    /* A questo punto la sessione è già stata chiusa da `ApiClient` (`SessionExpiry`): resta solo da rientrare. */
+    error is ApiException && error.status == 401 -> "La sessione è scaduta: accedi di nuovo."
     error is ApiException && error.status == 429 -> explainedRateLimit(error) ?: "Troppe richieste. Attendi un minuto e riprova."
     error is ApiException && error.status >= 500 -> "Il server è temporaneamente non disponibile. Riprova tra poco."
     requiresEmailVerification(error) -> (error as ApiException).problem?.message?.takeIf { it.isNotBlank() } ?: "Conferma il tuo indirizzo email per continuare."
     error is ApiException -> error.message ?: "Richiesta non riuscita. Riprova."
     error is ApiPayloadException -> error.message!!
-    error is SSLException || error.cause is SSLException -> "Connessione sicura non riuscita. Verifica data e ora del telefono e riprova con un'altra rete."
-    error is SocketTimeoutException || error.cause is SocketTimeoutException -> "Il server non ha risposto in tempo. Riprova."
+    error.causedBy<SSLException>() -> "Connessione sicura non riuscita. Verifica data e ora del telefono e riprova con un'altra rete."
+    /* `InterruptedIOException` è il tempo massimo dell'intera chiamata (`callTimeout`); `SocketTimeoutException`, che ne deriva, il silenzio in lettura o scrittura. */
+    error.causedBy<InterruptedIOException>() -> "Il server non ha risposto in tempo. Riprova."
     error is IOException -> "Non riesco a raggiungere il server. Controlla Wi-Fi o rete mobile e riprova."
     else -> "Richiesta non riuscita. Riprova."
 }
+
+/*
+ * Vero se l'errore, o una delle sue cause, è di questo tipo. `ApiClient`
+ * avvolge l'errore di rete in un `IOException` con il messaggio per la
+ * persona, e le coroutine possono avvolgerlo ancora quando ricostruiscono lo
+ * stack: la causa vera non è sempre al primo livello.
+ */
+private inline fun <reified T : Throwable> Throwable.causedBy(): Boolean =
+    generateSequence(this) { it.cause }.take(6).any { it is T }
 
 internal fun shouldShowOffline(error: Throwable, hasCachedEvents: Boolean): Boolean =
     hasCachedEvents && error is IOException

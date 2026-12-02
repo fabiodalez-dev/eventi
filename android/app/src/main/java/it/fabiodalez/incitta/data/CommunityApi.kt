@@ -2,7 +2,6 @@ package it.fabiodalez.incitta.data
 
 import kotlinx.serialization.json.*
 import coil3.network.httpHeaders
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Community requests share the ordinary bearer session; no provider keys enter the app. */
@@ -16,7 +15,7 @@ internal class CommunityApi(private val api: ApiClient, private val token: Strin
     }
     suspend fun profile(body: JsonObject, avatar: android.net.Uri?, context: android.content.Context): JsonObject {
         if (avatar == null) return change("profile", body)
-        return withContext(Dispatchers.IO) {
+        return withContext(api.io) {
             val photoError = context.getString(it.fabiodalez.incitta.R.string.community_photo_error)
             // An unreadable or oversized photo is the user's choice to fix, not a network failure.
             val bytes = try { context.contentResolver.openInputStream(avatar)?.use { it.readAvatarBytes() } }

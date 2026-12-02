@@ -33,8 +33,24 @@ device binding. Senza sessione la wishlist è un set locale. Dopo il login:
 5. si rilegge `/me/saved` dal server.
 
 Un 401 elimina la sessione locale e impedisce che dati privati restino visibili.
+Dal 2 dicembre 2026 vale per ogni chiamata, non solo per i salvati e la rilettura del profilo: vedi «Rete» qui sotto.
 La cancellazione account è disponibile nell'area critica e richiede la password
 corrente; il client invia anche la conferma esplicita richiesta dal backend.
+
+## Rete (2 dicembre 2026)
+
+Tutte le chiamate all'API passano da `data/ApiClient.kt`, e lì stanno le regole che valgono per ognuna.
+
+- **Tempi massimi.** Connessione 10 secondi, lettura e scrittura 20, e 30 secondi in tutto per l'intera chiamata (`callTimeout`): prima non c'era un tetto complessivo e una risposta che arrivava a gocce non finiva mai. Caricamenti (`upload`) e download (`download`) usano un client derivato con 60 secondi di silenzio e 3 minuti in tutto. Un tempo scaduto si legge «Il server non ha risposto in tempo. Riprova.».
+- **Annullamento.** Annullare la coroutine (la schermata si chiude, il filtro cambia mentre la ricerca di prima è in viaggio) annulla anche la chiamata HTTP con `Call.cancel()`; un download interrotto cancella il file a metà. La rete gira sul dispatcher di `ApiClient` (`api.io`), lo stesso che i test sostituiscono: nessuna API usa più `Dispatchers.IO` scritto a mano.
+- **Intestazioni.** Nascono in un punto solo (`ApiClient.newRequest`): `Accept`, `Accept-Language: it`, `X-Installation-ID`, `User-Agent: inCitta-Android/<versione>` e `Authorization` quando c'è un token. La misura di un banner continua a partire con le sole `Accept`, `X-Installation-ID` e i suoi gettoni, come prima.
+- **401.** Una risposta 401 a una richiesta partita con un token chiude la sessione di quel token, da qualunque schermata arrivi (profilo, gestione, redazione, community, un pannello con il suo client): `ApiClient` lo segnala a `SessionExpiry`, `AppRepository` ascolta e `SessionKeeper` chiude la sessione una volta sola e solo se è ancora quella, così una risposta in ritardo per la sessione di prima non tocca quella nuova. Non contano come fine della sessione l'accesso con la password sbagliata (401 `INVALID_CREDENTIALS`, senza token) né i 423 della redazione, che chiedono la password. Il messaggio è «La sessione è scaduta: accedi di nuovo.».
+- **Rilettura di profilo e salvati.** Non più ogni 30 secondi: quando l'app torna in primo piano (`ON_START`), quando arriva una notifica push dell'app per l'account collegato (`AppPush`, cioè senza `notification_id`; quelle della community hanno già il loro contatore) e poi ogni 5 minuti con l'app aperta (`data/SessionSync.kt`). La sessione cifrata si riscrive solo se il profilo è cambiato davvero, fuori dal thread principale, e `LocalStore.writeSession` la decifra una volta invece di due.
+- **Test.** `data/ApiClientNetworkTest` (intestazioni di ogni tipo di richiesta, tempi, annullamento sul filo), `data/SessionExpiryTest` (401 da profilo, gestione, redazione, community, caricamenti e download; sessione più nuova intatta; una pulizia sola; profilo riscritto solo se cambia), `data/SessionSyncTest` (quando si rilegge, con l'orologio del test).
+
+## Lint (2 dicembre 2026)
+
+`./gradlew lintDebug` gira in ogni PR nel job Android della CI, insieme a `assembleRelease` (codice minificato con R8, firma di debug, nessun segreto). Un errore di lint ferma la build: è il controllo che avrebbe fermato `URLEncoder.encode(String, Charset)` in «Proponi un evento», che esiste solo da Android 13 e faceva cadere la schermata su Android 8–12 (1.28.0–1.32.0, mai arrivate su Play). Gli avvisi che c'erano il 2 dicembre stanno in `android/app/lint-baseline.xml`: nel referto compaiono solo quelli nuovi, che non fermano la build ma vanno corretti e non aggiunti alla baseline. La baseline si rigenera con `./gradlew updateLintBaseline` solo per togliere voci corrette.
 
 ## UI
 

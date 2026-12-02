@@ -4,7 +4,6 @@ import it.fabiodalez.incitta.data.ApiClient
 import it.fabiodalez.incitta.data.ApiEnvelope
 import it.fabiodalez.incitta.data.ApiPayloadException
 import java.net.URLEncoder
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -245,7 +244,7 @@ internal class ManagementApplicationsApi(private val api: ApiClient, private val
         sendForm("me/organizer-applications", applicationBody(draft.fields()), idempotencyKey)
 
     /* Un modulo in JSON, con la chiave dell'invio se c'è: senza, la richiesta è quella di prima. */
-    private suspend fun sendForm(path: String, body: JsonObject, idempotencyKey: String?): ApplicationSent = withContext(Dispatchers.IO) {
+    private suspend fun sendForm(path: String, body: JsonObject, idempotencyKey: String?): ApplicationSent = withContext(api.io) {
         val payload = api.call(formRequest(path, body, idempotencyKey))
         try {
             api.json.decodeFromString(ApiEnvelope.serializer(ApplicationSent.serializer()), payload).data
