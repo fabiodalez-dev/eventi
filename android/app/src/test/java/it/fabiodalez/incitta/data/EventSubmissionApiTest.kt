@@ -71,6 +71,11 @@ class EventSubmissionApiTest {
 
         api.venues("")
         assertNull(seen.last().first.url.queryParameter("q"))
+
+        /* Spazi, `&` e accenti viaggiano codificati: la ricerca non può aggiungere parametri alla richiesta. */
+        api.venues("bar & caffè")
+        assertEquals("bar & caffè", seen.last().first.url.queryParameter("q"))
+        assertTrue(seen.last().first.url.encodedQuery.orEmpty().endsWith("&q=bar+%26+caff%C3%A8"))
     }
 
     @Test fun theCityGivesNameAndTimezone() = runTest {

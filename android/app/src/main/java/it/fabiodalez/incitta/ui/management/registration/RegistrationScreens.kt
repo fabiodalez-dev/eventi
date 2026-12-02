@@ -351,8 +351,8 @@ private fun NextSteps(steps: List<Int>, guest: Boolean = false) {
 @Composable
 private fun shownErrors(state: ApplicationFormUi<*>): FormErrors {
     if (state.required.isEmpty()) return state.errors
-    val context = LocalContext.current
-    return state.errors.copy(fields = state.errors.fields + state.required.mapValues { (_, text) -> context.getString(text, CLAIM_MESSAGE_MIN, MIN_PASSWORD) })
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    return state.errors.copy(fields = state.errors.fields + state.required.mapValues { (_, text) -> resources.getString(text, CLAIM_MESSAGE_MIN, MIN_PASSWORD) })
 }
 
 /** Gli eventi di una volta dei moduli: l'accesso di «Ho già un account» e «Le mie richieste» dopo l'invio automatico. */
