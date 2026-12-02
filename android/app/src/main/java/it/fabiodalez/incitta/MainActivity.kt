@@ -18,7 +18,7 @@ import kotlinx.coroutines.Dispatchers
  * redazione usa il BiometricPrompt di androidx, che vuole i fragment.
  */
 class MainActivity : FragmentActivity() {
-    private val viewModel: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by viewModels { MainViewModel.Factory }
 
     override fun onResume() {
         super.onResume()

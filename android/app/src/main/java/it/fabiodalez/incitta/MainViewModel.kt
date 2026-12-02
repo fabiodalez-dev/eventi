@@ -1,8 +1,10 @@
 package it.fabiodalez.incitta
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import it.fabiodalez.incitta.data.ApiException
 import it.fabiodalez.incitta.data.PendingEmailConfirmation
 import it.fabiodalez.incitta.data.awaitsEmailConfirmation
@@ -153,15 +155,32 @@ internal fun AppUiState.supportsSponsoredBanner(): Boolean = bookingDate == null
     (selected != null || selectedVenue != null || tab in listOf(AppTab.HOME, AppTab.SEARCH, AppTab.VENUES) ||
         (tab == AppTab.ACCOUNT && session != null))
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+/*
+ * Le dipendenze arrivano dal costruttore: nell'app le prende `Factory` da
+ * `AppContainer`, nei test sono un `AppRepository` con il server finto, un
+ * quaderno delle bozze in memoria e una funzione per i testi. Niente
+ * `Application`: i testi di `res/values` passano da `AppTexts`.
+ */
+class MainViewModel internal constructor(
+    private val repository: AppRepository,
+    /* Q2: le bozze dei moduli di registrazione scritte anche da ospite; si cancellano all'uscita dall'account. */
+    private val applicationDrafts: it.fabiodalez.incitta.data.management.ApplicationDrafts,
+    private val texts: AppTexts,
+) : ViewModel() {
+    companion object {
+        internal fun create(container: AppContainer) = MainViewModel(container.repository, container.applicationDrafts, container.texts)
+
+        /** Per `viewModels { MainViewModel.Factory }`: le dipendenze sono quelle del contenitore dell'applicazione. */
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer { create(checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]).appContainer) }
+        }
+    }
+
     private sealed interface DetailSnapshot {
         data class Event(val detail: EventDetail, val related: List<Occurrence>) : DetailSnapshot
         data class Place(val venue: Venue, val upcoming: List<Occurrence>, val past: List<Occurrence>) : DetailSnapshot
     }
 
-    private val repository = application.appContainer.repository
-    /* Q2: le bozze dei moduli di registrazione scritte anche da ospite; si cancellano all'uscita dall'account. */
-    private val applicationDrafts = application.appContainer.applicationDrafts
     private val _state = MutableStateFlow(
         AppUiState(
             appearance = repository.appearance(),
@@ -336,7 +355,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try { repository.setCardLayout(value) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.card_layout_not_synced)) }
+            catch (_: Exception) { _state.value = _state.value.copy(message = text(R.string.card_layout_not_synced)) }
         }
     }
 
@@ -360,7 +379,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         commentLoginSlug = null
         if (navigationTarget(tab, _state.value.session != null) != tab) {
             selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.saved_login_required))
+            _state.value = _state.value.copy(message = text(R.string.saved_login_required))
             return
         }
         _state.value = _state.value.copy(bookingDate = null, bookingAvailability = null, submissionOpen = false)
@@ -394,7 +413,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startReservation(date: Occurrence) {
         if (_state.value.session == null) {
             selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.ticket_login_reserve))
+            _state.value = _state.value.copy(message = text(R.string.ticket_login_reserve))
             return
         }
         bookingJob?.cancel()
@@ -420,7 +439,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val booking = repository.reserve(date.occurrenceId, it.fabiodalez.incitta.data.ReserveBody(names.map { it.copy(firstName = it.firstName.trim(), lastName = it.lastName.trim()) }, key, waitlist, true, booker.mapValues { it.value.trim() }, it.fabiodalez.incitta.data.answersPayload(_state.value.bookingAvailability?.questions.orEmpty(), answers)))
                 if (repository.session.value?.token == token) {
-                    _state.value = _state.value.copy(bookingBusy = false, bookingDate = null, selected = null, selectedVenue = null, tab = AppTab.TICKETS, bookings = listOf(booking), message = getApplication<Application>().getString(if (booking.status == "waitlisted") R.string.ticket_waitlisted_success else R.string.ticket_reserved_success))
+                    _state.value = _state.value.copy(bookingBusy = false, bookingDate = null, selected = null, selectedVenue = null, tab = AppTab.TICKETS, bookings = listOf(booking), message = text(if (booking.status == "waitlisted") R.string.ticket_waitlisted_success else R.string.ticket_reserved_success))
                     loadBookings()
                 }
             } catch (error: Exception) {
@@ -468,7 +487,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                  * appena spenta. Un messaggio di rete sarebbe fuorviante.
                  */
                 val message = if (error is ApiException && error.status == 404) {
-                    getApplication<Application>().getString(R.string.ticket_wallet_unavailable)
+                    text(R.string.ticket_wallet_unavailable)
                 } else {
                     userMessage(error)
                 }
@@ -515,7 +534,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.bookingBusy) return
         val token = _state.value.session?.token ?: return
         if (!it.fabiodalez.incitta.data.plausibleEmail(email)) {
-            _state.value = _state.value.copy(bookingError = getApplication<Application>().getString(R.string.ticket_send_invalid), bookingVerificationRequired = false)
+            _state.value = _state.value.copy(bookingError = text(R.string.ticket_send_invalid), bookingVerificationRequired = false)
             return
         }
         _state.value = _state.value.copy(bookingBusy = true, bookingError = null, bookingVerificationRequired = false)
@@ -523,7 +542,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val message = repository.sendTicket(ticketId, email)
                 if (repository.session.value?.token == token) {
-                    _state.value = _state.value.copy(bookingBusy = false, message = message ?: getApplication<Application>().getString(R.string.ticket_send_done))
+                    _state.value = _state.value.copy(bookingBusy = false, message = message ?: text(R.string.ticket_send_done))
                     onSent()
                 }
             } catch (error: Exception) {
@@ -540,7 +559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bookingJob = viewModelScope.launch {
             try {
                 val booking = repository.cancelBooking(id, ticketId)
-                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookings = _state.value.bookings.map { if (it.id == id) booking else it }, bookingBusy = false, message = getApplication<Application>().getString(R.string.ticket_cancelled_success))
+                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookings = _state.value.bookings.map { if (it.id == id) booking else it }, bookingBusy = false, message = text(R.string.ticket_cancelled_success))
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.value = _state.value.copy(bookingBusy = false, bookingError = userMessage(error), bookingVerificationRequired = requiresEmailVerification(error))
@@ -555,7 +574,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bookingJob = viewModelScope.launch {
             try {
                 repository.resendBooking(id)
-                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookingBusy = false, message = getApplication<Application>().getString(R.string.ticket_email_queued))
+                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookingBusy = false, message = text(R.string.ticket_email_queued))
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.value = _state.value.copy(bookingBusy = false, bookingError = userMessage(error), bookingVerificationRequired = requiresEmailVerification(error))
@@ -746,12 +765,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!it.fabiodalez.incitta.data.SavedSearchFilters.canSave(filters, query)) return
         if (_state.value.session == null) {
             selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.saved_search_login))
+            _state.value = _state.value.copy(message = text(R.string.saved_search_login))
             return
         }
         viewModelScope.launch {
             runCatching { repository.saveSearch(filters, query) }
-                .onSuccess { _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.saved_search_stored, it.name)) }
+                .onSuccess { _state.value = _state.value.copy(message = text(R.string.saved_search_stored, it.name)) }
                 .onFailure { if (it !is CancellationException) _state.value = _state.value.copy(message = userMessage(it)) }
         }
     }
@@ -1068,7 +1087,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.value = _state.value.copy(
                         message = when {
                             wasSaved -> "Rimosso dai salvati"
-                            overlap != null -> getApplication<Application>().getString(R.string.saved_conflict, overlap.first, overlap.second)
+                            overlap != null -> text(R.string.saved_conflict, overlap.first, overlap.second)
                             else -> "Salvato"
                         },
                     )
@@ -1284,7 +1303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _state.value = _state.value.copy(isAuthenticating = false, authError = null, pendingEmailConfirmation = confirmation.first)
                         return@onFailure
                     }
-                    val feedback = if (login) getApplication<Application>().getString(loginFailureMessage(it)) else userMessage(it)
+                    val feedback = if (login) text(loginFailureMessage(it)) else userMessage(it)
                     _state.value = _state.value.copy(
                         isAuthenticating = false,
                         authError = feedback,
@@ -1308,7 +1327,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun userMessage(error: Throwable): String = requestFailureMessage(error)
 
-    private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+    private fun text(id: Int, vararg args: Any): String = texts.format(id, args)
 
     /* 8 e 9. Locali nascosti ed esigenze di accesso. */
     private fun loadContentProfile() {

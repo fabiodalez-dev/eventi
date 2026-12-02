@@ -10,6 +10,7 @@ import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import it.fabiodalez.incitta.AppTab
 import it.fabiodalez.incitta.MainViewModel
+import it.fabiodalez.incitta.appContainer
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -20,7 +21,7 @@ class HeaderAndNativePickerTest {
     @Test fun quickThemeIsInEveryTabAndSavesTheChoiceLikeTheWebsite() {
         lateinit var model: MainViewModel
         compose.runOnIdle {
-            model = MainViewModel(compose.activity.application)
+            model = MainViewModel.create(compose.activity.appContainer)
             model.setPrivacyConsent(false)
             compose.activity.setContent { InCittaApp(model) }
         }
