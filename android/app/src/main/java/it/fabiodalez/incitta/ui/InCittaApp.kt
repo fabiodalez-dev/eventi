@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import it.fabiodalez.incitta.AppTab
 import it.fabiodalez.incitta.MainViewModel
 import it.fabiodalez.incitta.supportsSponsoredBanner
@@ -74,6 +76,17 @@ import it.fabiodalez.incitta.data.offersPresence
 fun InCittaApp(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val container = it.fabiodalez.incitta.appContainer()
+    /* Gli avvisi («avvisami») hanno il loro ViewModel, che vive con l'attività come quello principale. */
+    val alerts: it.fabiodalez.incitta.AlertsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+        factory = viewModelFactory { initializer { it.fabiodalez.incitta.AlertsViewModel(container.repository, container.texts) } },
+    )
+    val alertState by alerts.state.collectAsStateWithLifecycle()
+    /* I loro messaggi escono nella barra di tutti; da ospite si passa prima dal profilo. */
+    LaunchedEffect(alerts, viewModel) {
+        alerts.events.collect { event -> if (event.signIn) viewModel.requireSignIn(event.message) else viewModel.showMessage(event.message) }
+    }
+    /* Aprendo una scheda evento da un elenco si rileggono, come prima. */
+    LaunchedEffect(alerts, viewModel) { viewModel.eventOpened.collect { alerts.refresh() } }
     InCittaTheme(light = state.appearance == "light") {
     androidx.compose.runtime.CompositionLocalProvider(LocalCardLayout provides state.cardLayout, LocalCardLayoutChange provides viewModel::setCardLayout, it.fabiodalez.incitta.ui.submission.LocalProposeEvent provides viewModel::openSubmission) {
         /* Salvato: una rotazione o la chiusura dell'app da parte del sistema riportano nella gestione, non nel profilo. */
@@ -437,24 +450,24 @@ fun InCittaApp(viewModel: MainViewModel) {
                         onCarpool = { id, offer -> carpoolRoute = if(offer) "create/$id" else "occurrences/$id" },
                         editionAction = {
                             if (selected.editionAlertOffered) {
-                                EditionAlertSection(active = selected.id in state.editionAlerts, busy = state.editionBusy) { viewModel.toggleEditionAlert(selected.id) }
+                                EditionAlertSection(active = selected.id in alertState.editions, busy = alertState.editionBusy) { alerts.toggleEdition(selected.id) }
                             }
                         },
                         dateActions = { occurrence ->
                             // 13. Su una data esaurita, l'avviso di quando torna disponibile.
                             if (occurrence.offersAvailabilityAlert(selected.tiers)) {
                                 AvailabilityAlertButton(
-                                    active = occurrence.occurrenceId in state.availabilityAlerts,
-                                    busy = occurrence.occurrenceId in state.alertBusy,
-                                ) { viewModel.toggleAvailabilityAlert(occurrence.occurrenceId) }
+                                    active = occurrence.occurrenceId in alertState.availability,
+                                    busy = occurrence.occurrenceId in alertState.busy,
+                                ) { alerts.toggleAvailability(occurrence.occurrenceId) }
                             }
                             // Prenotazioni non ancora aperte: l'avviso di quando aprono.
                             if (occurrence.offersOpeningAlert()) {
                                 OpeningAlertButton(
                                     opensAt = occurrence.bookingOpensAt.orEmpty(),
-                                    active = occurrence.occurrenceId in state.openingAlerts,
-                                    busy = occurrence.occurrenceId in state.alertBusy,
-                                ) { viewModel.toggleOpeningAlert(occurrence.occurrenceId) }
+                                    active = occurrence.occurrenceId in alertState.openings,
+                                    busy = occurrence.occurrenceId in alertState.busy,
+                                ) { alerts.toggleOpening(occurrence.occurrenceId) }
                             }
                             // 15. «Sono qui» per la data che comincia entro dodici ore o è in corso.
                             if (occurrence.offersPresence()) {

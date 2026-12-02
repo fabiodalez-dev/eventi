@@ -29,7 +29,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -87,14 +90,6 @@ data class AppUiState(
     val openNowVenues: List<Venue>? = null,
     val openNowLoading: Boolean = false,
     val openNowError: String? = null,
-    /** 13. Le date per cui la persona aspetta un avviso. */
-    val availabilityAlerts: Set<Long> = emptySet(),
-    /** Le date per cui la persona aspetta l'apertura delle prenotazioni. */
-    val openingAlerts: Set<Long> = emptySet(),
-    /** Gli eventi di cui la persona aspetta la prossima edizione. */
-    val editionAlerts: Set<Long> = emptySet(),
-    val editionBusy: Boolean = false,
-    val alertBusy: Set<Long> = emptySet(),
     /** 15. I link «sono qui» creati in questa sessione dell'app, per data. */
     val presenceLinks: Map<Long, it.fabiodalez.incitta.data.PresenceLink> = emptyMap(),
     val presenceBusy: Boolean = false,
@@ -268,6 +263,10 @@ class MainViewModel internal constructor(
     private var openNowJob: Job? = null
     private val detailHistory = mutableListOf<DetailSnapshot>()
 
+    /* Una scheda evento appena aperta da un elenco: chi tiene gli avvisi (`AlertsViewModel`) li rilegge. */
+    private val openedEvents = Channel<Unit>(Channel.CONFLATED)
+    val eventOpened: Flow<Unit> = openedEvents.receiveAsFlow()
+
     init {
         viewModelScope.launch {
             combine(repository.session, repository.savedIds) { session, saved -> session to saved }
@@ -279,7 +278,7 @@ class MainViewModel internal constructor(
                         _state.value = _state.value.copy(bookings = emptyList(), noShows = 0, bookingDate = null, bookingAvailability = null, bookingBusy = false, bookingError = null, bookingVerificationRequired = false,
                             savedOccurrences = emptyList(),
                             bookingsSavedAt = null, hiddenVenueIds = emptySet(), accessNeeds = emptyList(), profileAccessDismissed = false,
-                            availabilityAlerts = emptySet(), openingAlerts = emptySet(), editionAlerts = emptySet(), alertBusy = emptySet(), presenceLinks = emptyMap(), presenceBusy = false)
+                            presenceLinks = emptyMap(), presenceBusy = false)
                     }
                     _state.value = _state.value.copy(session = session, savedIds = saved, defaultAppearance = repository.appearance(), appearance = repository.appearance(), cardLayout = repository.cardLayout())
                     if (sessionChanged && session != null) {
@@ -288,17 +287,13 @@ class MainViewModel internal constructor(
                             _state.value = _state.value.copy(cardLayout = repository.cardLayout())
                         }
                     }
-                    if (sessionChanged) {
-                        interestsChanged()
-                        if (session != null) refreshAvailabilityAlerts()
-                    }
+                    if (sessionChanged) interestsChanged()
                 }
         }
         refresh(EventFilter.ALL)
         loadVenues()
         loadMap()
         loadContentProfile()
-        refreshAvailabilityAlerts()
     }
 
     /**
@@ -815,7 +810,7 @@ class MainViewModel internal constructor(
             }
                 .onSuccess { (detail, related) ->
                     previous?.let(detailHistory::add)
-                    refreshAvailabilityAlerts()
+                    openedEvents.trySend(Unit)
                     _state.value = _state.value.copy(
                         selected = detail,
                         selectedVenue = null,
@@ -1221,6 +1216,17 @@ class MainViewModel internal constructor(
         _state.value = _state.value.copy(message = null)
     }
 
+    /** Un messaggio da un'altra parte dell'app (gli avvisi di `AlertsViewModel`) nella barra di tutti. */
+    fun showMessage(message: String) {
+        _state.value = _state.value.copy(message = message)
+    }
+
+    /** Un'azione che vuole un account, chiesta da ospite: si va al profilo e si dice perché. */
+    fun requireSignIn(message: String) {
+        selectTab(AppTab.ACCOUNT)
+        _state.value = _state.value.copy(message = message)
+    }
+
     private fun loadSaved() {
         viewModelScope.launch {
             val token = repository.session.value?.token
@@ -1385,99 +1391,6 @@ class MainViewModel internal constructor(
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.value = _state.value.copy(openNowLoading = false, openNowError = userMessage(error))
-            }
-        }
-    }
-
-    /* 13. Avvisami se tornano disponibili. */
-    private fun refreshAvailabilityAlerts() {
-        val token = repository.session.value?.token ?: return
-        viewModelScope.launch {
-            try {
-                val alerts = repository.availabilityAlerts()
-                val openings = repository.openingAlerts()
-                val editions = repository.editionAlerts()
-                if (repository.session.value?.token == token) _state.value = _state.value.copy(availabilityAlerts = alerts, openingAlerts = openings, editionAlerts = editions)
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-            }
-        }
-    }
-
-    fun toggleAvailabilityAlert(occurrenceId: Long) {
-        if (_state.value.session == null) {
-            selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = text(R.string.alert_login))
-            return
-        }
-        if (occurrenceId in _state.value.alertBusy) return
-        val token = repository.session.value?.token ?: return
-        val active = occurrenceId !in _state.value.availabilityAlerts
-        _state.value = _state.value.copy(alertBusy = _state.value.alertBusy + occurrenceId)
-        viewModelScope.launch {
-            try {
-                repository.setAvailabilityAlert(occurrenceId, active)
-                if (repository.session.value?.token == token) {
-                    val alerts = if (active) _state.value.availabilityAlerts + occurrenceId else _state.value.availabilityAlerts - occurrenceId
-                    _state.value = _state.value.copy(availabilityAlerts = alerts, message = text(if (active) R.string.alert_on_done else R.string.alert_off_done))
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                _state.value = _state.value.copy(message = userMessage(error))
-            } finally {
-                _state.value = _state.value.copy(alertBusy = _state.value.alertBusy - occurrenceId)
-            }
-        }
-    }
-
-    fun toggleOpeningAlert(occurrenceId: Long) {
-        if (_state.value.session == null) {
-            selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = text(R.string.opening_alert_login))
-            return
-        }
-        if (occurrenceId in _state.value.alertBusy) return
-        val token = repository.session.value?.token ?: return
-        val active = occurrenceId !in _state.value.openingAlerts
-        _state.value = _state.value.copy(alertBusy = _state.value.alertBusy + occurrenceId)
-        viewModelScope.launch {
-            try {
-                repository.setOpeningAlert(occurrenceId, active)
-                if (repository.session.value?.token == token) {
-                    val alerts = if (active) _state.value.openingAlerts + occurrenceId else _state.value.openingAlerts - occurrenceId
-                    _state.value = _state.value.copy(openingAlerts = alerts, message = text(if (active) R.string.opening_alert_on_done else R.string.alert_off_done))
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                _state.value = _state.value.copy(message = userMessage(error))
-            } finally {
-                _state.value = _state.value.copy(alertBusy = _state.value.alertBusy - occurrenceId)
-            }
-        }
-    }
-
-    fun toggleEditionAlert(eventId: Long) {
-        if (_state.value.session == null) {
-            selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = text(R.string.edition_alert_login))
-            return
-        }
-        if (_state.value.editionBusy) return
-        val token = repository.session.value?.token ?: return
-        val active = eventId !in _state.value.editionAlerts
-        _state.value = _state.value.copy(editionBusy = true)
-        viewModelScope.launch {
-            try {
-                repository.setEditionAlert(eventId, active)
-                if (repository.session.value?.token == token) {
-                    val alerts = if (active) _state.value.editionAlerts + eventId else _state.value.editionAlerts - eventId
-                    _state.value = _state.value.copy(editionAlerts = alerts, message = text(if (active) R.string.edition_alert_on_done else R.string.alert_off_done))
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                _state.value = _state.value.copy(message = userMessage(error))
-            } finally {
-                _state.value = _state.value.copy(editionBusy = false)
             }
         }
     }

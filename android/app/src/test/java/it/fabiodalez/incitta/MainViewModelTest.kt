@@ -18,10 +18,12 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -57,16 +59,13 @@ class MainViewModelTest {
 
     private fun occurrence(id: Long) = Occurrence(occurrenceId = id, eventId = id + 1000, eventSlug = "evento-$id", startsAt = "2026-12-10T21:00:00+01:00", title = "Evento $id")
 
-    /** Quello che Marta ha sul server: due salvati, un biglietto, un locale nascosto, un'esigenza di accesso, un avviso per tipo. */
+    /** Quello che Marta ha sul server: due salvati, un biglietto, un locale nascosto, un'esigenza di accesso. Gli avvisi stanno in `AlertsViewModelTest`. */
     private fun FakePhone.martaHasThings() {
         server.on("GET", "me/saved") { call -> if (call.token == "gettone-di-marta") ok(occurrencesJson(21, 22)) else ok("[]") }
         server.on("GET", "me/bookings") { call -> if (call.token == "gettone-di-marta") ok("[" + bookingJson(5, 41, "Concerto di Marta") + "]", """{"no_shows":1}""") else ok("[]") }
         server.on("GET", "me/content-preferences") { call ->
             if (call.token == "gettone-di-marta") ok("""{"selection":{"hidden_venues":[3],"access_needs":["step_free"]}}""") else ok("""{"selection":{}}""")
         }
-        server.on("GET", "me/availability-alerts") { call -> if (call.token == "gettone-di-marta") ok("[41]") else ok("[]") }
-        server.on("GET", "me/opening-alerts") { call -> if (call.token == "gettone-di-marta") ok("[42]") else ok("[]") }
-        server.on("GET", "me/edition-alerts") { call -> if (call.token == "gettone-di-marta") ok("[1043]") else ok("[]") }
         server.on("POST", "me/presence") { ok("""{"token":"sono-qui","url":"https://eventi.fabiodalez.it/sono-qui/sono-qui","expires_at":"2026-12-11T02:00:00+01:00"}""") }
     }
 
@@ -82,9 +81,6 @@ class MainViewModelTest {
         assertEquals(setOf(21L, 22L), state.savedIds)
         assertEquals(setOf(3L), state.hiddenVenueIds)
         assertEquals(listOf("step_free"), state.accessNeeds)
-        assertEquals(setOf(41L), state.availabilityAlerts)
-        assertEquals(setOf(42L), state.openingAlerts)
-        assertEquals(setOf(1043L), state.editionAlerts)
         assertEquals(setOf(41L), state.presenceLinks.keys)
     }
 
@@ -97,9 +93,6 @@ class MainViewModelTest {
         assertEquals("id dei salvati", guestSaved, state.savedIds)
         assertEquals("locali nascosti", emptySet<Long>(), state.hiddenVenueIds)
         assertEquals("esigenze di accesso", emptyList<String>(), state.accessNeeds)
-        assertEquals("avvisi di disponibilità", emptySet<Long>(), state.availabilityAlerts)
-        assertEquals("avvisi di apertura", emptySet<Long>(), state.openingAlerts)
-        assertEquals("avvisi della prossima edizione", emptySet<Long>(), state.editionAlerts)
         assertEquals("«sono qui»", emptySet<Long>(), state.presenceLinks.keys)
     }
 
@@ -125,7 +118,6 @@ class MainViewModelTest {
         assertNull(state.authError)
         assertEquals("i salvati dell'account, con quello dell'ospite già unito", setOf(21L, 22L), state.savedIds)
         assertEquals(setOf(3L), state.hiddenVenueIds)
-        assertEquals(setOf(41L), state.availabilityAlerts)
         assertEquals("il salvato dell'ospite è passato all'account", emptySet<Long>(), phone.storage.guestWishlist)
     }
 
@@ -408,6 +400,37 @@ class MainViewModelTest {
         answer = ok("""{"conflicts":[]}""")
         model.toggleSaved(13); advanceUntilIdle()
         assertEquals(setOf(11L, 13L), model.state.value.savedIds)
+    }
+
+    @Test fun aMessageFromAnotherPartOfTheAppGoesInTheSameBarAndAGuestIsSentToTheAccount() = runTest(main) {
+        val model = started(phone())
+        model.selectTab(AppTab.EVENTS); advanceUntilIdle()
+
+        model.showMessage("Ti avviso se torna un posto.")
+        assertEquals("Ti avviso se torna un posto.", model.state.value.message)
+        assertEquals(AppTab.EVENTS, model.state.value.tab)
+
+        model.requireSignIn("Accedi per ricevere l'avviso.")
+        assertEquals(AppTab.ACCOUNT, model.state.value.tab)
+        assertEquals("Accedi per ricevere l'avviso.", model.state.value.message)
+    }
+
+    @Test fun openingAnEventFromAListSaysSoOnce() = runTest(main) {
+        val phone = phone()
+        phone.server.on("GET", "events/evento-41") { ok("""{"id":1041,"slug":"evento-41","title":"Evento 41"}""") }
+        val model = started(phone)
+        var opened = 0
+        backgroundScope.launch(main) { model.eventOpened.collect { opened++ } }
+
+        model.open(occurrence(41)); advanceUntilIdle(); runCurrent()
+        assertEquals("evento-41", model.state.value.selected?.slug)
+        assertEquals("chi tiene gli avvisi li rilegge", 1, opened)
+
+        /* Una scheda che non si apre non dice nulla. */
+        phone.server.on("GET", "events/evento-42") { refused(404, "Evento non trovato.") }
+        model.open(occurrence(42)); advanceUntilIdle(); runCurrent()
+        assertEquals(1, opened)
+        assertEquals("Evento non trovato.", model.state.value.message)
     }
 
     @Test fun withoutNetworkTheTicketsComeFromTheLastGoodRead() = runTest(main) {
