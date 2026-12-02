@@ -350,6 +350,18 @@ Schedule::command('model:prune', ['--model' => SearchMiss::class])
 // Le impronte trattenute per i sospesi cancellati scadono dopo il periodo dell'informativa (issue #104).
 Schedule::command('community:prune-fingerprints')->daily();
 
+/*
+ * Il registro attività (`activity_log`) riceve una riga per ogni modifica della
+ * redazione e per ogni accesso riuscito o fallito, con indirizzo IP e
+ * user-agent: l'informativa sulla privacy dichiara novanta giorni, e la durata
+ * sta in `config/activitylog.php`. `--force` perché in produzione il comando
+ * chiede conferma.
+ */
+Schedule::command('activitylog:clean --force')->daily();
+
+// I token dell'app scaduti da più di un giorno non aprono più niente: restano solo come righe.
+Schedule::command('sanctum:prune-expired --hours=24')->daily();
+
 if (class_exists(Telescope::class)) {
     Schedule::command('telescope:prune --hours=48')->daily()->doNotMonitor();
 }

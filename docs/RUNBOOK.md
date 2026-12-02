@@ -146,6 +146,8 @@ pulizie: `model:prune` sulle richieste WhatsApp oltre i trenta giorni e
 `community:prune-fingerprints` sulle impronte dei sospesi cancellati oltre i
 24 mesi.
 
+Sempre di notte, `activitylog:clean --force` toglie dal registro attività e di sicurezza (`activity_log`, che per ogni accesso porta indirizzo IP e user-agent) le righe oltre i novanta giorni dichiarati nell'informativa sulla privacy (`config/activitylog.php`, `ACTIVITYLOG_CLEAN_AFTER_DAYS`: se cambia, cambia anche l'informativa in `PageSeeder`). Oltre quella soglia la cronologia del pannello e dell'app non mostra più la modifica e «Ripristina» non la raggiunge. `sanctum:prune-expired --hours=24` toglie i token dell'app scaduti da più di un giorno. Lo storico degli import non ha bisogno di una pulizia a parte: `ImportRunner` tiene le ultime 50 esecuzioni per sorgente (`import.history_size`).
+
 Per le sponsorizzazioni (D70), sempre dallo scheduler:
 
 | Comando | Quando | Cosa fa |

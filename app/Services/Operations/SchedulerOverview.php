@@ -92,6 +92,8 @@ final class SchedulerOverview
             str_starts_with($name, 'deploy:pull') => 'Controlla la disponibilità di un rilascio con asset e test verificati, poi aggiorna il sito.',
             str_starts_with($name, 'sponsorships:report') => 'Prepara i rapporti settimanali per gli inserzionisti delle campagne.',
             str_starts_with($name, 'sponsorship-grants:sync') => 'Allinea le campagne alle abilitazioni pubblicitarie attive e alle loro scadenze.',
+            str_starts_with($name, 'activitylog:clean') => 'Cancella dal registro attività e di sicurezza le righe oltre i novanta giorni dichiarati nell’informativa.',
+            str_starts_with($name, 'sanctum:prune-expired') => 'Cancella i token dell’app scaduti da più di un giorno.',
             default => 'Attività registrata nello scheduler applicativo. La frequenza e il comando sono quelli effettivamente in uso.',
         };
     }
