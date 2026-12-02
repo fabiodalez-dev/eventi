@@ -25,8 +25,49 @@ final class SchedulerOverview
             $task['last_failed'] = $record?->last_failed_at?->utc()->format('d/m/Y H:i:s');
             $task['monitored'] = $record !== null;
         }
+        unset($task);
 
-        return $tasks;
+        return $this->withTickJobs($tasks);
+    }
+
+    /**
+     * I lavori che `scheduler:tick` esegue nello stesso processo restano in
+     * elenco con il loro nome, subito dopo di lui: chi guarda la pagina deve
+     * continuare a trovare «pubblica gli eventi programmati» anche se non è
+     * più una voce a sé dello scheduler.
+     *
+     * @param  list<array<string, mixed>>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function withTickJobs(array $tasks): array
+    {
+        $rows = [];
+
+        foreach ($tasks as $task) {
+            $rows[] = $task;
+
+            if ($task['name'] !== 'scheduler:tick') {
+                continue;
+            }
+
+            /* Gli esiti vengono dal registro del giro, non dal monitor: il giro
+               ne è fuori, e copiare il suo record lasciava vuoto «ultimo
+               errore» anche per un lavoro che falliva ogni minuto. */
+            $esiti = app(MinuteTickOutcomes::class);
+
+            foreach (array_keys(MinuteTick::JOBS) as $job) {
+                $esito = $esiti->get($job);
+                $rows[] = [...$task, 'name' => $job, 'explanation' => $this->explanation($job),
+                    'command' => $task['command'].' --only='.$job,
+                    'last_finished' => ($esito['last_success'] ?? null)?->utc()->format('d/m/Y H:i:s'),
+                    'last_failed' => ($esito['last_failure'] ?? null)?->utc()->format('d/m/Y H:i:s'),
+                    'last_error' => $esito !== null && $esito['last_failure'] !== null ? $esito['failure'] : null,
+                    'consecutive_failures' => $esito['consecutive_failures'] ?? 0,
+                    'monitored' => true];
+            }
+        }
+
+        return $rows;
     }
 
     /** @return array{scheduler:string,worker:string} */
@@ -83,6 +124,7 @@ final class SchedulerOverview
             str_starts_with($name, 'backup:run') => 'Esegue il backup giornaliero solo se lo spazio disponibile è sufficiente.',
             str_starts_with($name, 'backup:clean') => 'Elimina le copie oltre la conservazione configurata.',
             str_starts_with($name, 'backup:monitor') => 'Controlla età e dimensione dei backup e segnala anomalie.',
+            str_starts_with($name, 'logs:prune') => 'Accorcia i log del cron cresciuti oltre la soglia e cancella i log giornalieri scaduti.',
             str_starts_with($name, 'health:check') => 'Aggiorna i controlli di salute del sito e gli eventuali allarmi.',
             str_starts_with($name, 'health:queue-check-heartbeat') => 'Accoda il battito che consente di rilevare un worker fermo.',
             str_starts_with($name, 'health:schedule-check-heartbeat') => 'Registra il battito dello scheduler per rilevare interruzioni del cron.',
@@ -91,7 +133,11 @@ final class SchedulerOverview
             str_starts_with($name, 'telescope:prune') => 'Rimuove la diagnostica Telescope più vecchia del periodo indicato.',
             str_starts_with($name, 'deploy:pull') => 'Controlla la disponibilità di un rilascio con asset e test verificati, poi aggiorna il sito.',
             str_starts_with($name, 'sponsorships:report') => 'Prepara i rapporti settimanali per gli inserzionisti delle campagne.',
-            str_starts_with($name, 'sponsorship-grants:sync') => 'Allinea le campagne alle abilitazioni pubblicitarie attive e alle loro scadenze.',
+            str_starts_with($name, 'sponsorship-grants:sync') => 'Riconciliazione oraria: allinea le campagne alle abilitazioni pubblicitarie attive e alle loro scadenze. Al salvataggio di un’abilitazione o di un evento l’allineamento è immediato.',
+            str_starts_with($name, 'sponsorship-grants:started') => 'Crea le campagne delle abilitazioni automatiche arrivate alla data di inizio. Gira ogni minuto dentro scheduler:tick.',
+            str_starts_with($name, 'scheduler:tick') => 'Esegue in un solo processo i lavori al minuto elencati qui sotto, ciascuno con il proprio blocco anti-sovrapposizione.',
+            str_starts_with($name, 'activitylog:clean') => 'Cancella dal registro attività e di sicurezza le righe oltre i novanta giorni dichiarati nell’informativa.',
+            str_starts_with($name, 'sanctum:prune-expired') => 'Cancella i token dell’app scaduti da più di un giorno.',
             default => 'Attività registrata nello scheduler applicativo. La frequenza e il comando sono quelli effettivamente in uso.',
         };
     }

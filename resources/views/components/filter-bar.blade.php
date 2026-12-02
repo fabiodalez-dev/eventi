@@ -140,7 +140,7 @@
     </div>
 
     @if ($filters->tags !== [])
-        <div class="flex flex-wrap gap-1.5 lg:flex-col" aria-label="{{ __('filters.tag.label') }}">
+        <div class="flex flex-wrap gap-1.5 lg:flex-col" role="group" aria-label="{{ __('filters.tag.label') }}">
             @foreach ($filters->tags as $activeTag)
                 <x-filter-chip
                     :href="$url($filters->withTags(array_values(array_diff($filters->tags, [$activeTag]))))"

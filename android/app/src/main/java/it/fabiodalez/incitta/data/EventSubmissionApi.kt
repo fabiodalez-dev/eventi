@@ -1,7 +1,6 @@
 package it.fabiodalez.incitta.data
 
 import java.net.URI
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -73,11 +72,11 @@ internal class EventSubmissionApi(private val api: ApiClient, private val citySl
     /** I locali approvati della città in ordine di nome, filtrati per nome, comune o quartiere. */
     override suspend fun venues(query: String): List<SubmissionVenue> {
         val term = query.trim().take(MAX_VENUE_QUERY)
-        val search = if (term.isEmpty()) "" else "&q=" + java.net.URLEncoder.encode(term, Charsets.UTF_8)
+        val search = if (term.isEmpty()) "" else "&q=" + term.urlEncodedSegment()
         return api.get<ApiEnvelope<List<SubmissionVenue>>>("venues?city=${citySlug.urlEncodedSegment()}&limit=$VENUE_PAGE$search").data
     }
 
-    override suspend fun submit(body: EventSubmissionBody, idempotencyKey: String): SubmissionReceipt = withContext(Dispatchers.IO) {
+    override suspend fun submit(body: EventSubmissionBody, idempotencyKey: String): SubmissionReceipt = withContext(api.io) {
         val payload = api.call(submissionRequest(body, idempotencyKey))
         try {
             api.json.decodeFromString<ApiEnvelope<SubmissionReceipt>>(payload).data
@@ -91,7 +90,13 @@ internal class EventSubmissionApi(private val api: ApiClient, private val citySl
         api.request("submissions?city=${citySlug.urlEncodedSegment()}", "POST", api.json.encodeToString(body), null, false)
             .newBuilder().header("Idempotency-Key", idempotencyKey).build()
 
-    private fun String.urlEncodedSegment(): String = java.net.URLEncoder.encode(this, Charsets.UTF_8)
+    /*
+     * Con il nome della codifica e non con il `Charset`: `URLEncoder.encode(String, Charset)`
+     * esiste solo da Android 13 (API 33), e su Android 8–12 la schermata cadeva alla prima
+     * chiamata. La codifica dei moduli (spazio come `+`) va bene sia per il valore di una
+     * query sia per lo slug della città, che non ha spazi.
+     */
+    private fun String.urlEncodedSegment(): String = java.net.URLEncoder.encode(this, "UTF-8")
 
     private companion object {
         const val VENUE_PAGE = 50

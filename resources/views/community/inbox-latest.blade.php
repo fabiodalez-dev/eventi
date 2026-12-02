@@ -15,7 +15,7 @@
                 <a href="{{ $item['url'] ?? route('community.inbox') }}" class="block px-4 py-3 transition-colors hover:bg-surface focus-visible:bg-surface">
                     <span class="flex items-start justify-between gap-3">
                         <span @class(['text-sm leading-snug', 'font-semibold text-ink' => $item['unread'], 'text-ink-muted' => ! $item['unread']])>{{ $item['title'] }}</span>
-                        @if ($item['unread'])<span class="mt-1.5 size-2 shrink-0 rounded-full bg-accent" aria-label="{{ __('community.new') }}"></span>@endif
+                        @if ($item['unread'])<span class="mt-1.5 size-2 shrink-0 rounded-full bg-accent" role="img" aria-label="{{ __('community.new') }}"></span>@endif
                     </span>
                     @if (filled($item['body']))<span class="mt-1 line-clamp-2 text-xs text-ink-muted">{{ $item['body'] }}</span>@endif
                     <time class="mt-1 block text-xs text-ink-subtle" datetime="{{ $item['created_at']->toIso8601String() }}">{{ $item['created_at']->locale('it')->diffForHumans() }}</time>

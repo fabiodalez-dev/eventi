@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -37,7 +38,7 @@ fun SavedCalendarActions(state: AppUiState) {
     val exportError = stringResource(R.string.calendar_export_error)
     val savedTitle = stringResource(R.string.calendar_saved_title)
     val context = LocalContext.current
-    val store = remember { LocalStore(context) }
+    val container = appContainer()
     val scope = rememberCoroutineScope()
     val token = state.session?.token
     var payload by remember(token) { mutableStateOf<String?>(null) }
@@ -46,7 +47,7 @@ fun SavedCalendarActions(state: AppUiState) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
         val body = payload
         payload = null
-        if (uri != null && body != null && store.readSession()?.token == token) scope.launch {
+        if (uri != null && body != null && container.session.value?.token == token) scope.launch {
             try {
                 withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(body.toByteArray(Charsets.UTF_8)) } }
                 message = exportDone
@@ -59,12 +60,12 @@ fun SavedCalendarActions(state: AppUiState) {
             scope.launch {
                 busy = true; message = ""
                 try {
-                    val body = if (token != null) ApiClient(store.installationId).get<ApiEnvelope<CalendarFilePayload>>("me/saved/calendar", token).data.ics
+                    val body = if (token != null) container.api.get<ApiEnvelope<CalendarFilePayload>>("me/saved/calendar", token).data.ics
                     else {
                         check(state.savedOccurrences.map { it.occurrenceId }.toSet() == state.savedIds)
                         SavedCalendarFile.render(state.savedOccurrences, BuildConfig.API_BASE_URL, savedTitle)
                     }
-                    check(store.readSession()?.token == token)
+                    check(container.session.value?.token == token)
                     payload = body
                     launcher.launch("incitta-salvati.ics")
                 } catch (e: CancellationException) { throw e }

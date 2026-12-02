@@ -7,91 +7,69 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import it.fabiodalez.incitta.data.*
-import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.serialization.json.JsonObject
 
+/** La conversazione di una richiesta. Rete, attese e messaggi stanno in `CarpoolChatViewModel`; qui resta quello che si vede e dove sta l'elenco. */
 @Composable
-internal fun CpChat(api:CarpoolApi,id:Long,onRequest:(Long)->Unit,onChanged:()->Unit) {
-    var data by remember(api,id){mutableStateOf<JsonObject?>(null)}
-    var messages by remember(api,id){mutableStateOf<List<JsonObject>>(emptyList())}
-    var text by remember(api,id){mutableStateOf("")}
-    var error by remember(api,id){mutableStateOf<String?>(null)}
-    var busy by remember{mutableStateOf(false)}
-    var previousAvailable by remember(api,id){mutableStateOf(true)}
-    var initial by remember(api,id){mutableStateOf(true)}
-    var pollRevision by remember(api,id){mutableIntStateOf(0)}
-    var read by remember(api,id){mutableLongStateOf(0)}
-    var reporting by remember(api,id){mutableStateOf<Long?>(null)}
+internal fun CpChat(model:CarpoolChatViewModel,onRequest:(Long)->Unit) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val messages=state.messages
+    val form=state.form
+    val busy=state.busy
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val list=rememberLazyListState()
-    val scope=rememberCoroutineScope()
-    suspend fun receive(before:Long?=null) {
-        val atEnd= !list.canScrollForward
-        val response=api.get("chats/$id?"+(if(before!=null)"before=$before" else "after=${messages.lastOrNull()?.number("id") ?: 0}")).obj("data")
-        data=response;pollRevision++
-        val rows=response.rows("messages")
-        if(before!=null || initial) previousAvailable=rows.size==50
-        messages=(messages+rows).distinctBy{it.number("id")}.sortedBy{it.number("id")}
-        if(before==null && (initial || atEnd) && messages.isNotEmpty()) {
-            initial=false
-            // A dedicated older-page item precedes messages.
-            list.scrollToItem(messages.size)
-        }
-    }
-    LaunchedEffect(api,id,lifecycle) {
+    /* La lettura periodica gira solo con la schermata in primo piano. */
+    LifecycleResumeEffect(model) {model.resumed();onPauseOrDispose {model.paused()}}
+    LaunchedEffect(model,list) {snapshotFlow {!list.canScrollForward}.collect(model::atEnd)}
+    LaunchedEffect(model,list,lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            var backoff=5_000L
-            while(isActive) {
-                try {receive();error=null;backoff=5_000L}
-                catch(e:CancellationException){throw e}
-                catch(e:Exception){error=requestFailureMessage(e);backoff=(backoff*2).coerceAtMost(60_000);if(e is ApiException && e.status in listOf(401,403,404)){data=null;messages=emptyList()}}
-                delay(backoff)
-            }
+            snapshotFlow {val last=state.messages.lastOrNull()?.id ?: 0L;if(!list.canScrollForward && list.layoutInfo.visibleItemsInfo.any{it.key==last}) last else 0L}
+                .distinctUntilChanged().collect(model::visible)
         }
     }
-    LaunchedEffect(api,id,lifecycle) {
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            snapshotFlow { (if(!list.canScrollForward && list.layoutInfo.visibleItemsInfo.any{it.key==messages.lastOrNull()?.number("id")}) messages.lastOrNull()?.number("id") ?: 0 else 0) to pollRevision }
-                .distinctUntilChanged().collect { (last, _) ->
-                    if(last>read) try {api.preferences(id,cpData("read_through_id" to last));read=last;onChanged()}
-                    catch(e:CancellationException){throw e}catch(_:Exception){ /* A later visible poll retries. */ }
-                }
-        }
+    /* L'ultima richiesta di scendere in fondo già eseguita. Salvata: dopo una rotazione non si riporta in fondo chi stava rileggendo più su. */
+    var followed by rememberSaveable {mutableIntStateOf(0)}
+    LaunchedEffect(state.toEnd) {
+        if(state.toEnd==followed) return@LaunchedEffect
+        followed=state.toEnd
+        // A dedicated older-page item precedes messages.
+        if(state.messages.isNotEmpty()) {if(state.animateToEnd) list.animateScrollToItem(state.messages.size) else list.scrollToItem(state.messages.size)}
     }
-    fun run(action:suspend ()->Unit) {if(busy)return;scope.launch{busy=true;error=null;try{action();onChanged()}catch(e:CancellationException){throw e}catch(e:Exception){error=requestFailureMessage(e)}finally{busy=false}}}
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        data?.let {row ->
-            Text(row.obj("offer").text("event_title"),style=MaterialTheme.typography.titleMedium)
-            cpLine(row.obj("offer").text("zone"),row.obj("offer").text("departure_label")).takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
-            CpButton("open_details"){onRequest(row.obj("ride").number("id"))}
-            var preferences by remember{mutableStateOf(false)}
-            TextButton(onClick={preferences=!preferences}){Text(cpText("chat_settings"))}
-            if(preferences){CpCheck("muted",row.flag("muted")){run{api.preferences(id,cpData("muted" to it));receive()}};CpCheck("archive_chat",row.flag("archived")){run{api.preferences(id,cpData("archived" to it));receive()}}}
+        state.data?.let {row ->
+            Text(row.offer.eventTitle,style=MaterialTheme.typography.titleMedium)
+            cpLine(row.offer.zone.orEmpty(),row.offer.departureLabel.orEmpty()).takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
+            CpButton("open_details"){onRequest(row.ride.id)}
+            TextButton(onClick={model.edit{it.copy(settingsOpen=!it.settingsOpen)}}){Text(cpText("chat_settings"))}
+            if(form.settingsOpen){CpCheck("muted",row.muted){model.mute(it)};CpCheck("archive_chat",row.archived){model.archive(it)}}
         }
         Text(cpText("chat_context"),style=MaterialTheme.typography.bodySmall)
-        error?.let{Text(it,color=MaterialTheme.colorScheme.error);CpButton("retry",!busy){run{receive()}}}
+        state.errors.general?.let{Text(it,color=MaterialTheme.colorScheme.error);CpButton("retry",!busy){model.retry()}}
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(vertical=12.dp)) {
-            item(key="older") {if(previousAvailable && messages.isNotEmpty()) CpButton("older",!busy){run{receive(messages.first().number("id"))}}}
-            items(messages,key={it.number("id")}) {message ->
-                Column(Modifier.fillMaxWidth(),horizontalAlignment=if(message.flag("mine"))androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start) {
+            item(key="older") {if(state.previousAvailable && messages.isNotEmpty()) CpButton("older",!busy){model.older()}}
+            items(messages,key={it.id}) {message ->
+                Column(Modifier.fillMaxWidth(),horizontalAlignment=if(message.mine)androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start) {
                     Column(Modifier.fillMaxWidth(.87f).background(MaterialTheme.colorScheme.surfaceVariant,ControlShape).padding(12.dp)) {
-                        Text(message.text("body"));Text(message.text("created_at"),style=MaterialTheme.typography.labelSmall)
-                        TextButton(onClick={reporting=message.number("id")}){Text(cpText("report"))}
+                        Text(message.body);Text(message.createdAt,style=MaterialTheme.typography.labelSmall)
+                        TextButton(onClick={model.startReport(message.id)}){Text(cpText("report"))}
                     }
                 }
             }
         }
-        if(data?.flag("writable")==true) {
-            OutlinedTextField(text,{if(it.length<=2000)text=it},label={Text(cpText("message"))},modifier=Modifier.fillMaxWidth(),maxLines=4,enabled=!busy)
-            CpButton("send",text.isNotBlank()&&!busy){run{api.change("chats/$id/send",cpData("body" to text.trim()));text="";receive();if(messages.isNotEmpty())list.animateScrollToItem(messages.size)}}
+        if(state.data?.writable==true) {
+            val refused=state.errors.field("message.body")
+            OutlinedTextField(form.text,{text->if(text.length<=2000)model.edit{it.copy(text=text)}},label={Text(cpText("message"))},modifier=Modifier.fillMaxWidth(),maxLines=4,enabled=!busy,
+                isError=refused!=null,supportingText=refused?.let{message->{Text(message)}})
+            CpButton("send",form.text.isNotBlank()&&!busy){model.send()}
         } else Text(cpText("chat_readonly"),modifier=Modifier.padding(vertical=12.dp))
     }
-    reporting?.let {messageId ->var body by remember(messageId){mutableStateOf("")};AlertDialog(onDismissRequest={if(!busy)reporting=null},title={Text(cpText("report"))},text={Column{CpField("details",body,2000,{body=it},true);error?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
-        confirmButton={CpButton("send",body.trim().length>=5&&!busy){run{api.change("reports",cpData("request_id" to data?.obj("ride")?.number("id"),"message_id" to messageId,"reason" to "harassment","body" to body.trim()));reporting=null}}},dismissButton={CpButton("back",!busy){reporting=null}})}
+    if(form.reporting!=null) AlertDialog(onDismissRequest={model.closeReport()},title={Text(cpText("report"))},text={Column{CpField("details",form.reportBody,2000,{body->model.edit{it.copy(reportBody=body)}},true,state.errors,"report.body");state.errors.general?.let{Text(it,color=MaterialTheme.colorScheme.error)}}},
+        confirmButton={CpButton("send",form.reportBody.trim().length>=5&&!busy){model.sendReport()}},dismissButton={CpButton("back",!busy){model.closeReport()}})
 }

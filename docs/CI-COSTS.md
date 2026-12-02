@@ -33,13 +33,20 @@ di selezione blocca i controlli anziché concedere un deploy.
 Le esecuzioni superate della stessa PR sono già annullate tramite concurrency.
 Non si annulla un rilascio attivo. PHPStan/Pint precedono Pest e Lighthouse:
 un errore di qualità evita i job costosi. L'audit npm gira una volta anziché tre.
-Gli aggiornamenti minor/patch sono raggruppati per ecosistema; le major restano
+Il job «Concorrenza e migrazioni» gira su main e nelle sole PR che toccano
+biglietti, check-in, sponsorizzazioni, passaggi, migrazioni o dipendenze PHP.
+Il workflow «Controlli notturni» (audit completi, mutazione, livello massimo,
+suite a seme casuale) usa anch'esso i runner standard, gratuiti per questo
+repository pubblico, una volta per notte.
+Gli aggiornamenti minor/patch sono raggruppati per ecosistema, con al massimo
+tre PR di Dependabot aperte per ecosistema (era una: bastava una PR ferma per
+bloccare tutte le altre); le major restano
 separate, salvo la toolchain Kotlin che va aggiornata insieme. ZXing 0.x resta
 separato perché un minor può cambiare il contratto. Nessun merge automatico.
 La configurazione non unisce automaticamente le PR già aperte.
 
 Verifica locale: `node --test .github/scripts/*.test.cjs` e
-`actionlint .github/workflows/ci.yml`.
+`actionlint .github/workflows/*.yml`.
 
 ## Valutazione del server SSH fabiodalez
 

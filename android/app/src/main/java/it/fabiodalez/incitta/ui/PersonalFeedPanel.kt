@@ -1,10 +1,10 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.AppUiState
@@ -17,8 +17,7 @@ internal fun PersonalFeedPanel(state: AppUiState, onOpen: (Occurrence) -> Unit, 
     val token = state.session?.token ?: return
     var visible by remember(token) { mutableStateOf(true) }
     if (!visible) return
-    val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     var dates by remember(token) { mutableStateOf(emptyList<Occurrence>()) }
     var error by remember(token) { mutableStateOf<String?>(null) }
     var retry by remember(token) { mutableIntStateOf(0) }

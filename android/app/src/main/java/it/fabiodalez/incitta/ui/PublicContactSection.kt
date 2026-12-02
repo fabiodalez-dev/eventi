@@ -1,11 +1,11 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -23,9 +23,8 @@ internal data class ContactBody(val message: String)
 
 @Composable
 internal fun PublicContactSection(type: String, slug: String, session: Session?, onLogin: () -> Unit) {
-    val context = LocalContext.current
     val uri = LocalUriHandler.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     val endpoint = "$type/${URLEncoder.encode(slug, "UTF-8")}/contact"
     var settings by remember(type, slug) { mutableStateOf<ContactSettings?>(null) }
     var message by rememberSaveable(type, slug, session?.user?.id) { mutableStateOf("") }

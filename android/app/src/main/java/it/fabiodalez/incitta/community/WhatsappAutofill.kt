@@ -7,7 +7,7 @@ import android.util.Log
 import com.whatsapp.otp.android.sdk.WhatsAppOtpHandler
 import com.whatsapp.otp.android.sdk.WhatsAppOtpIncomingIntentHandler
 import it.fabiodalez.incitta.BuildConfig
-import it.fabiodalez.incitta.data.LocalStore
+import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.WhatsappPendingRequest
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +19,25 @@ internal data class ReceivedWhatsappCode(val request: WhatsappPendingRequest, va
 /** Only a freshly received code, valid for this session and not yet shown in the form, takes the person to the WhatsApp screen. */
 internal fun shouldNavigateToWhatsapp(code: ReceivedWhatsappCode?, token: String?, now: Long): Boolean =
     token != null && code != null && !code.seen && code.request.validFor(token, now)
+
+/**
+ * Quello che l'invio e la conferma del codice chiedono al passaggio «con un
+ * tocco»: aprirlo prima di chiedere il codice, legarlo al codice spedito,
+ * chiuderlo. Nell'app è [PhoneWhatsappHandshake]; il ViewModel della
+ * community lo riceve dal costruttore, così non tiene un `Context`.
+ */
+internal interface WhatsappHandshake {
+    /** L'identificativo del passaggio aperto, o `null` se questo telefono non può riceverlo. */
+    fun begin(token: String): String?
+    fun bind(id: String, token: String, challengeId: String)
+    fun clear()
+}
+
+internal class PhoneWhatsappHandshake(private val context: Context) : WhatsappHandshake {
+    override fun begin(token: String): String? = WhatsappAutofill.begin(context, token)
+    override fun bind(id: String, token: String, challengeId: String) = WhatsappAutofill.bind(context, id, token, challengeId)
+    override fun clear() = WhatsappAutofill.clear(context)
+}
 
 /** The code stays in memory. Only an encrypted, expiring handshake is persisted. */
 internal object WhatsappAutofill {
@@ -33,14 +52,14 @@ internal object WhatsappAutofill {
             val handler = WhatsAppOtpHandler()
             if (!handler.isWhatsAppOtpHandshakeSupported(context)) return null
             val id = UUID.randomUUID()
-            LocalStore(context).writeWhatsappRequest(WhatsappPendingRequest(id.toString(), WhatsappPendingRequest.digest(token), System.currentTimeMillis()))
+            context.appContainer.store.writeWhatsappRequest(WhatsappPendingRequest(id.toString(), WhatsappPendingRequest.digest(token), System.currentTimeMillis()))
             handler.sendOtpIntentToWhatsApp(id, context)
             id.toString()
         }.getOrElse { clear(context); null }
     }
 
     fun bind(context: Context, id: String, token: String, challengeId: String) {
-        val store = LocalStore(context)
+        val store = context.appContainer.store
         val pending = store.readWhatsappRequest() ?: return
         if (pending.id != id || !pending.validFor(token, System.currentTimeMillis())) return
         if (runCatching { UUID.fromString(challengeId).toString() != challengeId }.getOrDefault(true)) return
@@ -56,9 +75,9 @@ internal object WhatsappAutofill {
             if (BuildConfig.DEBUG) logUntrusted(sender)
             if (!WhatsappSender.accepts(sender)) return false
         }
-        val store = LocalStore(context)
-        val session = store.readSession() ?: return false
-        val pending = store.readWhatsappRequest() ?: return false
+        val container = context.appContainer
+        val session = container.session.value ?: return false
+        val pending = container.store.readWhatsappRequest() ?: return false
         if (!pending.validFor(session.token, System.currentTimeMillis()) || incoming.value != null) return false
         val code = runCatching { WhatsAppOtpIncomingIntentHandler().getOtpCodeFromWhatsAppIntent(intent, pending.id) }.getOrNull() ?: return false
         if (!pending.accepts(intent.getStringExtra("request_id"), session.token, code, System.currentTimeMillis())) return false
@@ -83,7 +102,7 @@ internal object WhatsappAutofill {
     }
 
     fun clear(context: Context) {
-        LocalStore(context).clearWhatsappRequest()
+        context.appContainer.store.clearWhatsappRequest()
         discard()
     }
 

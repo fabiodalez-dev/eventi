@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Actions\Account\SaveOccurrenceForFollowers;
+use App\Enums\EventStatus;
 use App\Enums\OccurrenceStatus;
 use App\Models\Category;
 use App\Models\City;
@@ -12,6 +13,7 @@ use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\Venue;
 use App\Services\Notifications\NotificationScheduler;
+use App\Services\Sponsorship\GrantCampaigns;
 use App\Services\Ticketing\AvailabilityAlerts;
 use App\Support\ContentVersion;
 use Carbon\Carbon;
@@ -63,7 +65,19 @@ final class EventOccurrenceObserver
      */
     public function saved(EventOccurrence $occurrence): void
     {
-        $this->forgetCalendar($occurrence);
+        $event = $this->forgetCalendar($occurrence);
+
+        /*
+         * Una data spostata o rimessa in programma può rendere di nuovo
+         * sponsorizzabile un evento pubblicato che aveva solo date passate o
+         * annullate: se un'abilitazione automatica lo copre, la campagna
+         * nasce adesso. Una data **nuova** su un evento già pubblicato la
+         * raccoglie la riconciliazione oraria (`GrantCampaigns::reconcile`).
+         */
+        if ($event instanceof Event && $event->status === EventStatus::Published
+            && $occurrence->wasChanged(['status', 'starts_at', 'ends_at', 'effective_ends_at', 'deleted_at'])) {
+            DB::afterCommit(static fn () => app(GrantCampaigns::class)->syncEvent($event));
+        }
     }
 
     public function creating(EventOccurrence $occurrence): void
@@ -377,12 +391,14 @@ final class EventOccurrenceObserver
      * caricata: una serie generata a blocchi non deve pagare una query in più
      * per ogni data solo per sapere di quale città sia il calendario.
      */
-    private function forgetCalendar(EventOccurrence $occurrence): void
+    private function forgetCalendar(EventOccurrence $occurrence): ?Event
     {
         $event = $this->resolveEvent($occurrence);
 
         if ($event instanceof Event) {
             ContentVersion::bump((int) $event->city_id);
         }
+
+        return $event;
     }
 }

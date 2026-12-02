@@ -282,23 +282,20 @@ internal class ApplicationDrafts(
     companion object {
         const val MAX_AGE_MILLIS = 30L * 24 * 60 * 60 * 1000
         private const val DIRECTORY = "application-drafts"
-        @Volatile private var shared: ApplicationDrafts? = null
 
-        /** Le bozze dell'app: una sola istanza per processo, così modulo e accesso leggono lo stesso quaderno. */
-        fun of(context: android.content.Context): ApplicationDrafts = shared ?: synchronized(this) {
-            shared ?: run {
-                val app = context.applicationContext
-                val store = LocalStore(app)
-                ApplicationDrafts(
-                    object : DraftVault {
-                        override fun read(): String? = store.readApplicationDrafts()
-                        override fun write(value: String?) = store.writeApplicationDrafts(value)
-                    },
-                    CacheDraftFiles(File(app.cacheDir, DIRECTORY)),
-                    owner = { store.readSession()?.user?.id },
-                ).also { shared = it }
-            }
-        }
+        /**
+         * Le bozze dell'app, sopra il `LocalStore` e la cache del telefono. Le
+         * crea `AppContainer`, una volta: modulo e accesso leggono lo stesso
+         * quaderno.
+         */
+        fun create(store: LocalStore, cacheDir: File, owner: () -> Long?): ApplicationDrafts = ApplicationDrafts(
+            object : DraftVault {
+                override fun read(): String? = store.readApplicationDrafts()
+                override fun write(value: String?) = store.writeApplicationDrafts(value)
+            },
+            CacheDraftFiles(File(cacheDir, DIRECTORY)),
+            owner = owner,
+        )
     }
 }
 

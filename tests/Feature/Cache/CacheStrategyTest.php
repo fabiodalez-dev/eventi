@@ -19,19 +19,21 @@ use Illuminate\Support\Facades\Cookie as CookieJar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Cookie;
+use Tests\Support\TemporaryEnvironment;
 
 it('keeps the page cache alive for at least thirty minutes', function (): void {
-    putenv('PAGE_CACHE_TTL_MINUTES=5');
-    $_ENV['PAGE_CACHE_TTL_MINUTES'] = '5';
+    /* Con `putenv` e `$_ENV` il test leggeva il 30 di `.env` (da `$_SERVER`) e passava senza provare il minimo: vedi `TemporaryEnvironment`. */
+    $configuration = TemporaryEnvironment::with(
+        ['PAGE_CACHE_TTL_MINUTES' => '5'],
+        fn (): array => require base_path('config/page_cache.php'),
+    );
+    $sopraIlMinimo = TemporaryEnvironment::with(
+        ['PAGE_CACHE_TTL_MINUTES' => '45'],
+        fn (): array => require base_path('config/page_cache.php'),
+    );
 
-    try {
-        $configuration = require base_path('config/page_cache.php');
-
-        expect($configuration['ttl_minutes'])->toBe(30);
-    } finally {
-        putenv('PAGE_CACHE_TTL_MINUTES');
-        unset($_ENV['PAGE_CACHE_TTL_MINUTES']);
-    }
+    expect($configuration['ttl_minutes'])->toBe(30)
+        ->and($sopraIlMinimo['ttl_minutes'])->toBe(45);
 });
 
 /**

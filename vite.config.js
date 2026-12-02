@@ -10,10 +10,12 @@ export default defineConfig({
         laravel({
             // La mappa e il calendario hanno un pacchetto ciascuno: MapLibre
             // e Alpine non devono pesare sulle pagine che non li usano.
+            //
+            // `resources/css/map.css` non è più un ingresso: lo importa
+            // `map.js` insieme alla libreria, e nessuna vista lo dichiara.
             input: [
                 'resources/css/app.css',
                 'resources/js/app.js',
-                'resources/css/map.css',
                 'resources/js/map.js',
                 'resources/js/calendar.js',
                 'resources/js/comments.js',
@@ -36,6 +38,40 @@ export default defineConfig({
         }),
         tailwindcss(),
     ],
+    build: {
+        rolldownOptions: {
+            output: {
+                codeSplitting: {
+                    groups: [
+                        /*
+                         * GSAP ha un file suo, e dentro c'è solo GSAP.
+                         *
+                         * Lasciato decidere al bundler, il nucleo di GSAP era
+                         * finito nello stesso file dei moduli che `app.js` e
+                         * `map.js` hanno in comune: per avere dieci righe sul
+                         * conteggio delle sponsorizzazioni ogni pagina
+                         * scaricava trenta kilobyte di animazioni prima di
+                         * potersi dire pronta. Con un gruppo dichiarato nessun
+                         * modulo nostro può più finirci accanto, e il file
+                         * cambia nome solo quando cambia la versione di GSAP:
+                         * resta nella cache del browser da un rilascio
+                         * all'altro.
+                         *
+                         * Flip e le sue matrici restano fuori: servono solo al
+                         * riordino dei risultati e si scaricano a richiesta.
+                         *
+                         * Che GSAP stia fuori dal percorso critico non lo
+                         * garantisce questo gruppo ma chi lo importa — sempre
+                         * con `import()`, da `motion-loader.js` — e lo
+                         * verifica `tests/Feature/Web/BuildChunksTest.php` sul
+                         * manifest.
+                         */
+                        { name: 'gsap', test: /[\\/]node_modules[\\/]gsap[\\/](?!Flip|utils[\\/])/ },
+                    ],
+                },
+            },
+        },
+    },
     server: {
         watch: {
             ignored: ['**/storage/framework/views/**'],

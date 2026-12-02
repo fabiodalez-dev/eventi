@@ -22,6 +22,27 @@ use RuntimeException;
  */
 final class ImportException extends RuntimeException
 {
+    /** Vero solo per `alreadyRunning()`: non è un guasto della sorgente, è un'altra lettura in corso. */
+    private bool $alreadyRunning = false;
+
+    /**
+     * La stessa sorgente è già in lettura in un altro processo: questa
+     * esecuzione non parte, e non lascia traccia sulla sorgente perché non è
+     * andato storto niente.
+     */
+    public static function alreadyRunning(): self
+    {
+        $exception = new self(__('import.errors.already_running'));
+        $exception->alreadyRunning = true;
+
+        return $exception;
+    }
+
+    public function isAlreadyRunning(): bool
+    {
+        return $this->alreadyRunning;
+    }
+
     public static function noDriver(string $type): self
     {
         return new self(__('import.errors.no_driver', ['type' => $type]));

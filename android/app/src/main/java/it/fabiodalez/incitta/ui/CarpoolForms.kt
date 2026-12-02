@@ -6,75 +6,97 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.data.*
-import kotlinx.serialization.json.*
-import java.net.URLEncoder
+import it.fabiodalez.incitta.ui.management.common.FormErrors
 
+/*
+ * I moduli dentro le schermate dei passaggi. Nessuno tiene più il suo stato:
+ * i valori arrivano dal ViewModel della schermata (che li conserva nello
+ * stato salvato) e ogni modifica torna a lui.
+ */
+
+/** Chiedere un posto su un'offerta: i posti (con gli accompagnatori), la tappa, una nota. */
 @Composable
-internal fun CpRequestForm(offer: JsonObject,busy: Boolean,submit:(JsonObject)->Unit) {
-    var seats by remember{mutableIntStateOf(1)};var adult by remember{mutableStateOf(false)};var note by remember{mutableStateOf("")};var stop by remember{mutableIntStateOf(-1)}
-    Text(cpText("request_help"));CpSeats(seats,{seats=it},offer.number("available").toInt().coerceIn(1,8));Text(cpText("group_help"),style=MaterialTheme.typography.bodySmall)
-    if(seats>1) CpCheck("companions",adult){adult=it}
-    val stops=(offer["stops"] as? JsonArray)?.map {it.jsonPrimitive.content}.orEmpty()
-    if(stops.isNotEmpty()) {
-        Text(cpText("stop_select"));Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(stop==-1,{stop=-1});Text(cpText("origin"))}
-        stops.forEachIndexed {i,label->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(stop==i,{stop=i});Text(label)}}
+internal fun CpRequestForm(offer: RideOffer,seat: CarpoolSeatForm,busy: Boolean,errors: FormErrors,change:((CarpoolSeatForm)->CarpoolSeatForm)->Unit,submit:()->Unit) {
+    Text(cpText("request_help"));CpSeats(seat.seats,{seats->change{it.copy(seats=seats)}},offer.available.coerceIn(1,8));Text(cpText("group_help"),style=MaterialTheme.typography.bodySmall)
+    CpFieldError(errors,"seat.seats")
+    if(seat.seats>1) { CpCheck("companions",seat.adult){adult->change{it.copy(adult=adult)}}; CpFieldError(errors,"seat.companions_adult") }
+    if(offer.stops.isNotEmpty()) {
+        Text(cpText("stop_select"));Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(seat.stop==-1,{change{it.copy(stop=-1)}});Text(cpText("origin"))}
+        offer.stops.forEachIndexed {i,label->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){RadioButton(seat.stop==i,{change{it.copy(stop=i)}});Text(label)}}
+        CpFieldError(errors,"seat.stop_index")
     }
-    CpField("note",note,500,{note=it},true)
-    CpButton("request",!busy && (seats==1 || adult)){submit(cpData("offer_id" to offer.number("id"),"revision" to offer.number("revision"),"seats" to seats,"companions_adult" to adult,"note" to note,"stop_index" to stop.takeIf {it>=0}))}
+    CpField("note",seat.note,500,{note->change{it.copy(note=note)}},true,errors,"seat.note")
+    CpButton("request",!busy && (seat.seats==1 || seat.adult),submit)
 }
 
+/** Una richiesta di posto con quello che chi guarda può farne: decidere, ritirarla, ridurre i posti, aprire la conversazione. */
 @Composable
-internal fun CpRide(ride: JsonObject,busy: Boolean,navigate:(String)->Unit,mutate:(String,JsonObject)->Unit) {
-    HorizontalDivider();Text(ride.obj("requester").text("name"),style=MaterialTheme.typography.titleMedium);Text(cpText("requested_seats","count" to ride.number("seats")));Text(ride.text("status_label"));ride.text("note").takeIf{it.isNotBlank()}?.let{Text(it)}
-    if(ride.flag("can_decide")) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {listOf("accept","decline").forEach {action->CpButton(action,!busy){mutate("actions/$action",cpData("request_id" to ride.number("id")))}}}
-    if(ride.flag("can_withdraw")) {
-        var confirm by remember {mutableStateOf(false)}
-        CpButton("withdraw",!busy){confirm=true}
-        if(confirm) AlertDialog(onDismissRequest={confirm=false},text={Text(cpText("confirm_withdraw"))},confirmButton={CpButton("withdraw",!busy){confirm=false;mutate("actions/withdraw",cpData("request_id" to ride.number("id")))}},dismissButton={CpButton("back"){confirm=false}})
-        if(ride.text("status")=="accepted" && ride.number("seats")>1) {var seats by remember(ride.number("seats")){mutableIntStateOf(ride.number("seats").toInt()-1)};CpSeats(seats,{seats=it},ride.number("seats").toInt()-1);CpButton("reduce",!busy){mutate("actions/reduce",cpData("request_id" to ride.number("id"),"seats" to seats))}}
+internal fun CpRide(ride: RideRequestItem,state: CarpoolUi<CarpoolRidePage, CarpoolRideForm>,model: CarpoolRideViewModel,navigate:(String)->Unit) {
+    val busy=state.busy
+    val form=state.form
+    HorizontalDivider();Text(ride.requester.name,style=MaterialTheme.typography.titleMedium);Text(cpText("requested_seats","count" to ride.seats));Text(ride.statusLabel);ride.note?.takeIf{it.isNotBlank()}?.let{Text(it)}
+    if(ride.canDecide) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {listOf("accept","decline").forEach {action->CpButton(action,!busy){model.decide(ride.id,action=="accept")}}}
+    if(ride.canWithdraw) {
+        CpButton("withdraw",!busy){model.edit{it.copy(withdrawAsk=ride.id)}}
+        if(form.withdrawAsk==ride.id) AlertDialog(onDismissRequest={model.edit{it.copy(withdrawAsk=null)}},text={Text(cpText("confirm_withdraw"))},confirmButton={CpButton("withdraw",!busy){model.withdraw(ride.id)}},dismissButton={CpButton("back"){model.edit{it.copy(withdrawAsk=null)}}})
+        if(ride.status=="accepted" && ride.seats>1) {val seats=form.reduce[ride.id] ?: (ride.seats-1);CpSeats(seats,{value->model.edit{it.copy(reduce=it.reduce+(ride.id to value))}},ride.seats-1);CpFieldError(state.errors,"ride.seats");CpButton("reduce",!busy){model.reduce(ride.id,seats)}}
     }
-    if(ride.number("chat_id")>0) CpButton("open_chat"){navigate("chats/${ride.number("chat_id")}")}
-    CpButton("open_details"){navigate("requests/${ride.number("id")}")}
+    if((ride.chatId ?: 0)>0) CpButton("open_chat"){navigate("chats/${ride.chatId}")}
+    CpButton("open_details"){navigate("requests/${ride.id}")}
 }
 
+/** La recensione del passeggero a viaggio fatto: prima la conferma di aver viaggiato, poi voto e testo. */
 @Composable
-internal fun CpRideReview(ride: JsonObject,busy: Boolean,submit:(String,JsonObject)->Unit) {
+internal fun CpRideReview(ride: RideRequestItem,state: CarpoolUi<CarpoolRidePage, CarpoolRideForm>,model: CarpoolRideViewModel) {
+    val busy=state.busy
+    val review=state.form.review
+    fun change(update:(CarpoolReviewForm)->CarpoolReviewForm)=model.edit{it.copy(review=update(it.review))}
     Text(cpText("reviews.title"),style=MaterialTheme.typography.titleLarge);Text(cpText("reviews.optional"))
-    if(ride.text("passenger_confirmed_at").isBlank()) {var confirm by remember{mutableStateOf(false)};CpCheck("reviews.confirm_label",confirm){confirm=it};CpButton("reviews.confirm",confirm&&!busy){submit("confirm",cpData("confirm" to true))}}
+    if(ride.passengerConfirmedAt.isNullOrBlank()) {CpCheck("reviews.confirm_label",review.confirm){confirm->change{it.copy(confirm=confirm)}};CpFieldError(state.errors,"review.confirm");CpButton("reviews.confirm",review.confirm&&!busy){model.review("confirm")}}
     else {
-        val review=ride.obj("review");var rating by remember(ride.number("review_revision")){mutableIntStateOf(review.number("rating").toInt())};var body by remember(ride.number("review_revision")){mutableStateOf(review.text("body"))}
         Text(cpText("reviews.confirmed"));Text(cpText("reviews.verified_only"),style=MaterialTheme.typography.bodySmall)
-        Text(cpText("reviews.rating"));Row { (1..5).forEach {star -> TextButton(onClick={rating=star},modifier=Modifier.weight(1f).heightIn(min=48.dp),enabled=!busy){Text(if(star<=rating)"★" else "☆",style=MaterialTheme.typography.headlineSmall)} } }
-        CpField("reviews.body",body,1000,{body=it},true)
-        CpButton("reviews.save",rating in 1..5&&!busy){submit("save",cpData("rating" to rating,"body" to body,"revision" to ride.number("review_revision")))}
-        if(review.number("id")>0) {var confirm by remember{mutableStateOf(false)};CpButton("reviews.remove",!busy){confirm=true};if(confirm)AlertDialog(onDismissRequest={confirm=false},text={Text(cpText("reviews.remove_confirm"))},confirmButton={CpButton("reviews.remove",!busy){confirm=false;submit("remove",cpData("revision" to ride.number("review_revision")))}},dismissButton={CpButton("back"){confirm=false}})}
+        Text(cpText("reviews.rating"));Row { (1..5).forEach {star -> TextButton(onClick={change{it.copy(rating=star)}},modifier=Modifier.weight(1f).heightIn(min=48.dp),enabled=!busy){Text(if(star<=review.rating)"★" else "☆",style=MaterialTheme.typography.headlineSmall)} } }
+        CpFieldError(state.errors,"review.rating")
+        CpField("reviews.body",review.body,1000,{body->change{it.copy(body=body)}},true,state.errors,"review.body")
+        CpButton("reviews.save",review.rating in 1..5&&!busy){model.review("save")}
+        if((ride.review?.id ?: 0)>0) {CpButton("reviews.remove",!busy){change{it.copy(removeAsk=true)}};if(review.removeAsk)AlertDialog(onDismissRequest={change{it.copy(removeAsk=false)}},text={Text(cpText("reviews.remove_confirm"))},confirmButton={CpButton("reviews.remove",!busy){model.review("remove")}},dismissButton={CpButton("back"){change{it.copy(removeAsk=false)}}})}
     }
 }
 
+/** Una segnalazione alla redazione. `key` dice su che cosa («offer», «request», «review:8»): ogni cosa ha il suo modulo. */
 @Composable
-internal fun CpReport(target:JsonObject,busy:Boolean,submit:(JsonObject)->Unit) {
-    var open by remember{mutableStateOf(false)};CpButton("report"){open=!open}
-    if(open) {var reason by remember{mutableStateOf("other")};var body by remember{mutableStateOf("")};CpChoice("reason",reason,listOf("money","safety","harassment","no_show","accessibility","other").map {it to "reasons.$it"}){reason=it};CpField("details",body,2000,{body=it},true);CpButton("send",body.trim().length>=10&&!busy){submit(buildJsonObject{target.forEach{(k,v)->put(k,v)};put("reason",reason);put("body",body.trim())})}}
+internal fun <D : Any, F : Any> CpReport(key:String,state:CarpoolUi<D, F>,model:CarpoolPageViewModel<D, F>,send:()->Unit) {
+    val form=state.reports[key] ?: CarpoolReportForm()
+    CpButton("report"){model.report(key){it.copy(open=!it.open)}}
+    if(form.open) {CpChoice("reason",form.reason,listOf("money","safety","harassment","no_show","accessibility","other").map {it to "reasons.$it"}){reason->model.report(key){it.copy(reason=reason)}};CpFieldError(state.errors,"report:$key.reason");CpField("details",form.body,2000,{body->model.report(key){it.copy(body=body)}},true,state.errors,"report:$key.body");CpButton("send",form.body.trim().length>=10&&!state.busy,send)}
 }
 
+/** Com'è andato il viaggio: un riscontro per la redazione, non una recensione. */
 @Composable
-internal fun CpFeedback(ride:JsonObject,busy:Boolean,submit:(JsonObject)->Unit) {
-    var open by remember{mutableStateOf(false)};CpButton("feedback"){open=!open}
-    if(open) {Text(cpText("feedback_help"));var kind by remember{mutableStateOf("travelled")};var body by remember{mutableStateOf("")};CpChoice("feedback",kind,listOf("travelled","withdrew","no_show","problem").map{it to "RideFeedbackKind.$it"}){kind=it};CpField("note",body,1000,{body=it},true);CpButton("send",!busy){submit(cpData("request_id" to ride.number("id"),"kind" to kind,"body" to body))}}
+internal fun CpFeedback(state: CarpoolUi<CarpoolRidePage, CarpoolRideForm>,model: CarpoolRideViewModel) {
+    val feedback=state.form.feedback
+    fun change(update:(CarpoolFeedbackForm)->CarpoolFeedbackForm)=model.edit{it.copy(feedback=update(it.feedback))}
+    CpButton("feedback"){change{it.copy(open=!it.open)}}
+    if(feedback.open) {Text(cpText("feedback_help"));CpChoice("feedback",feedback.kind,listOf("travelled","withdrew","no_show","problem").map{it to "RideFeedbackKind.$it"}){kind->change{it.copy(kind=kind)}};CpFieldError(state.errors,"feedback.kind");CpField("note",feedback.body,1000,{body->change{it.copy(body=body)}},true,state.errors,"feedback.body");CpButton("send",!state.busy){model.sendFeedback()}}
 }
 
+/** I filtri sull'elenco dei passaggi di una data: «Filtra» apre lo stesso elenco su un indirizzo con i filtri. */
 @Composable
-internal fun CpFilters(submit:(String)->Unit) {
-    var zone by remember{mutableStateOf("")};var leg by remember{mutableStateOf("all")};var seats by remember{mutableIntStateOf(1)};var accessibility by remember{mutableStateOf("not_specified")};var sort by remember{mutableStateOf("departure")}
-    CpField("zone",zone,120,{zone=it});CpChoice("seek",leg,listOf("all" to "all")+cpLegs){leg=it};CpSeats(seats,{seats=it});CpChoice("accessibility",accessibility,cpAccessibility){accessibility=it};CpChoice("sort",sort,listOf("departure" to "sort_departure","recent" to "sort_recent")){sort=it}
-    CpButton("filter"){submit("zone=${URLEncoder.encode(zone,"UTF-8")}&seats=$seats&accessibility=$accessibility&sort=$sort"+if(leg=="all")"" else "&leg=$leg")}
+internal fun CpFilters(filter: CarpoolFilterForm,change:((CarpoolFilterForm)->CarpoolFilterForm)->Unit,submit:()->Unit) {
+    CpField("zone",filter.zone,120,{zone->change{it.copy(zone=zone)}});CpChoice("seek",filter.leg,listOf("all" to "all")+cpLegs){leg->change{it.copy(leg=leg)}};CpSeats(filter.seats,{seats->change{it.copy(seats=seats)}});CpChoice("accessibility",filter.accessibility,cpAccessibility){accessibility->change{it.copy(accessibility=accessibility)}};CpChoice("sort",filter.sort,listOf("departure" to "sort_departure","recent" to "sort_recent")){sort->change{it.copy(sort=sort)}}
+    CpButton("filter",action=submit)
 }
 
+/** La ricerca da salvare per una data: chi cerca un passaggio viene avvisato quando ne compare uno adatto. */
 @Composable
-internal fun CpSearch(data:JsonObject,busy:Boolean,submit:(JsonObject)->Unit) {
-    var open by remember{mutableStateOf(false)};CpButton("search_create"){open=!open}
-    if(open) {var leg by remember{mutableStateOf("outbound")};var zone by remember{mutableStateOf("")};var seats by remember{mutableIntStateOf(1)};var access by remember{mutableStateOf("not_specified")};var earliest by remember{mutableStateOf(cpLocal(data.text("starts_at"),data.text("timezone")))};var latest by remember{mutableStateOf(cpLocal(data.text("ends_at"),data.text("timezone")))};var public by remember{mutableStateOf(false)};var alerts by remember{mutableStateOf(true)}
-        CpChoice("seek",leg,cpLegs){leg=it};CpField("zone",zone,120,{zone=it});CpSeats(seats,{seats=it});CpChoice("accessibility",access,cpAccessibility){access=it};CpDateTime("earliest",earliest){earliest=it};CpDateTime("latest",latest){latest=it};CpCheck("search_public",public){public=it};CpCheck("search_create",alerts){alerts=it}
-        CpButton("save",!busy && earliest.isNotBlank() && latest.isNotBlank()){submit(cpData("occurrence_id" to data.number("occurrence_id"),"leg" to leg,"zone" to zone,"seats" to seats,"accessibility" to access,"earliest_at" to earliest,"latest_at" to latest,"is_public" to public,"alerts_enabled" to alerts))}
+internal fun CpSearch(state: CarpoolUi<CarpoolDatesPage, CarpoolDatesForm>,model: CarpoolDatesViewModel) {
+    val search=state.form.search
+    val errors=state.errors
+    fun change(update:(CarpoolSearchForm)->CarpoolSearchForm)=model.edit{it.copy(search=update(it.search))}
+    CpButton("search_create"){model.edit{it.copy(searchOpen=!it.searchOpen)}}
+    if(state.form.searchOpen) {
+        CpChoice("seek",search.leg,cpLegs){leg->change{it.copy(leg=leg)}};CpFieldError(errors,"search.leg");CpField("zone",search.zone,120,{zone->change{it.copy(zone=zone)}},errors=errors,field="search.zone");CpSeats(search.seats,{seats->change{it.copy(seats=seats)}});CpFieldError(errors,"search.seats");CpChoice("accessibility",search.accessibility,cpAccessibility){accessibility->change{it.copy(accessibility=accessibility)}};CpFieldError(errors,"search.accessibility")
+        CpDateTime("earliest",search.earliest.orEmpty()){earliest->change{it.copy(earliest=earliest)}};CpFieldError(errors,"search.earliest_at");CpDateTime("latest",search.latest.orEmpty()){latest->change{it.copy(latest=latest)}};CpFieldError(errors,"search.latest_at");CpCheck("search_public",search.public){public->change{it.copy(public=public)}};CpCheck("search_create",search.alerts){alerts->change{it.copy(alerts=alerts)}}
+        CpButton("save",!state.busy && !search.earliest.isNullOrBlank() && !search.latest.isNullOrBlank()){model.saveSearch()}
     }
 }

@@ -1,9 +1,12 @@
 name: Play bundle
 
+# Solo a mano (Actions → Play bundle → Run workflow, dal ramo main). Partiva a
+# ogni push su main che toccava android/ ed è fallito 49 volte su 49 da
+# settembre: 41 volte perché i segreti della firma non sono mai stati caricati,
+# le altre 8 prima, a test e lint, per errori che nessuna PR vedeva. Test e
+# lint ora girano in ogni PR, nel job Android di ci.yml; qui resta il bundle
+# firmato, che serve soltanto quando si prepara un invio a Play.
 on:
-  push:
-    branches: [main]
-    paths: ['android/**', 'resources/fonts/**', '.github/workflows/play-bundle.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +30,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Prima dei sei minuti di test: senza questi tre segreti dell'ambiente
+      # play-internal il bundle non si può firmare, ed è meglio saperlo subito.
+      - name: I segreti della firma ci sono
+        env:
+          UPLOAD_KEY_BASE64: ${{ secrets.PLAY_UPLOAD_KEY_BASE64 }}
+          INCITTA_UPLOAD_PASSWORD: ${{ secrets.PLAY_UPLOAD_PASSWORD }}
+          FIREBASE_CONFIG: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          missing=0
+          [ -n "$UPLOAD_KEY_BASE64" ] || { echo "::error::Manca il segreto PLAY_UPLOAD_KEY_BASE64 (ambiente play-internal)"; missing=1; }
+          [ -n "$INCITTA_UPLOAD_PASSWORD" ] || { echo "::error::Manca il segreto PLAY_UPLOAD_PASSWORD (ambiente play-internal)"; missing=1; }
+          [ -n "$FIREBASE_CONFIG" ] || { echo "::error::Manca il segreto ANDROID_GOOGLE_SERVICES_JSON (ambiente play-internal)"; missing=1; }
+          exit "$missing"
       - name: Test e lint senza credenziali
         working-directory: android
         run: ./gradlew testReleaseUnitTest lintRelease --no-daemon --no-configuration-cache

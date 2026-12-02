@@ -6,14 +6,14 @@ use App\Models\User;
 use App\Services\Carpool\CarpoolService;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
-uses(TestCase::class)->beforeEach(function (): void {
-    // This file is executed alone, against its dedicated MariaDB database.
-    expect(config('database.connections.mysql.database'))->toBe('eventi_test_carpool_race');
-    $this->artisan('migrate:fresh', ['--force' => true])->assertSuccessful();
+/* Le tabelle si svuotano fra un test e l'altro invece di ricreare lo schema:
+   i processi lanciati devono vedere righe vere, fuori da ogni transazione. */
+uses(TestCase::class, DatabaseTruncation::class)->beforeEach(function (): void {
     cpSetup($this);
 })->afterEach(function (): void {
     Carbon::setTestNow();
@@ -30,12 +30,7 @@ function carpoolRace(array $commands): array
     $pipes = [];
     $output = [];
     $errors = [];
-    $environment = array_merge(getenv(), [
-        'APP_ENV' => 'testing', 'DB_CONNECTION' => 'mysql', 'DB_DATABASE' => config('database.connections.mysql.database'),
-        'DB_HOST' => config('database.connections.mysql.host'), 'DB_PORT' => (string) config('database.connections.mysql.port'),
-        'DB_USERNAME' => config('database.connections.mysql.username'), 'DB_PASSWORD' => config('database.connections.mysql.password') ?? '',
-        'CACHE_STORE' => 'array', 'SESSION_DRIVER' => 'array', 'QUEUE_CONNECTION' => 'sync', 'TELESCOPE_ENABLED' => 'false',
-    ]);
+    $environment = array_merge(getenv(), concurrencyWorkerEnvironment());
     foreach ($commands as $i => $command) {
         $processes[$i] = proc_open([PHP_BINARY, base_path('tests/Support/carpool-race-worker.php'), json_encode($command, JSON_THROW_ON_ERROR)],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$i], base_path(), $environment);

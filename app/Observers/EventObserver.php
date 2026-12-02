@@ -12,10 +12,12 @@ use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Services\Media\OpenGraphImage;
 use App\Services\Notifications\NotificationScheduler;
+use App\Services\Sponsorship\GrantCampaigns;
 use App\Support\ContentVersion;
 use App\Support\Redirect\RegistroRedirect;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * `business_date` ed `effective_ends_at` dipendono dalla categoria dell'evento
@@ -86,6 +88,24 @@ final class EventObserver
     public function saved(Event $event): void
     {
         ContentVersion::bump((int) $event->city_id);
+
+        /*
+         * Un evento che **diventa** pubblicato (`PublishEventAction`, la
+         * moderazione, la pubblicazione programmata), o che da pubblicato
+         * passa a un altro locale o a un altro organizzatore, può rientrare
+         * in un'abilitazione automatica: la sua campagna nasce qui e non al
+         * prossimo giro dello scheduler. Dopo il commit, come il numero di
+         * versione qui sopra.
+         *
+         * Solo i passaggi, non la creazione (alla creazione `wasChanged()` è
+         * falso): un evento che nasce pubblicato non ha ancora date, quindi
+         * non è sponsorizzabile. L'import, che le scrive subito dopo, chiama
+         * la stessa sincronizzazione da sé.
+         */
+        if ($event->status === EventStatus::Published
+            && $event->wasChanged(['status', 'venue_id', 'organizer_id', 'deleted_at'])) {
+            DB::afterCommit(static fn () => app(GrantCampaigns::class)->syncEvent($event));
+        }
     }
 
     public function deleted(Event $event): void

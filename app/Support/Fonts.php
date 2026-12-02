@@ -29,6 +29,56 @@ use Throwable;
 final class Fonts
 {
     /**
+     * I caratteri da annunciare nell'intestazione, per il tema della pagina.
+     *
+     * Manrope serve sempre. Il carattere dei titoli dipende dal tema: Archivo
+     * nello scuro, Bricolage Grotesque nel chiaro. Quando il tema è noto al
+     * server — la scelta del profilo, o il cookie `incitta_appearance` — si
+     * annuncia quello solo.
+     *
+     * **Alla prima visita il tema non è noto**: lo decide il browser, dal
+     * sistema, con lo script in testa alla pagina. Prima se ne annunciava
+     * soltanto Manrope, e il carattere dei titoli — che con `font-display:
+     * block` tiene i titoli invisibili finché non arriva — partiva solo dopo
+     * la lettura del foglio di stile: tre viaggi di rete in fila proprio
+     * nella visita in cui niente è ancora in cache. Ora si annunciano tutti e
+     * due, ciascuno con il `media` del tema a cui serve: il browser scarica
+     * quello che corrisponde al proprio sistema e ignora l'altro. La stessa
+     * pagina vale per chiunque, quindi può stare nella cache di pagina.
+     *
+     * Il `media` segue il sistema, non la memoria locale: chi ha perso il
+     * cookie ma conserva nel browser una scelta diversa dal sistema riceve,
+     * per quella sola pagina, l'annuncio del carattere sbagliato. Lo script
+     * rimette il cookie e dalla pagina successiva il tema è di nuovo noto.
+     *
+     * @return list<array{href: string, media: string|null}>
+     */
+    public static function preloads(?string $theme): array
+    {
+        $families = match ($theme) {
+            'dark' => ['manrope' => null, 'archivo' => null],
+            'light' => ['manrope' => null, 'bricolage' => null],
+            default => [
+                'manrope' => null,
+                'archivo' => '(prefers-color-scheme: dark)',
+                'bricolage' => '(prefers-color-scheme: light)',
+            ],
+        };
+
+        $preloads = [];
+
+        foreach ($families as $family => $media) {
+            $href = self::latin($family);
+
+            if ($href !== null) {
+                $preloads[] = ['href' => $href, 'media' => $media];
+            }
+        }
+
+        return $preloads;
+    }
+
+    /**
      * Il percorso del carattere latino, o `null` se la build non lo contiene.
      *
      * Torna `null` invece di sollevare: se un domani il pacchetto cambia il

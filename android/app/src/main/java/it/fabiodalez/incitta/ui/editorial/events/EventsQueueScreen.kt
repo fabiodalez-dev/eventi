@@ -63,6 +63,7 @@ internal fun EventsQueueScreen(
     val exported by viewModel.exported.collectAsStateWithLifecycle()
     val copy by viewModel.openCopy.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val exportChooser = stringResource(R.string.editorial_events_export_chooser)
     var pending by remember { mutableStateOf<Pair<EditorialEventRow, String>?>(null) }
     var confirmBulk by remember { mutableStateOf(false) }
     LaunchedEffect(copy) { copy?.let { viewModel.consumeCopy(); onOpen(it) } }
@@ -96,11 +97,11 @@ internal fun EventsQueueScreen(
         },
         onExport = { viewModel.export(context.cacheDir) },
         onShareExport = {
-            exported?.let { SharedFiles.share(context, it.file, it.mime, context.getString(R.string.editorial_events_export_chooser)) }
+            exported?.let { SharedFiles.share(context, it.file, it.mime, exportChooser) }
             viewModel.consumeExport()
         },
         onOpenExport = {
-            exported?.let { SharedFiles.open(context, it.file, it.mime, context.getString(R.string.editorial_events_export_chooser)) }
+            exported?.let { SharedFiles.open(context, it.file, it.mime, exportChooser) }
             viewModel.consumeExport()
         },
         onDeleteSelected = { confirmBulk = true },
@@ -118,7 +119,7 @@ internal fun EventsQueueScreen(
         )
     }
     if (confirmBulk) {
-        val template = context.getString(R.string.editorial_events_bulk_done)
+        val template = stringResource(R.string.editorial_events_bulk_done)
         ConfirmDialog(
             title = stringResource(R.string.editorial_events_bulk_title, selection.size),
             text = stringResource(R.string.editorial_events_bulk_text),

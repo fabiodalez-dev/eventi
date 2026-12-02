@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class LocalStore(private val context: Context) {
+internal class LocalStore(private val context: Context) : AppStorage, CarpoolPendings {
     private val prefs = context.getSharedPreferences("incitta", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -24,17 +24,17 @@ class LocalStore(private val context: Context) {
             prefs.edit { putString(KEY_INSTALLATION, it) }
         }
 
-    fun guestAppearance(): String {
+    override fun guestAppearance(): String {
         val saved = prefs.getString("guest_appearance", null)
         if (saved == "light" || saved == "dark") return saved
         val dark = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
         return (if (dark) "dark" else "light").also(::setGuestAppearance)
     }
-    fun setGuestAppearance(value: String) { prefs.edit { putString("guest_appearance", value) } }
+    override fun setGuestAppearance(value: String) { prefs.edit { putString("guest_appearance", value) } }
 
     /* L'ultima vista degli elenchi usata su questo dispositivo, anche da ospite. */
-    fun cardLayout(): String? = prefs.getString("card_layout", null)?.takeIf { it in CARD_LAYOUTS }
-    fun setCardLayout(value: String) { prefs.edit { putString("card_layout", value) } }
+    override fun cardLayout(): String? = prefs.getString("card_layout", null)?.takeIf { it in CARD_LAYOUTS }
+    override fun setCardLayout(value: String) { prefs.edit { putString("card_layout", value) } }
 
     fun rememberedPosition(): RememberedPosition? {
         val raw = prefs.getString("remembered_position", null) ?: return null
@@ -53,16 +53,16 @@ class LocalStore(private val context: Context) {
     fun nearbyRadius(): Int = prefs.getInt("nearby_radius", 5).takeIf { it == 5 || it == 10 } ?: 5
     fun setNearbyRadius(value: Int) { if (value == 5 || value == 10) prefs.edit { putInt("nearby_radius", value) } }
 
-    fun writeMagicVerifier(value: String) {
+    override fun writeMagicVerifier(value: String) {
         prefs.edit { putString("magic_verifier", encrypt(value)); putLong("magic_requested_at", System.currentTimeMillis()) }
     }
 
-    fun readMagicVerifier(): String? {
+    override fun readMagicVerifier(): String? {
         if (System.currentTimeMillis() - prefs.getLong("magic_requested_at", 0) > 15 * 60 * 1000) return null
         return prefs.getString("magic_verifier", null)?.let { runCatching { decrypt(it) }.getOrNull() }
     }
 
-    fun clearMagicVerifier() { prefs.edit { remove("magic_verifier"); remove("magic_requested_at") } }
+    override fun clearMagicVerifier() { prefs.edit { remove("magic_verifier"); remove("magic_requested_at") } }
 
     internal fun writeWhatsappRequest(request: WhatsappPendingRequest) {
         prefs.edit(commit = true) { putString("whatsapp_handshake", encrypt(json.encodeToString(request))) }
@@ -74,10 +74,10 @@ class LocalStore(private val context: Context) {
 
     internal fun clearWhatsappRequest() { prefs.edit(commit = true) { remove("whatsapp_handshake") } }
 
-    internal fun writeCarpoolPending(command: CarpoolPending) { writeCarpoolPendings((readCarpoolPendings().filterNot { it.key == command.key } + command).takeLast(30)) }
+    override fun writeCarpoolPending(command: CarpoolPending) { writeCarpoolPendings((readCarpoolPendings().filterNot { it.key == command.key } + command).takeLast(30)) }
     private fun writeCarpoolPendings(commands: List<CarpoolPending>) { prefs.edit(commit = true) { putString("carpool_pending", encrypt(json.encodeToString(commands))) } }
-    internal fun removeCarpoolPending(key: String) { writeCarpoolPendings(readCarpoolPendings().filterNot { it.key == key }) }
-    internal fun readCarpoolPendings(): List<CarpoolPending> = prefs.getString("carpool_pending", null)?.let { runCatching { json.decodeFromString<List<CarpoolPending>>(decrypt(it)) }.getOrNull() }.orEmpty()
+    override fun removeCarpoolPending(key: String) { writeCarpoolPendings(readCarpoolPendings().filterNot { it.key == key }) }
+    override fun readCarpoolPendings(): List<CarpoolPending> = prefs.getString("carpool_pending", null)?.let { runCatching { json.decodeFromString<List<CarpoolPending>>(decrypt(it)) }.getOrNull() }.orEmpty()
     internal fun clearCarpoolPending() { prefs.edit(commit = true) { remove("carpool_pending") } }
 
     internal fun readCheckins(): List<PendingCheckin> = prefs.getString("checkin_pending", null)?.let {
@@ -123,75 +123,101 @@ class LocalStore(private val context: Context) {
      * dentro ci sono nomi e codici di ingresso. Si leggono solo per la stessa
      * persona che li ha scaricati e spariscono con il logout.
      */
-    internal fun writeBookings(entry: StoredBookings) {
+    override fun writeBookings(entry: StoredBookings) {
         prefs.edit { putString(KEY_BOOKINGS, encrypt(json.encodeToString(entry))) }
     }
 
-    internal fun readBookings(userId: Long): StoredBookings? = prefs.getString(KEY_BOOKINGS, null)?.let {
+    override fun readBookings(userId: Long): StoredBookings? = prefs.getString(KEY_BOOKINGS, null)?.let {
         runCatching { json.decodeFromString<StoredBookings>(decrypt(it)) }.getOrNull()
     }?.takeIf { it.userId == userId }
 
     internal fun clearBookings() { prefs.edit(commit = true) { remove(KEY_BOOKINGS) } }
 
-    fun readSession(): Session? {
-        val encrypted = prefs.getString(KEY_SESSION, null) ?: return null
-        return runCatching {
-            json.decodeFromString<StoredSession>(decrypt(encrypted)).toSession()
-        }.getOrElse {
-            clearSession()
-            null
+    /*
+     * La sessione si decifra una volta sola e poi resta in memoria: ogni
+     * lettura dal disco passa dalla chiave del Keystore, e prima capitava a
+     * ogni ricomposizione di un pannello. Vale perché di `LocalStore` ce n'è
+     * uno solo (`AppContainer`): scritture e cancellazioni passano tutte da
+     * qui e aggiornano la copia. Il lucchetto copre solo la lettura e la
+     * scrittura della copia, mai le pulizie che seguono (calendario, push),
+     * che chiamano altro codice.
+     */
+    private class Held(val session: Session?)
+    private val sessionLock = Any()
+    @Volatile private var held: Held? = null
+
+    override fun readSession(): Session? {
+        held?.let { return it.session }
+        var unreadable = false
+        val session = synchronized(sessionLock) {
+            held?.let { return it.session }
+            val encrypted = prefs.getString(KEY_SESSION, null)
+            val read = encrypted?.let { runCatching { json.decodeFromString<StoredSession>(decrypt(it)).toSession() }.getOrNull() }
+            unreadable = encrypted != null && read == null
+            if (!unreadable) held = Held(read)
+            read
         }
+        /* Una sessione che non si legge più (chiave cambiata, dato rovinato) si butta, con tutto quello che la segue. */
+        if (unreadable) clearSession()
+        return session
     }
 
-    fun writeSession(session: Session) {
-        if (readSession()?.token != session.token) {
+    override fun writeSession(session: Session) {
+        val previous = readSession()
+        if (previous?.token != session.token) {
             clearWhatsappRequest()
             clearCarpoolPending()
             it.fabiodalez.incitta.community.WhatsappAutofill.discard()
         }
-        if (readSession()?.user?.id != session.user.id) {
+        if (previous?.user?.id != session.user.id) {
             clearCheckins()
             clearBookings()
             cacheOccurrences(emptyList())
             runCatching { it.fabiodalez.incitta.calendar.NativeCalendar.disconnect(context) }
         }
         val stored = StoredSession(session.token, session.user, session.expiresAt)
-        prefs.edit { putString(KEY_SESSION, encrypt(json.encodeToString(stored))) }
+        synchronized(sessionLock) {
+            prefs.edit { putString(KEY_SESSION, encrypt(json.encodeToString(stored))) }
+            held = Held(session)
+        }
     }
 
-    fun clearSession() {
+    override fun clearSession() {
         clearCheckins()
         clearBookings()
         clearWhatsappRequest()
         clearCarpoolPending()
         it.fabiodalez.incitta.community.WhatsappAutofill.discard()
-        prefs.edit { remove(KEY_SESSION); remove(KEY_OCCURRENCES) }
+        synchronized(sessionLock) {
+            prefs.edit { remove(KEY_SESSION); remove(KEY_OCCURRENCES) }
+            held = Held(null)
+        }
         runCatching { it.fabiodalez.incitta.calendar.NativeCalendar.disconnect(context) }
         it.fabiodalez.incitta.notifications.PushRegistration.disable(context)
     }
 
-    fun guestSavedIds(): Set<Long> = prefs.getStringSet(KEY_GUEST_SAVED, emptySet())
+    override fun guestSavedIds(): Set<Long> = prefs.getStringSet(KEY_GUEST_SAVED, emptySet())
         .orEmpty()
         .mapNotNull(String::toLongOrNull)
         .toSet()
 
-    fun setGuestSaved(ids: Set<Long>) {
+    override fun setGuestSaved(ids: Set<Long>) {
         prefs.edit { putStringSet(KEY_GUEST_SAVED, ids.map(Long::toString).toSet()) }
     }
 
-    fun cachedOccurrences(): List<Occurrence> = prefs.getString(KEY_OCCURRENCES, null)
+    override fun cachedOccurrences(): List<Occurrence> = prefs.getString(KEY_OCCURRENCES, null)
         ?.let { runCatching { json.decodeFromString<List<Occurrence>>(it) }.getOrNull() }
         .orEmpty()
 
-    fun cacheOccurrences(items: List<Occurrence>) {
+    override fun cacheOccurrences(items: List<Occurrence>) {
         prefs.edit { putString(KEY_OCCURRENCES, json.encodeToString(items.take(60))) }
     }
 
-    fun privacyConsent(): Boolean? = if (prefs.contains(KEY_PRIVACY_CONSENT)) {
+    override fun privacyConsent(): Boolean? = if (prefs.contains(KEY_PRIVACY_CONSENT)) {
         prefs.getBoolean(KEY_PRIVACY_CONSENT, false)
     } else null
 
-    fun setPrivacyConsent(accepted: Boolean) {
+    override fun setPrivacyConsent(accepted: Boolean) {
         prefs.edit { putBoolean(KEY_PRIVACY_CONSENT, accepted) }
     }
 

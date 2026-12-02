@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\User;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -17,13 +19,18 @@ use Illuminate\Notifications\Notification;
  * la password») e i super admin («l'account X è stato fermato»), che sono
  * quelli che possono guardare il registro di sicurezza e decidere il resto.
  */
-class EditorialUnlockLockout extends Notification
+class EditorialUnlockLockout extends Notification implements ShouldQueue
 {
+    use Queueable;
+
     public function __construct(
         private readonly User $account,
         private readonly int $failures,
         private readonly ?string $ip,
-    ) {}
+    ) {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array

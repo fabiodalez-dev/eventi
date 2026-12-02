@@ -7,7 +7,6 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import it.fabiodalez.incitta.data.AppRepository
 import it.fabiodalez.incitta.data.ReserveBody
 import it.fabiodalez.incitta.ui.ticketQr
 import kotlinx.coroutines.runBlocking
@@ -42,7 +41,7 @@ class TicketingIntegrationTest {
         val password = args.getString("ticketingDemoPassword")
         assumeTrue("Serve l'argomento ticketingDemoPassword", !password.isNullOrBlank())
         val waitlistPassword = args.getString("ticketingWaitlistPassword")?.takeIf { it.isNotBlank() } ?: requireNotNull(password)
-        val repo = AppRepository(ApplicationProvider.getApplicationContext())
+        val repo = ApplicationProvider.getApplicationContext<android.content.Context>().appContainer.repository
         repo.login("biglietti@example.test", requireNotNull(password))
         try {
             val existing = repo.bookings().first { it.title == "Padova raccontata: storie tra piazze e portici" }

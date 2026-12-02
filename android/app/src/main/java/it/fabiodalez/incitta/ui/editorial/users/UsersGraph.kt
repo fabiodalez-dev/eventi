@@ -67,7 +67,7 @@ internal fun NavGraphBuilder.usersGraph(context: EditorialGraphContext) {
         val viewModel = editorialViewModel { saved -> UserDetailViewModel(repository, usersSource(repository), saved, route.id) }
         val desk by repository.current.collectAsState()
         val android = LocalContext.current
-        val signedOut = android.getString(R.string.editorial_users_signed_out)
+        val signedOut = androidx.compose.ui.res.stringResource(R.string.editorial_users_signed_out)
         UserDetailScreen(
             viewModel = viewModel,
             padding = context.padding,

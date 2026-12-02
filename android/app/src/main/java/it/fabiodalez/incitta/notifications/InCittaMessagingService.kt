@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.notifications
 
+import it.fabiodalez.incitta.appContainer
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,7 +12,6 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import it.fabiodalez.incitta.MainActivity
 import it.fabiodalez.incitta.R
-import it.fabiodalez.incitta.data.LocalStore
 import it.fabiodalez.incitta.data.management.ManagementNoticeTarget
 import it.fabiodalez.incitta.data.management.noticeTarget
 
@@ -19,9 +19,11 @@ class InCittaMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) { PushRegistration.register(applicationContext, token) }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val session = LocalStore(this).readSession() ?: return
+        val session = appContainer.session.value ?: return
         if (!PushRegistration.enabled(this) || message.data["user_id"] != session.user.id.toString()) return
         it.fabiodalez.incitta.data.CommunityUpdates.changed()
+        /* Una notifica dell'app dice che sul server qualcosa è cambiato: se l'app è aperta rilegge profilo e salvati senza aspettare il prossimo giro. */
+        if (it.fabiodalez.incitta.data.pushConcernsSession(message.data)) it.fabiodalez.incitta.data.SessionSync.pushArrived()
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("eventi", getString(R.string.notification_channel), NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(true) })

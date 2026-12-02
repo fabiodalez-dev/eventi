@@ -56,7 +56,8 @@
                 :link-label="__('search.all_events', ['query' => $term])"
             />
 
-            <x-event-grid :occurrences="$events" />
+            {{-- I risultati stanno in cima: le prime locandine non si rinviano. --}}
+            <x-event-grid :occurrences="$events" :eager="true" :priority="true" />
         </section>
     @endif
 

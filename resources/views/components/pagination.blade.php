@@ -59,8 +59,12 @@
                 @if (is_array($element))
                     @foreach ($element as $page => $url)
                         @if ($page == $paginator->currentPage())
-                            <span class="{{ $current }} max-sm:hidden" aria-current="page" aria-label="{{ __('ui.pagination.current_page', ['page' => $page]) }}">
-                                {{ $page }}
+                            {{-- Uno `span` non ha un ruolo che possa portare un
+                                 `aria-label`: la frase per chi ascolta sta nel
+                                 testo, e il numero nudo resta a chi guarda. --}}
+                            <span class="{{ $current }} max-sm:hidden" aria-current="page">
+                                <span class="sr-only">{{ __('ui.pagination.current_page', ['page' => $page]) }}</span>
+                                <span aria-hidden="true">{{ $page }}</span>
                             </span>
                         @else
                             <a href="{{ $url }}" class="{{ $link }} max-sm:hidden" aria-label="{{ __('ui.pagination.go_to_page', ['page' => $page]) }}">

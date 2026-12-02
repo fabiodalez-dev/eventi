@@ -24,7 +24,7 @@
             <img hidden alt="" class="size-full object-contain grayscale" loading="lazy" width="96" height="96">
         </div>
         <div class="min-w-0 flex-1 pr-6">
-            <span class="absolute top-2 right-2 font-display text-xs font-extrabold" aria-label="Pubblicità">AD</span>
+            <span class="absolute top-2 right-2 font-display text-xs font-extrabold"><span aria-hidden="true">AD</span><span class="sr-only">Pubblicità</span></span>
             <p data-banner-title class="break-words font-display text-lg leading-tight font-extrabold sm:text-xl"></p>
             <p data-banner-when class="mt-1 text-sm font-semibold"></p>
             <p data-banner-place class="break-words text-sm text-ink-muted"></p>

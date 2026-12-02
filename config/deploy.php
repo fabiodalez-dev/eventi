@@ -35,4 +35,25 @@ return [
      */
     'assets_branch' => env('DEPLOY_ASSETS_BRANCH', 'assets'),
 
+    /*
+     * Dopo un rilascio annullato (sito riaperto sul codice di prima), per
+     * quanti minuti il giro automatico dello scheduler lascia stare lo stesso
+     * commit. Ogni tentativo fa un backup e chiude il sito per qualche decina
+     * di secondi: senza questa attesa un guasto che non passa da solo
+     * diventerebbe un sito che lampeggia ogni cinque minuti. Un commit nuovo e
+     * `deploy:pull` lanciato a mano non aspettano. `0` toglie l'attesa.
+     */
+    'retry_after_minutes' => (int) env('DEPLOY_RETRY_AFTER_MINUTES', 15),
+
+    /*
+     * Dopo quanti rilasci annullati di fila sullo stesso commit il giro
+     * automatico smette di riprovarlo. Un guasto che si ripete identico (una
+     * dipendenza che non si scarica) non passa da solo: senza questo tetto il
+     * sito si chiuderebbe e riaprirebbe ogni quindici minuti, all'infinito.
+     * Riparte con un commit nuovo o con `deploy:pull` lanciato a mano; il
+     * controllo di salute sulla manutenzione resta giallo finché un rilascio
+     * non riesce. `0` toglie il tetto.
+     */
+    'automatic_attempts' => (int) env('DEPLOY_AUTOMATIC_ATTEMPTS', 2),
+
 ];

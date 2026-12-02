@@ -131,6 +131,15 @@ return [
      */
     'json_results_failure_status' => 503,
 
+    /*
+     * Un controllo saltato non è un guasto. Il pacchetto, lasciato al suo
+     * valore predefinito, lo conta come tale e `/stato` risponderebbe 503:
+     * il controllo della quota è saltato dove `uapi` non esiste, e a sito in
+     * manutenzione sono saltati coda e comandi schedulati, che lì sono fermi
+     * per costruzione.
+     */
+    'treat_skipped_as_failure' => false,
+
     'secret_token' => env('OPS_HEALTH_TOKEN'),
 
 ];

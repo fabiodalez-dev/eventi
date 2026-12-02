@@ -97,7 +97,7 @@ class ManagementFoundationsTest {
         assertNull(onlyFields.general)
         assertEquals("Obbligatoria.", onlyFields.field("email"))
         assertEquals("Non riesco a raggiungere il server. Controlla Wi-Fi o rete mobile e riprova.", FormErrors.from(IOException(), listOf("email")).general)
-        assertEquals("La sessione è scaduta. Esci dal profilo e accedi di nuovo.", FormErrors.from(ApiException(401, null), listOf("email")).general)
+        assertEquals("La sessione è scaduta: accedi di nuovo.", FormErrors.from(ApiException(401, null), listOf("email")).general)
         val unknown = FormErrors.from(ApiException(422, ApiProblem(fields = mapOf("nome" to listOf("Obbligatorio.")))), emptyList())
         assertEquals("Obbligatorio.", unknown.general)
         assertTrue(unknown.fields.isEmpty())

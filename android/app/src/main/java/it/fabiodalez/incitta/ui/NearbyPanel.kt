@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,8 +25,9 @@ import java.util.Calendar
 @Composable
 internal fun NearbyPanel(state: AppUiState, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit) {
     val context = LocalContext.current
-    val store = remember { LocalStore(context) }
-    val api = remember { ApiClient(store.installationId) }
+    val container = appContainer()
+    val store = container.store
+    val api = container.api
     val token = state.session?.token
     val scope = rememberCoroutineScope()
     var position by remember(token) { mutableStateOf(store.rememberedPosition()) }

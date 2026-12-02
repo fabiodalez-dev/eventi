@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import androidx.core.app.NotificationCompat
 import it.fabiodalez.incitta.R
+import it.fabiodalez.incitta.appContainer
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
@@ -16,7 +17,7 @@ object PushRegistration {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private fun settings(context: Context) = context.getSharedPreferences("push", Context.MODE_PRIVATE)
     fun enabled(context: Context): Boolean {
-        val user = LocalStore(context).readSession()?.user?.id ?: return false
+        val user = context.appContainer.session.value?.user?.id ?: return false
         return settings(context).getLong("user_id", -1) == user
     }
     fun canNotify(context: Context): Boolean {
@@ -26,11 +27,11 @@ object PushRegistration {
     }
     fun available(context: Context): Boolean = FirebaseApp.getApps(context).isNotEmpty()
     fun enable(context: Context, result: (Boolean) -> Unit) {
-        val session = LocalStore(context).readSession() ?: return result(false)
+        val session = context.appContainer.session.value ?: return result(false)
         if (!available(context) || !canNotify(context)) return result(false)
         val previouslyEnabled = enabled(context)
         val complete: (Boolean) -> Unit = { success ->
-            if (!success && !previouslyEnabled && LocalStore(context).readSession()?.user?.id == session.user.id) {
+            if (!success && !previouslyEnabled && context.appContainer.session.value?.user?.id == session.user.id) {
                 settings(context).edit().remove("user_id").apply()
             }
             result(success)
@@ -67,14 +68,14 @@ object PushRegistration {
     }
     fun register(context: Context, token: String, result: (Boolean) -> Unit = {}) {
         if (!enabled(context)) return result(false)
-        val store = LocalStore(context)
-        val session = store.readSession() ?: return result(false)
+        val container = context.appContainer
+        val session = container.session.value ?: return result(false)
         scope.launch {
             val success = runCatching {
-                ApiClient(store.installationId).post<ApiEnvelope<JsonObject>, PushDeviceBody>(
-                    "me/devices", PushDeviceBody(token, store.installationId, "android"), session.token,
+                container.api.post<ApiEnvelope<JsonObject>, PushDeviceBody>(
+                    "me/devices", PushDeviceBody(token, container.store.installationId, "android"), session.token,
                 )
-            }.isSuccess && store.readSession()?.token == session.token
+            }.isSuccess && container.session.value?.token == session.token
             withContext(Dispatchers.Main) { result(success) }
         }
     }

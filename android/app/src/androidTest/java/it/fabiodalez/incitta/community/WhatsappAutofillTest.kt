@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import it.fabiodalez.incitta.data.LocalStore
+import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.User
 import it.fabiodalez.incitta.data.WhatsappPendingRequest
@@ -19,20 +19,23 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class WhatsappAutofillTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val store = LocalStore(context)
+    /* La sessione si scrive passando dal contenitore dell'app: è lì che il codice in prova la legge (in memoria), non più dal disco a ogni chiamata. */
+    private val sessions = context.appContainer.sessions
+    private val store = context.appContainer.store
     private val session = Session("instrumentation-session", User(91, email = "otp@example.test"), null)
     private val challenge = UUID.randomUUID().toString()
     private lateinit var request: WhatsappPendingRequest
 
     @Before fun prepare() {
         reset()
-        store.writeSession(session)
+        sessions.accept(session)
         request = WhatsappPendingRequest(UUID.randomUUID().toString(), WhatsappPendingRequest.digest(session.token), System.currentTimeMillis())
         store.writeWhatsappRequest(request)
     }
 
     @After fun reset() {
         WhatsappAutofill.discard()
+        sessions.close()
         context.getSharedPreferences("incitta", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -84,14 +87,14 @@ class WhatsappAutofillTest {
 
     @Test fun changingAccountClearsStoredAndReceivedCodes() {
         assertTrue(WhatsappAutofill.receive(context, callback()))
-        store.writeSession(session.copy(token = "another-session", user = User(92, email = "other@example.test")))
+        sessions.accept(session.copy(token = "another-session", user = User(92, email = "other@example.test")))
         assertNull(store.readWhatsappRequest())
         assertNull(WhatsappAutofill.received.value)
         assertFalse(WhatsappAutofill.receive(context, callback()))
     }
 
     @Test fun logoutRejectsAnOtherwiseValidCallback() {
-        store.clearSession()
+        sessions.close()
         assertNull(store.readWhatsappRequest())
         assertFalse(WhatsappAutofill.receive(context, callback()))
     }
@@ -117,7 +120,7 @@ class WhatsappAutofillTest {
         listOf("123456", request.id, challenge, session.token).forEach { assertFalse(stored.contains(it)) }
         WhatsappAutofill.discard()
         assertNull(WhatsappAutofill.take(context, session.token, challenge))
-        assertEquals(challenge, LocalStore(context).readWhatsappRequest()?.challengeId)
+        assertEquals(challenge, store.readWhatsappRequest()?.challengeId)
         assertTrue(WhatsappAutofill.receive(context, callback()))
     }
 

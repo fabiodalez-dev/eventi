@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Notifications\Concerns\AlsoInTheApp;
 use App\Services\Management\ManagementNoticeTarget;
 use Filament\Facades\Filament;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -27,11 +29,16 @@ use Illuminate\Notifications\Notification;
  * Nell'app (Q3) arriva anche nella casella e in push, e porta alla pagina
  * delle sponsorizzazioni del locale o dell'organizzazione, con l'ordine.
  */
-class SponsorshipOrderDecided extends Notification
+class SponsorshipOrderDecided extends Notification implements ShouldQueue
 {
     use AlsoInTheApp;
+    use Queueable;
 
-    public function __construct(private readonly SponsorshipOrder $order) {}
+    public function __construct(private readonly SponsorshipOrder $order)
+    {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array

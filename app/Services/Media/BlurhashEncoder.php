@@ -23,6 +23,12 @@ use Throwable;
 final class BlurhashEncoder
 {
     /**
+     * @param  string|null  $temporaryDirectory  Dove nasce il file di lavoro;
+     *                                           `null` è la cartella temporanea di sistema.
+     */
+    public function __construct(private readonly ?string $temporaryDirectory = null) {}
+
+    /**
      * La stringa blurhash di un file, o `null` se l'immagine non è leggibile.
      */
     public function encode(string $path): ?string
@@ -100,7 +106,19 @@ final class BlurhashEncoder
     private function sample(string $path): ?array
     {
         $size = config()->integer('media.blurhash.sample');
-        $temporary = tempnam(sys_get_temp_dir(), 'blurhash').'.png';
+        /*
+         * `tempnam()` non restituisce solo un nome: CREA il file. Il lavoro si
+         * fa su un secondo file con l'estensione che `spatie/image` pretende,
+         * quindi alla fine vanno tolti tutti e due — il primo restava nella
+         * cartella temporanea, uno per ogni immagine elaborata.
+         */
+        $base = tempnam($this->temporaryDirectory ?? sys_get_temp_dir(), 'blurhash');
+
+        if ($base === false) {
+            return null;
+        }
+
+        $temporary = $base.'.png';
 
         try {
             Image::useImageDriver(config()->string('media-library.image_driver'))
@@ -141,8 +159,10 @@ final class BlurhashEncoder
         } catch (Throwable) {
             return null;
         } finally {
-            if (is_file($temporary)) {
-                unlink($temporary);
+            foreach ([$temporary, $base] as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
             }
         }
     }

@@ -288,19 +288,20 @@
         @endif
     @endif
 
-    {{-- Manrope serves both themes. The selected display face is preloaded only
-         when the visitor has made an explicit choice; CSS resolves a first
-         visit after the system preference is known in the browser. --}}
+    {{-- I caratteri, annunciati prima che il foglio di stile li chieda.
+         Manrope serve ai due temi; quello dei titoli dipende dal tema. Se il
+         tema è noto qui — profilo, oppure cookie — si annuncia il suo; alla
+         prima visita lo decide il browser, e si annunciano tutti e due con il
+         `media` del sistema a cui servono (`App\Support\Fonts::preloads`).
+         Il cookie è lo stesso valore che separa le copie della cache di
+         pagina (`CachePage::key`): la copia «system» porta le due righe con
+         `media` e vale per chiunque non abbia ancora scelto. --}}
     @php
-        $selectedAppearance = request()->cookie('incitta_appearance');
+        $appearanceCookie = request()->cookie('incitta_appearance');
+        $knownTheme = $chosenTheme ?? (in_array($appearanceCookie, ['light', 'dark'], true) ? $appearanceCookie : null);
     @endphp
-    @foreach (array_filter(['manrope', $selectedAppearance === 'dark' ? 'archivo' : null, $selectedAppearance === 'light' ? 'bricolage' : null]) as $family)
-        @php
-            $fontLatino = \App\Support\Fonts::latin($family);
-        @endphp
-        @if ($fontLatino !== null)
-            <link rel="preload" as="font" type="font/woff2" href="{{ $fontLatino }}" crossorigin>
-        @endif
+    @foreach (\App\Support\Fonts::preloads($knownTheme) as $font)
+        <link rel="preload" as="font" type="font/woff2" href="{{ $font['href'] }}" @if ($font['media'] !== null) media="{{ $font['media'] }}" @endif crossorigin>
     @endforeach
 
     {{-- Preload dell'immagine più grande sopra la piega (§11.11).

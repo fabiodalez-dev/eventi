@@ -1,8 +1,10 @@
 package it.fabiodalez.incitta
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import it.fabiodalez.incitta.data.ApiException
 import it.fabiodalez.incitta.data.PendingEmailConfirmation
 import it.fabiodalez.incitta.data.awaitsEmailConfirmation
@@ -27,7 +29,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -85,14 +90,6 @@ data class AppUiState(
     val openNowVenues: List<Venue>? = null,
     val openNowLoading: Boolean = false,
     val openNowError: String? = null,
-    /** 13. Le date per cui la persona aspetta un avviso. */
-    val availabilityAlerts: Set<Long> = emptySet(),
-    /** Le date per cui la persona aspetta l'apertura delle prenotazioni. */
-    val openingAlerts: Set<Long> = emptySet(),
-    /** Gli eventi di cui la persona aspetta la prossima edizione. */
-    val editionAlerts: Set<Long> = emptySet(),
-    val editionBusy: Boolean = false,
-    val alertBusy: Set<Long> = emptySet(),
     /** 15. I link «sono qui» creati in questa sessione dell'app, per data. */
     val presenceLinks: Map<Long, it.fabiodalez.incitta.data.PresenceLink> = emptyMap(),
     val presenceBusy: Boolean = false,
@@ -153,15 +150,32 @@ internal fun AppUiState.supportsSponsoredBanner(): Boolean = bookingDate == null
     (selected != null || selectedVenue != null || tab in listOf(AppTab.HOME, AppTab.SEARCH, AppTab.VENUES) ||
         (tab == AppTab.ACCOUNT && session != null))
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+/*
+ * Le dipendenze arrivano dal costruttore: nell'app le prende `Factory` da
+ * `AppContainer`, nei test sono un `AppRepository` con il server finto, un
+ * quaderno delle bozze in memoria e una funzione per i testi. Niente
+ * `Application`: i testi di `res/values` passano da `AppTexts`.
+ */
+class MainViewModel internal constructor(
+    private val repository: AppRepository,
+    /* Q2: le bozze dei moduli di registrazione scritte anche da ospite; si cancellano all'uscita dall'account. */
+    private val applicationDrafts: it.fabiodalez.incitta.data.management.ApplicationDrafts,
+    private val texts: AppTexts,
+) : ViewModel() {
+    companion object {
+        internal fun create(container: AppContainer) = MainViewModel(container.repository, container.applicationDrafts, container.texts)
+
+        /** Per `viewModels { MainViewModel.Factory }`: le dipendenze sono quelle del contenitore dell'applicazione. */
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer { create(checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]).appContainer) }
+        }
+    }
+
     private sealed interface DetailSnapshot {
         data class Event(val detail: EventDetail, val related: List<Occurrence>) : DetailSnapshot
         data class Place(val venue: Venue, val upcoming: List<Occurrence>, val past: List<Occurrence>) : DetailSnapshot
     }
 
-    private val repository = AppRepository(application)
-    /* Q2: le bozze dei moduli di registrazione scritte anche da ospite; si cancellano all'uscita dall'account. */
-    private val applicationDrafts = it.fabiodalez.incitta.data.management.ApplicationDrafts.of(application)
     private val _state = MutableStateFlow(
         AppUiState(
             appearance = repository.appearance(),
@@ -249,6 +263,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var openNowJob: Job? = null
     private val detailHistory = mutableListOf<DetailSnapshot>()
 
+    /* Una scheda evento appena aperta da un elenco: chi tiene gli avvisi (`AlertsViewModel`) li rilegge. */
+    private val openedEvents = Channel<Unit>(Channel.CONFLATED)
+    val eventOpened: Flow<Unit> = openedEvents.receiveAsFlow()
+
     init {
         viewModelScope.launch {
             combine(repository.session, repository.savedIds) { session, saved -> session to saved }
@@ -256,9 +274,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val sessionChanged = _state.value.session?.token != session?.token
                     if (sessionChanged) {
                         bookingJob?.cancel()
+                        /* Anche l'elenco dei salvati è della persona di prima: con un 401 arrivato mentre la scheda Salvati era aperta restava sullo schermo, e dopo un altro accesso c'era ancora finché qualcuno non lo ricaricava. */
                         _state.value = _state.value.copy(bookings = emptyList(), noShows = 0, bookingDate = null, bookingAvailability = null, bookingBusy = false, bookingError = null, bookingVerificationRequired = false,
+                            savedOccurrences = emptyList(),
                             bookingsSavedAt = null, hiddenVenueIds = emptySet(), accessNeeds = emptyList(), profileAccessDismissed = false,
-                            availabilityAlerts = emptySet(), openingAlerts = emptySet(), editionAlerts = emptySet(), alertBusy = emptySet(), presenceLinks = emptyMap(), presenceBusy = false)
+                            presenceLinks = emptyMap(), presenceBusy = false)
                     }
                     _state.value = _state.value.copy(session = session, savedIds = saved, defaultAppearance = repository.appearance(), appearance = repository.appearance(), cardLayout = repository.cardLayout())
                     if (sessionChanged && session != null) {
@@ -267,17 +287,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             _state.value = _state.value.copy(cardLayout = repository.cardLayout())
                         }
                     }
-                    if (sessionChanged) {
-                        interestsChanged()
-                        if (session != null) refreshAvailabilityAlerts()
-                    }
+                    if (sessionChanged) interestsChanged()
                 }
         }
         refresh(EventFilter.ALL)
         loadVenues()
         loadMap()
         loadContentProfile()
-        refreshAvailabilityAlerts()
     }
 
     /**
@@ -336,7 +352,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try { repository.setCardLayout(value) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.card_layout_not_synced)) }
+            catch (_: Exception) { _state.value = _state.value.copy(message = text(R.string.card_layout_not_synced)) }
         }
     }
 
@@ -360,7 +376,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         commentLoginSlug = null
         if (navigationTarget(tab, _state.value.session != null) != tab) {
             selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.saved_login_required))
+            _state.value = _state.value.copy(message = text(R.string.saved_login_required))
             return
         }
         _state.value = _state.value.copy(bookingDate = null, bookingAvailability = null, submissionOpen = false)
@@ -394,7 +410,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startReservation(date: Occurrence) {
         if (_state.value.session == null) {
             selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.ticket_login_reserve))
+            _state.value = _state.value.copy(message = text(R.string.ticket_login_reserve))
             return
         }
         bookingJob?.cancel()
@@ -420,7 +436,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val booking = repository.reserve(date.occurrenceId, it.fabiodalez.incitta.data.ReserveBody(names.map { it.copy(firstName = it.firstName.trim(), lastName = it.lastName.trim()) }, key, waitlist, true, booker.mapValues { it.value.trim() }, it.fabiodalez.incitta.data.answersPayload(_state.value.bookingAvailability?.questions.orEmpty(), answers)))
                 if (repository.session.value?.token == token) {
-                    _state.value = _state.value.copy(bookingBusy = false, bookingDate = null, selected = null, selectedVenue = null, tab = AppTab.TICKETS, bookings = listOf(booking), message = getApplication<Application>().getString(if (booking.status == "waitlisted") R.string.ticket_waitlisted_success else R.string.ticket_reserved_success))
+                    _state.value = _state.value.copy(bookingBusy = false, bookingDate = null, selected = null, selectedVenue = null, tab = AppTab.TICKETS, bookings = listOf(booking), message = text(if (booking.status == "waitlisted") R.string.ticket_waitlisted_success else R.string.ticket_reserved_success))
                     loadBookings()
                 }
             } catch (error: Exception) {
@@ -468,7 +484,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                  * appena spenta. Un messaggio di rete sarebbe fuorviante.
                  */
                 val message = if (error is ApiException && error.status == 404) {
-                    getApplication<Application>().getString(R.string.ticket_wallet_unavailable)
+                    text(R.string.ticket_wallet_unavailable)
                 } else {
                     userMessage(error)
                 }
@@ -515,7 +531,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.bookingBusy) return
         val token = _state.value.session?.token ?: return
         if (!it.fabiodalez.incitta.data.plausibleEmail(email)) {
-            _state.value = _state.value.copy(bookingError = getApplication<Application>().getString(R.string.ticket_send_invalid), bookingVerificationRequired = false)
+            _state.value = _state.value.copy(bookingError = text(R.string.ticket_send_invalid), bookingVerificationRequired = false)
             return
         }
         _state.value = _state.value.copy(bookingBusy = true, bookingError = null, bookingVerificationRequired = false)
@@ -523,7 +539,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val message = repository.sendTicket(ticketId, email)
                 if (repository.session.value?.token == token) {
-                    _state.value = _state.value.copy(bookingBusy = false, message = message ?: getApplication<Application>().getString(R.string.ticket_send_done))
+                    _state.value = _state.value.copy(bookingBusy = false, message = message ?: text(R.string.ticket_send_done))
                     onSent()
                 }
             } catch (error: Exception) {
@@ -540,7 +556,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bookingJob = viewModelScope.launch {
             try {
                 val booking = repository.cancelBooking(id, ticketId)
-                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookings = _state.value.bookings.map { if (it.id == id) booking else it }, bookingBusy = false, message = getApplication<Application>().getString(R.string.ticket_cancelled_success))
+                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookings = _state.value.bookings.map { if (it.id == id) booking else it }, bookingBusy = false, message = text(R.string.ticket_cancelled_success))
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.value = _state.value.copy(bookingBusy = false, bookingError = userMessage(error), bookingVerificationRequired = requiresEmailVerification(error))
@@ -555,7 +571,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bookingJob = viewModelScope.launch {
             try {
                 repository.resendBooking(id)
-                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookingBusy = false, message = getApplication<Application>().getString(R.string.ticket_email_queued))
+                if (repository.session.value?.token == token) _state.value = _state.value.copy(bookingBusy = false, message = text(R.string.ticket_email_queued))
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.value = _state.value.copy(bookingBusy = false, bookingError = userMessage(error), bookingVerificationRequired = requiresEmailVerification(error))
@@ -746,12 +762,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!it.fabiodalez.incitta.data.SavedSearchFilters.canSave(filters, query)) return
         if (_state.value.session == null) {
             selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.saved_search_login))
+            _state.value = _state.value.copy(message = text(R.string.saved_search_login))
             return
         }
         viewModelScope.launch {
             runCatching { repository.saveSearch(filters, query) }
-                .onSuccess { _state.value = _state.value.copy(message = getApplication<Application>().getString(R.string.saved_search_stored, it.name)) }
+                .onSuccess { _state.value = _state.value.copy(message = text(R.string.saved_search_stored, it.name)) }
                 .onFailure { if (it !is CancellationException) _state.value = _state.value.copy(message = userMessage(it)) }
         }
     }
@@ -794,7 +810,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
                 .onSuccess { (detail, related) ->
                     previous?.let(detailHistory::add)
-                    refreshAvailabilityAlerts()
+                    openedEvents.trySend(Unit)
                     _state.value = _state.value.copy(
                         selected = detail,
                         selectedVenue = null,
@@ -1068,7 +1084,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.value = _state.value.copy(
                         message = when {
                             wasSaved -> "Rimosso dai salvati"
-                            overlap != null -> getApplication<Application>().getString(R.string.saved_conflict, overlap.first, overlap.second)
+                            overlap != null -> text(R.string.saved_conflict, overlap.first, overlap.second)
                             else -> "Salvato"
                         },
                     )
@@ -1200,6 +1216,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(message = null)
     }
 
+    /** Un messaggio da un'altra parte dell'app (gli avvisi di `AlertsViewModel`) nella barra di tutti. */
+    fun showMessage(message: String) {
+        _state.value = _state.value.copy(message = message)
+    }
+
+    /** Un'azione che vuole un account, chiesta da ospite: si va al profilo e si dice perché. */
+    fun requireSignIn(message: String) {
+        selectTab(AppTab.ACCOUNT)
+        _state.value = _state.value.copy(message = message)
+    }
+
     private fun loadSaved() {
         viewModelScope.launch {
             val token = repository.session.value?.token
@@ -1284,7 +1311,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _state.value = _state.value.copy(isAuthenticating = false, authError = null, pendingEmailConfirmation = confirmation.first)
                         return@onFailure
                     }
-                    val feedback = if (login) getApplication<Application>().getString(loginFailureMessage(it)) else userMessage(it)
+                    val feedback = if (login) text(loginFailureMessage(it)) else userMessage(it)
                     _state.value = _state.value.copy(
                         isAuthenticating = false,
                         authError = feedback,
@@ -1308,7 +1335,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun userMessage(error: Throwable): String = requestFailureMessage(error)
 
-    private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+    private fun text(id: Int, vararg args: Any): String = texts.format(id, args)
 
     /* 8 e 9. Locali nascosti ed esigenze di accesso. */
     private fun loadContentProfile() {
@@ -1364,99 +1391,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 _state.value = _state.value.copy(openNowLoading = false, openNowError = userMessage(error))
-            }
-        }
-    }
-
-    /* 13. Avvisami se tornano disponibili. */
-    private fun refreshAvailabilityAlerts() {
-        val token = repository.session.value?.token ?: return
-        viewModelScope.launch {
-            try {
-                val alerts = repository.availabilityAlerts()
-                val openings = repository.openingAlerts()
-                val editions = repository.editionAlerts()
-                if (repository.session.value?.token == token) _state.value = _state.value.copy(availabilityAlerts = alerts, openingAlerts = openings, editionAlerts = editions)
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-            }
-        }
-    }
-
-    fun toggleAvailabilityAlert(occurrenceId: Long) {
-        if (_state.value.session == null) {
-            selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = text(R.string.alert_login))
-            return
-        }
-        if (occurrenceId in _state.value.alertBusy) return
-        val token = repository.session.value?.token ?: return
-        val active = occurrenceId !in _state.value.availabilityAlerts
-        _state.value = _state.value.copy(alertBusy = _state.value.alertBusy + occurrenceId)
-        viewModelScope.launch {
-            try {
-                repository.setAvailabilityAlert(occurrenceId, active)
-                if (repository.session.value?.token == token) {
-                    val alerts = if (active) _state.value.availabilityAlerts + occurrenceId else _state.value.availabilityAlerts - occurrenceId
-                    _state.value = _state.value.copy(availabilityAlerts = alerts, message = text(if (active) R.string.alert_on_done else R.string.alert_off_done))
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                _state.value = _state.value.copy(message = userMessage(error))
-            } finally {
-                _state.value = _state.value.copy(alertBusy = _state.value.alertBusy - occurrenceId)
-            }
-        }
-    }
-
-    fun toggleOpeningAlert(occurrenceId: Long) {
-        if (_state.value.session == null) {
-            selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = text(R.string.opening_alert_login))
-            return
-        }
-        if (occurrenceId in _state.value.alertBusy) return
-        val token = repository.session.value?.token ?: return
-        val active = occurrenceId !in _state.value.openingAlerts
-        _state.value = _state.value.copy(alertBusy = _state.value.alertBusy + occurrenceId)
-        viewModelScope.launch {
-            try {
-                repository.setOpeningAlert(occurrenceId, active)
-                if (repository.session.value?.token == token) {
-                    val alerts = if (active) _state.value.openingAlerts + occurrenceId else _state.value.openingAlerts - occurrenceId
-                    _state.value = _state.value.copy(openingAlerts = alerts, message = text(if (active) R.string.opening_alert_on_done else R.string.alert_off_done))
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                _state.value = _state.value.copy(message = userMessage(error))
-            } finally {
-                _state.value = _state.value.copy(alertBusy = _state.value.alertBusy - occurrenceId)
-            }
-        }
-    }
-
-    fun toggleEditionAlert(eventId: Long) {
-        if (_state.value.session == null) {
-            selectTab(AppTab.ACCOUNT)
-            _state.value = _state.value.copy(message = text(R.string.edition_alert_login))
-            return
-        }
-        if (_state.value.editionBusy) return
-        val token = repository.session.value?.token ?: return
-        val active = eventId !in _state.value.editionAlerts
-        _state.value = _state.value.copy(editionBusy = true)
-        viewModelScope.launch {
-            try {
-                repository.setEditionAlert(eventId, active)
-                if (repository.session.value?.token == token) {
-                    val alerts = if (active) _state.value.editionAlerts + eventId else _state.value.editionAlerts - eventId
-                    _state.value = _state.value.copy(editionAlerts = alerts, message = text(if (active) R.string.edition_alert_on_done else R.string.alert_off_done))
-                }
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                _state.value = _state.value.copy(message = userMessage(error))
-            } finally {
-                _state.value = _state.value.copy(editionBusy = false)
             }
         }
     }

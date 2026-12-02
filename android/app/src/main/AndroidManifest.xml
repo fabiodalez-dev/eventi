@@ -24,6 +24,7 @@
     </queries>
 
     <application
+        android:name=".InCittaApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"

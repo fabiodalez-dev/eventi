@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import it.fabiodalez.incitta.AppTab
 import it.fabiodalez.incitta.MainViewModel
 import it.fabiodalez.incitta.supportsSponsoredBanner
@@ -73,26 +75,45 @@ import it.fabiodalez.incitta.data.offersPresence
 @Composable
 fun InCittaApp(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val container = it.fabiodalez.incitta.appContainer()
+    /* Gli avvisi («avvisami») hanno il loro ViewModel, che vive con l'attività come quello principale. */
+    val alerts: it.fabiodalez.incitta.AlertsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+        factory = viewModelFactory { initializer { it.fabiodalez.incitta.AlertsViewModel(container.repository, container.texts) } },
+    )
+    val alertState by alerts.state.collectAsStateWithLifecycle()
+    /* I loro messaggi escono nella barra di tutti; da ospite si passa prima dal profilo. */
+    LaunchedEffect(alerts, viewModel) {
+        alerts.events.collect { event -> if (event.signIn) viewModel.requireSignIn(event.message) else viewModel.showMessage(event.message) }
+    }
+    /* Aprendo una scheda evento da un elenco si rileggono, come prima. */
+    LaunchedEffect(alerts, viewModel) { viewModel.eventOpened.collect { alerts.refresh() } }
     InCittaTheme(light = state.appearance == "light") {
     androidx.compose.runtime.CompositionLocalProvider(LocalCardLayout provides state.cardLayout, LocalCardLayoutChange provides viewModel::setCardLayout, it.fabiodalez.incitta.ui.submission.LocalProposeEvent provides viewModel::openSubmission) {
         /* Salvato: una rotazione o la chiusura dell'app da parte del sistema riportano nella gestione, non nel profilo. */
         var managementOpen by androidx.compose.runtime.saveable.rememberSaveable(state.session?.token) { mutableStateOf(false) }
         var managementDestination by remember(state.session?.token) { mutableStateOf<it.fabiodalez.incitta.data.management.ManagementDestination?>(null) }
         /* Cambiando account il repository della gestione (e il ritentativo delle letture) della sessione vecchia si chiude. */
-        LaunchedEffect(state.session?.token) { it.fabiodalez.incitta.data.management.ManagementGraph.retain(state.session?.token) }
+        LaunchedEffect(state.session?.token) { container.management.retain(state.session?.token) }
         /* La redazione nell'app (riga «Amministrazione» del profilo): salvata come la gestione; cambiando account si chiude e il suo sblocco si butta. */
         var editorialOpen by androidx.compose.runtime.saveable.rememberSaveable(state.session?.token) { mutableStateOf(false) }
-        LaunchedEffect(state.session?.token) { it.fabiodalez.incitta.data.editorial.EditorialGraph.retain(state.session?.token) }
+        LaunchedEffect(state.session?.token) { container.editorial.retain(state.session?.token) }
         /* R14: un indirizzo `/admin/…` (avviso, collegamento dell'app) da aprire nell'area appena è sbloccata. */
         var editorialDestination by remember(state.session?.token) { mutableStateOf<it.fabiodalez.incitta.data.editorial.EditorialDestination?>(null) }
         var collectionsOpen by remember(state.session?.token) { mutableStateOf(false) }
-        var organizerSlug by remember { mutableStateOf<String?>(null) }
-        var communityRoute by remember { mutableStateOf<String?>(null) }
-        var carpoolRoute by remember { mutableStateOf<String?>(null) }
-        var returnCarpool by remember { mutableStateOf<String?>(null) }
+        /*
+         * Salvati: una rotazione (il manifest non dichiara `configChanges`) o
+         * la chiusura dell'app da parte del sistema riportano sulla pagina
+         * dell'organizzatore, nella community o nei passaggi, e non alla
+         * scheda che c'era sotto. `returnCarpool` è il passaggio a cui
+         * tornare dopo l'accesso o la verifica: senza, chi ruota lo schermo
+         * sul modulo di accesso non ci tornerebbe più.
+         */
+        var organizerSlug by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var communityRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var carpoolRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var returnCarpool by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         var communityTotal by remember(state.session?.token) { androidx.compose.runtime.mutableIntStateOf(0) }
         val communityRevision by it.fabiodalez.incitta.data.CommunityUpdates.revision.collectAsStateWithLifecycle()
-        val appContext = androidx.compose.ui.platform.LocalContext.current
         val appUri = androidx.compose.ui.platform.LocalUriHandler.current
         fun openDestination(url: String) {
             /* Q1: `/proponi-evento` è la schermata nativa, da ospiti e da collegati. */
@@ -155,7 +176,18 @@ fun InCittaApp(viewModel: MainViewModel) {
         }
         val whatsappCode by it.fabiodalez.incitta.community.WhatsappAutofill.received.collectAsStateWithLifecycle()
         val tonightState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        LaunchedEffect(state.tab) { tonightOpen = false; communityRoute = null; carpoolRoute = null }
+        /*
+         * Cambiando scheda le schermate aperte sopra si chiudono. Vale quando
+         * la scheda cambia davvero: alla rinascita dopo una rotazione questo
+         * effetto riparte con la scheda di prima, e senza il confronto
+         * chiuderebbe la community o i passaggi appena ritrovati.
+         */
+        var tabSeen by remember { mutableStateOf(state.tab) }
+        LaunchedEffect(state.tab) {
+            if (tabSeen == state.tab) return@LaunchedEffect
+            tabSeen = state.tab
+            tonightOpen = false; communityRoute = null; carpoolRoute = null
+        }
         LaunchedEffect(state.communityDestination) {
             state.communityDestination?.let { tonightOpen = false; openDestination(it); viewModel.consumeCommunityDestination(it) }
         }
@@ -169,7 +201,11 @@ fun InCittaApp(viewModel: MainViewModel) {
             managementDestination = destination
             managementOpen = true
         }
+        /* Come sopra: conta il cambio di sessione (uscita, accesso, 401), non la rinascita con la sessione di prima. */
+        var tokenSeen by remember { mutableStateOf(state.session?.token) }
         LaunchedEffect(state.session?.token) {
+            if (tokenSeen == state.session?.token) return@LaunchedEffect
+            tokenSeen = state.session?.token
             if(state.session == null) { carpoolRoute = null; communityRoute = null; communityTotal = 0 }
             else returnCarpool?.let { carpoolRoute = it; communityRoute = null; returnCarpool = null }
         }
@@ -179,7 +215,8 @@ fun InCittaApp(viewModel: MainViewModel) {
             }
         }
         var promptedCommunity by androidx.compose.runtime.saveable.rememberSaveable(state.session?.user?.id) { mutableStateOf(false) }
-        var whatsappInvite by remember { mutableStateOf(false) }
+        /* Salvato: ruotando lo schermo l'invito spariva senza una risposta, e il server non sapeva di averlo già mostrato. */
+        var whatsappInvite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val eventOpen = state.selected != null && communityRoute == null && state.bookingDate == null
         LaunchedEffect(state.session?.user?.emailVerified, state.session?.user?.whatsappPrompted, eventOpen) {
             val person = state.session?.user
@@ -195,7 +232,7 @@ fun InCittaApp(viewModel: MainViewModel) {
             val closeInvite: (Boolean) -> Unit = { verify ->
                 whatsappInvite = false
                 inviteScope.launch {
-                    runCatching { it.fabiodalez.incitta.data.CommunityApi(it.fabiodalez.incitta.data.ApiClient(it.fabiodalez.incitta.data.LocalStore(appContext).installationId), inviteToken).change("whatsapp/skip") }
+                    runCatching { container.community(inviteToken).skipWhatsapp() }
                     viewModel.refreshProfile()
                 }
                 if (verify) { managementOpen = false; editorialOpen = false; collectionsOpen = false; tonightOpen = false; organizerSlug = null; communityRoute = "whatsapp" }
@@ -214,11 +251,10 @@ fun InCittaApp(viewModel: MainViewModel) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(lifecycle, state.session?.token, communityRevision) {
             val token = state.session?.token ?: return@LaunchedEffect
-            val store = it.fabiodalez.incitta.data.LocalStore(appContext)
-            val cpApi = it.fabiodalez.incitta.data.CarpoolApi(it.fabiodalez.incitta.data.ApiClient(store.installationId), token, store)
+            val cpApi = container.carpool(token)
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
                 while(true) {
-                    try { communityTotal = (cpApi.get("summary")["data"] as? kotlinx.serialization.json.JsonObject)?.get("total")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } ?: 0 }
+                    try { communityTotal = cpApi.summary().total }
                     catch(e: kotlinx.coroutines.CancellationException) { throw e }
                     catch(_: Exception) { }
                     kotlinx.coroutines.delay(30_000)
@@ -240,11 +276,11 @@ fun InCittaApp(viewModel: MainViewModel) {
             }
         } }
         LaunchedEffect(lifecycle, state.session?.token) {
+            /* Profilo e salvati: al ritorno in primo piano, dopo una push dell'app e poi ogni qualche minuto (`SessionSync`), non più ogni 30 secondi. */
             if (state.session != null) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                while (true) {
+                it.fabiodalez.incitta.data.keepSessionSynchronized(it.fabiodalez.incitta.data.SessionSync.pushes) {
                     viewModel.synchronizeAppearance()
                     viewModel.synchronizeSaved()
-                    kotlinx.coroutines.delay(30_000)
                 }
             }
         }
@@ -396,8 +432,7 @@ fun InCittaApp(viewModel: MainViewModel) {
                 communityRoute != null -> androidx.compose.runtime.key(state.session?.token) { CommunityScreen(state.session, padding, state.savedIds, communityRoute!!,
                     onBack = { communityRoute = null }, onLogin = { communityRoute = null; viewModel.selectTab(AppTab.ACCOUNT) },
                     onOpen = { communityRoute = null; viewModel.open(it) }, onSave = viewModel::toggleSaved, onDestination = ::openDestination,
-                    onProfileSaved = { viewModel.refreshProfile(); if(returnCarpool != null) { carpoolRoute = returnCarpool; returnCarpool = null; communityRoute = null } else if(selected != null) { communityRoute = null } },
-                    onUnauthorized = viewModel::refreshProfile) }
+                    onProfileSaved = { viewModel.refreshProfile(); if(returnCarpool != null) { carpoolRoute = returnCarpool; returnCarpool = null; communityRoute = null } else if(selected != null) { communityRoute = null } }) }
                 selectedVenue != null -> Box(Modifier.fillMaxSize().padding(padding)) {
                     VenueDetailScreen(
                         venue = selectedVenue,
@@ -438,24 +473,24 @@ fun InCittaApp(viewModel: MainViewModel) {
                         onCarpool = { id, offer -> carpoolRoute = if(offer) "create/$id" else "occurrences/$id" },
                         editionAction = {
                             if (selected.editionAlertOffered) {
-                                EditionAlertSection(active = selected.id in state.editionAlerts, busy = state.editionBusy) { viewModel.toggleEditionAlert(selected.id) }
+                                EditionAlertSection(active = selected.id in alertState.editions, busy = alertState.editionBusy) { alerts.toggleEdition(selected.id) }
                             }
                         },
                         dateActions = { occurrence ->
                             // 13. Su una data esaurita, l'avviso di quando torna disponibile.
                             if (occurrence.offersAvailabilityAlert(selected.tiers)) {
                                 AvailabilityAlertButton(
-                                    active = occurrence.occurrenceId in state.availabilityAlerts,
-                                    busy = occurrence.occurrenceId in state.alertBusy,
-                                ) { viewModel.toggleAvailabilityAlert(occurrence.occurrenceId) }
+                                    active = occurrence.occurrenceId in alertState.availability,
+                                    busy = occurrence.occurrenceId in alertState.busy,
+                                ) { alerts.toggleAvailability(occurrence.occurrenceId) }
                             }
                             // Prenotazioni non ancora aperte: l'avviso di quando aprono.
                             if (occurrence.offersOpeningAlert()) {
                                 OpeningAlertButton(
                                     opensAt = occurrence.bookingOpensAt.orEmpty(),
-                                    active = occurrence.occurrenceId in state.openingAlerts,
-                                    busy = occurrence.occurrenceId in state.alertBusy,
-                                ) { viewModel.toggleOpeningAlert(occurrence.occurrenceId) }
+                                    active = occurrence.occurrenceId in alertState.openings,
+                                    busy = occurrence.occurrenceId in alertState.busy,
+                                ) { alerts.toggleOpening(occurrence.occurrenceId) }
                             }
                             // 15. «Sono qui» per la data che comincia entro dodici ore o è in corso.
                             if (occurrence.offersPresence()) {

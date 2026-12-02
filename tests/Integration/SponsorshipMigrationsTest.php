@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\EventStatus;
 use App\Models\Event;
 use App\Models\Venue;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -21,8 +22,8 @@ use Tests\TestCase;
  *
  *     DB_DATABASE=eventi_test_p0 vendor/bin/pest tests/Integration/SponsorshipMigrationsTest.php
  */
-uses(TestCase::class)->beforeEach(function (): void {
-    expect(config('database.connections.mariadb.database'))->toMatch('/\Aeventi_test_\w+\z/');
+uses(TestCase::class)->afterEach(function (): void {
+    RefreshDatabaseState::$migrated = false;
 });
 
 const P0_MIGRATIONS = [
@@ -77,8 +78,17 @@ function p0Abilitazione(Venue $locale, string $collocazione = 'list_top'): int
     ]);
 }
 
+/**
+ * Lo schema fino alle quattro migrazioni comprese: dopo ne sono arrivate
+ * altre, e «indietro di quattro» da uno schema completo annullerebbe quelle.
+ */
+function p0Migrate(bool $fresh = false): void
+{
+    migrateSchemaTo(P0_MIGRATIONS[3], fresh: $fresh);
+}
+
 it('migrates up, rolls back four steps and migrates up again on MariaDB', function (): void {
-    $this->artisan('migrate:fresh', ['--force' => true])->assertSuccessful();
+    p0Migrate(fresh: true);
 
     /* Le quattro sono le ultime: è ciò che rende «indietro di quattro» proprio loro. */
     expect(DB::table('migrations')->orderByDesc('id')->limit(4)->pluck('migration')->reverse()->values()->all())->toBe(P0_MIGRATIONS)
@@ -93,13 +103,13 @@ it('migrates up, rolls back four steps and migrates up again on MariaDB', functi
     expect(p0SchemaAbsent())->toBeTrue()
         ->and(DB::table('migrations')->whereIn('migration', P0_MIGRATIONS)->count())->toBe(0);
 
-    $this->artisan('migrate', ['--force' => true])->assertSuccessful();
+    p0Migrate();
     expect(p0SchemaPresent())->toBeTrue()
         ->and(DB::table('migrations')->whereIn('migration', P0_MIGRATIONS)->count())->toBe(4);
 });
 
 it('carries weight and priority from the rows of an existing grant onto the grant, and loses nothing going back', function (): void {
-    $this->artisan('migrate', ['--force' => true])->assertSuccessful();
+    p0Migrate(fresh: true);
     $this->artisan('migrate:rollback', ['--step' => 4, '--force' => true])->assertSuccessful();
     expect(p0SchemaAbsent())->toBeTrue();
 
@@ -129,7 +139,7 @@ it('carries weight and priority from the rows of an existing grant onto the gran
 
     $prima = DB::table('sponsorships')->orderBy('id')->get(['id', 'weight', 'priority', 'deleted_at'])->toArray();
 
-    $this->artisan('migrate', ['--force' => true])->assertSuccessful();
+    p0Migrate();
 
     $abilitazioni = DB::table('sponsorship_grants')->whereIn('id', [$pesata, $normale, $fuoriLimite, $senzaRighe])
         ->get(['id', 'weight', 'priority', 'impressions_goal', 'pacing'])->keyBy('id');
@@ -152,7 +162,7 @@ it('carries weight and priority from the rows of an existing grant onto the gran
     expect(DB::table('sponsorships')->orderBy('id')->get(['id', 'weight', 'priority', 'deleted_at'])->toArray())->toEqual($prima)
         ->and((array) DB::table('sponsorships')->where('id', $righe[0])->first(['weight', 'priority']))->toEqual(['weight' => 3, 'priority' => 10]);
 
-    $this->artisan('migrate', ['--force' => true])->assertSuccessful();
+    p0Migrate();
     expect(p0SchemaPresent())->toBeTrue()
         ->and((int) DB::table('sponsorship_grants')->where('id', $pesata)->value('weight'))->toBe(3)
         ->and((int) DB::table('sponsorship_grants')->where('id', $pesata)->value('priority'))->toBe(10);

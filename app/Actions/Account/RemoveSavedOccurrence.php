@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace App\Actions\Account;
 
 use App\Enums\NotificationStatus;
-use App\Models\EventOccurrence;
 use App\Models\ScheduledNotification;
 use App\Models\User;
-use App\Support\ContentVersion;
 
 /**
  * Togliere una data dai salvataggi.
@@ -17,6 +15,10 @@ use App\Support\ContentVersion;
  * invio previsto sia visibile e verificabile **in anticipo**, e un promemoria
  * per una data che non si segue più sarebbe un invio previsto che nessuno ha
  * chiesto. Le righe già inviate restano: sono cronaca, non programma.
+ *
+ * Come il salvataggio (`SaveOccurrences`), non tocca `ContentVersion`: il
+ * conteggio degli interessati nelle pagine in cache degli ospiti si aggiorna
+ * alla scadenza, non a ogni clic.
  */
 final class RemoveSavedOccurrence
 {
@@ -36,11 +38,6 @@ final class RemoveSavedOccurrence
             ->where('notifiable_id', $occurrenceId)
             ->where('status', NotificationStatus::Pending->value)
             ->update(['status' => NotificationStatus::Cancelled->value]);
-
-        $cityId = EventOccurrence::query()->find($occurrenceId)?->event?->city_id;
-        if ($cityId !== null) {
-            ContentVersion::bump((int) $cityId);
-        }
 
         return true;
     }
