@@ -87,6 +87,13 @@ internal fun CarpoolChange.destination(): String? = when (entity) {
     else -> null
 }
 
+/** Il passo che lo stato di un'offerta permette al suo conducente: pubblicare una bozza, chiudere un'offerta aperta, riaprirne una chiusa. */
+internal fun RideOffer.nextStep(): String = when (status) {
+    "draft" -> "publish"
+    "open" -> "close"
+    else -> "reopen"
+}
+
 /** Maggiore età e regole: quello che manca a chi non può ancora usare i passaggi. */
 @Serializable
 internal data class CarpoolGateForm(val adult: Boolean = false, val terms: Boolean = false)
@@ -513,17 +520,11 @@ internal class CarpoolRideViewModel(api: CarpoolApi?, saved: SavedStateHandle) :
         return form.copy(review = CarpoolReviewForm(seeded = ride.reviewRevision, rating = ride.review?.rating ?: 0, body = ride.review?.body.orEmpty()))
     }
 
-    /** Il passo che lo stato dell'offerta permette: pubblicare una bozza, chiudere un'offerta aperta, riaprirne una chiusa. */
-    fun offerStep(): String = when (state.value.data?.offer?.status) {
-        "draft" -> "publish"
-        "open" -> "close"
-        else -> "reopen"
-    }
-
+    /** Fa il passo che lo stato dell'offerta permette (vedi [nextStep]). */
     fun changeStatus() {
         val current = state.value
         val offer = current.data?.offer ?: return
-        val step = offerStep()
+        val step = offer.nextStep()
         act("status", setOf("driver_declaration"), stay = true) { it.send("actions/$step", RideOfferActionBody(offer.id, current.form.declaration)) }
     }
 

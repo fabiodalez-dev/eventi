@@ -48,14 +48,20 @@ internal fun CommunityScreen(session: Session?, padding: PaddingValues, savedIds
     onBack: () -> Unit, onLogin: () -> Unit, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit, onProfileSaved: () -> Unit,
     onDestination: (String) -> Unit = {}) = ScreenViewModels {
     val container = appContainer()
+    /* Quello che arriva dal guscio, sempre aggiornato: così il grafo del `NavHost` non si ricostruisce a ogni ricomposizione. */
+    val host = rememberUpdatedState(CommunityHost(session, padding, savedIds, initial, onBack, onLogin, onOpen, onSave, onProfileSaved, onDestination))
     NavHost(rememberNavController(), startDestination = CommunityHome, modifier = Modifier.fillMaxSize(),
         enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None }, popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None }) {
         composable<CommunityHome> {
-            val model: CommunityViewModel = screenViewModel { CommunityViewModel(container.community(session?.token), container.whatsappHandshake, it, initial, session?.user) }
-            CommunityContent(model, session, padding, savedIds, initial, onBack, onLogin, onOpen, onSave, onProfileSaved, onDestination)
+            val now = host.value
+            val model: CommunityViewModel = screenViewModel { CommunityViewModel(container.community(now.session?.token), container.whatsappHandshake, it, now.initial, now.session?.user) }
+            CommunityContent(model, now.session, now.padding, now.savedIds, now.initial, now.onBack, now.onLogin, now.onOpen, now.onSave, now.onProfileSaved, now.onDestination)
         }
     }
 }
+
+private class CommunityHost(val session: Session?, val padding: PaddingValues, val savedIds: Set<Long>, val initial: String,
+    val onBack: () -> Unit, val onLogin: () -> Unit, val onOpen: (Occurrence) -> Unit, val onSave: (Long) -> Unit, val onProfileSaved: () -> Unit, val onDestination: (String) -> Unit)
 
 @Composable
 private fun CommunityContent(model: CommunityViewModel, session: Session?, padding: PaddingValues, savedIds: Set<Long>, initial: String,

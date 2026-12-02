@@ -57,6 +57,8 @@ internal fun CarpoolScreen(session: Session?, padding: PaddingValues, initialRou
     }
     /* Una sola posizione di scorrimento per tutte le schermate interne, come prima. */
     val scroll=rememberScrollState()
+    /* Quello che le schermate interne leggono da fuori, sempre aggiornato: così il grafo del `NavHost` non si ricostruisce a ogni ricomposizione. */
+    val host=rememberUpdatedState(CarpoolHost(session,models,::navigate,onLogin,onVerify,onDestination))
     Column(Modifier.fillMaxSize().padding(padding)) {
         Row(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=16.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
             CpButton("back") {back()}; Text(cpText("title"),style=MaterialTheme.typography.titleLarge)
@@ -70,12 +72,16 @@ internal fun CarpoolScreen(session: Session?, padding: PaddingValues, initialRou
             enterTransition={EnterTransition.None},exitTransition={ExitTransition.None},popEnterTransition={EnterTransition.None},popExitTransition={ExitTransition.None}) {
             composable<CarpoolEntry> {stackEntry ->
                 val here=remember(stackEntry) {CarpoolRoute(stackEntry.toRoute<CarpoolEntry>().route)}
-                if(session==null) Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {Text(cpText("free"));Text(cpText("onboarding"));CpButton("login"){onLogin(here.raw)}}
-                else CarpoolDestination(here,models,scroll,::navigate,onLogin,onVerify,onDestination)
+                val now=host.value
+                if(now.session==null) Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {Text(cpText("free"));Text(cpText("onboarding"));CpButton("login"){now.onLogin(here.raw)}}
+                else CarpoolDestination(here,now.models,scroll,now.navigate,now.onLogin,now.onVerify,now.onDestination)
             }
         }
     }
 }
+
+private class CarpoolHost(val session: Session?, val models: ViewModelProvider.Factory, val navigate: (String) -> Unit,
+    val onLogin: (String) -> Unit, val onVerify: (String) -> Unit, val onDestination: (String) -> Unit)
 
 /** La schermata di una voce della pila, con il ViewModel del suo tipo. */
 @Composable
@@ -133,7 +139,7 @@ private fun CarpoolDestination(route: CarpoolRoute, models: ViewModelProvider.Fa
                 if(offer.isOwn) {
                     if(offer.status in listOf("draft","open","closed")) {
                         CpButton("update",!busy) {navigate("edit/${offer.id}")}
-                        val action=model.offerStep()
+                        val action=offer.nextStep()
                         if(action=="publish") {CpCheck("driver_declaration",form.declaration) {declaration -> model.edit {it.copy(declaration=declaration)}};CpFieldError(state.errors,"status.driver_declaration")}
                         CpButton(action,!busy && (action!="publish" || form.declaration)) {model.changeStatus()}
                         CpButton("cancel",!busy) {model.edit {it.copy(cancelAsk=true)}}

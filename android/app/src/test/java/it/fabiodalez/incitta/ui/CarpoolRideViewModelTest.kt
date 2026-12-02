@@ -73,7 +73,7 @@ class CarpoolRideViewModelTest : CarpoolPageContract() {
         phone.server.on("POST", "carpool/discovery/template") { invalid("name" to "Hai già un modello con questo nome.") }
         val model = opened(phone, serve = false) as CarpoolRideViewModel
 
-        assertEquals("publish", model.offerStep())
+        assertEquals("publish", model.state.value.data!!.offer.nextStep())
         model.edit { it.copy(declaration = true) }
         model.changeStatus(); advanceUntilIdle()
         val published = phone.server.seen("POST", "carpool/actions/publish").single().json()
@@ -82,9 +82,9 @@ class CarpoolRideViewModelTest : CarpoolPageContract() {
         assertNull("l'offerta resta questa: si rilegge, non si cambia schermata", model.state.value.navigate)
         assertEquals("open", model.state.value.data?.offer?.status)
 
-        assertEquals("close", model.offerStep())
+        assertEquals("close", model.state.value.data!!.offer.nextStep())
         model.changeStatus(); advanceUntilIdle()
-        assertEquals("reopen", model.offerStep())
+        assertEquals("reopen", model.state.value.data!!.offer.nextStep())
 
         /* Accettare una richiesta porta al server la richiesta, e si resta sull'offerta dove ci sono le altre. */
         model.decide(30, accept = true); advanceUntilIdle()
