@@ -17,7 +17,8 @@ import kotlinx.coroutines.sync.withLock
  * bozze dei moduli, il segnale del 401 e il nome del dispositivo.
  */
 class AppRepository internal constructor(
-    private val store: LocalStore,
+    /* La memoria del telefono: `LocalStore` nell'app, una memoria finta nei test. */
+    private val store: AppStorage,
     private val api: ApiClient,
     /* La sessione e le regole con cui cambia stanno in `SessionKeeper`; qui si legge soltanto. */
     private val sessions: SessionKeeper,

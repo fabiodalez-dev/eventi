@@ -275,7 +275,9 @@ class MainViewModel internal constructor(
                     val sessionChanged = _state.value.session?.token != session?.token
                     if (sessionChanged) {
                         bookingJob?.cancel()
+                        /* Anche l'elenco dei salvati è della persona di prima: con un 401 arrivato mentre la scheda Salvati era aperta restava sullo schermo, e dopo un altro accesso c'era ancora finché qualcuno non lo ricaricava. */
                         _state.value = _state.value.copy(bookings = emptyList(), noShows = 0, bookingDate = null, bookingAvailability = null, bookingBusy = false, bookingError = null, bookingVerificationRequired = false,
+                            savedOccurrences = emptyList(),
                             bookingsSavedAt = null, hiddenVenueIds = emptySet(), accessNeeds = emptyList(), profileAccessDismissed = false,
                             availabilityAlerts = emptySet(), openingAlerts = emptySet(), editionAlerts = emptySet(), alertBusy = emptySet(), presenceLinks = emptyMap(), presenceBusy = false)
                     }

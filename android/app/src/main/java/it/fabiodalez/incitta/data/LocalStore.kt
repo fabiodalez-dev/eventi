@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class LocalStore(private val context: Context) : SessionStorage {
+internal class LocalStore(private val context: Context) : AppStorage {
     private val prefs = context.getSharedPreferences("incitta", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -24,17 +24,17 @@ class LocalStore(private val context: Context) : SessionStorage {
             prefs.edit { putString(KEY_INSTALLATION, it) }
         }
 
-    fun guestAppearance(): String {
+    override fun guestAppearance(): String {
         val saved = prefs.getString("guest_appearance", null)
         if (saved == "light" || saved == "dark") return saved
         val dark = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
         return (if (dark) "dark" else "light").also(::setGuestAppearance)
     }
-    fun setGuestAppearance(value: String) { prefs.edit { putString("guest_appearance", value) } }
+    override fun setGuestAppearance(value: String) { prefs.edit { putString("guest_appearance", value) } }
 
     /* L'ultima vista degli elenchi usata su questo dispositivo, anche da ospite. */
-    fun cardLayout(): String? = prefs.getString("card_layout", null)?.takeIf { it in CARD_LAYOUTS }
-    fun setCardLayout(value: String) { prefs.edit { putString("card_layout", value) } }
+    override fun cardLayout(): String? = prefs.getString("card_layout", null)?.takeIf { it in CARD_LAYOUTS }
+    override fun setCardLayout(value: String) { prefs.edit { putString("card_layout", value) } }
 
     fun rememberedPosition(): RememberedPosition? {
         val raw = prefs.getString("remembered_position", null) ?: return null
@@ -53,16 +53,16 @@ class LocalStore(private val context: Context) : SessionStorage {
     fun nearbyRadius(): Int = prefs.getInt("nearby_radius", 5).takeIf { it == 5 || it == 10 } ?: 5
     fun setNearbyRadius(value: Int) { if (value == 5 || value == 10) prefs.edit { putInt("nearby_radius", value) } }
 
-    fun writeMagicVerifier(value: String) {
+    override fun writeMagicVerifier(value: String) {
         prefs.edit { putString("magic_verifier", encrypt(value)); putLong("magic_requested_at", System.currentTimeMillis()) }
     }
 
-    fun readMagicVerifier(): String? {
+    override fun readMagicVerifier(): String? {
         if (System.currentTimeMillis() - prefs.getLong("magic_requested_at", 0) > 15 * 60 * 1000) return null
         return prefs.getString("magic_verifier", null)?.let { runCatching { decrypt(it) }.getOrNull() }
     }
 
-    fun clearMagicVerifier() { prefs.edit { remove("magic_verifier"); remove("magic_requested_at") } }
+    override fun clearMagicVerifier() { prefs.edit { remove("magic_verifier"); remove("magic_requested_at") } }
 
     internal fun writeWhatsappRequest(request: WhatsappPendingRequest) {
         prefs.edit(commit = true) { putString("whatsapp_handshake", encrypt(json.encodeToString(request))) }
@@ -123,11 +123,11 @@ class LocalStore(private val context: Context) : SessionStorage {
      * dentro ci sono nomi e codici di ingresso. Si leggono solo per la stessa
      * persona che li ha scaricati e spariscono con il logout.
      */
-    internal fun writeBookings(entry: StoredBookings) {
+    override fun writeBookings(entry: StoredBookings) {
         prefs.edit { putString(KEY_BOOKINGS, encrypt(json.encodeToString(entry))) }
     }
 
-    internal fun readBookings(userId: Long): StoredBookings? = prefs.getString(KEY_BOOKINGS, null)?.let {
+    override fun readBookings(userId: Long): StoredBookings? = prefs.getString(KEY_BOOKINGS, null)?.let {
         runCatching { json.decodeFromString<StoredBookings>(decrypt(it)) }.getOrNull()
     }?.takeIf { it.userId == userId }
 
@@ -196,28 +196,28 @@ class LocalStore(private val context: Context) : SessionStorage {
         it.fabiodalez.incitta.notifications.PushRegistration.disable(context)
     }
 
-    fun guestSavedIds(): Set<Long> = prefs.getStringSet(KEY_GUEST_SAVED, emptySet())
+    override fun guestSavedIds(): Set<Long> = prefs.getStringSet(KEY_GUEST_SAVED, emptySet())
         .orEmpty()
         .mapNotNull(String::toLongOrNull)
         .toSet()
 
-    fun setGuestSaved(ids: Set<Long>) {
+    override fun setGuestSaved(ids: Set<Long>) {
         prefs.edit { putStringSet(KEY_GUEST_SAVED, ids.map(Long::toString).toSet()) }
     }
 
-    fun cachedOccurrences(): List<Occurrence> = prefs.getString(KEY_OCCURRENCES, null)
+    override fun cachedOccurrences(): List<Occurrence> = prefs.getString(KEY_OCCURRENCES, null)
         ?.let { runCatching { json.decodeFromString<List<Occurrence>>(it) }.getOrNull() }
         .orEmpty()
 
-    fun cacheOccurrences(items: List<Occurrence>) {
+    override fun cacheOccurrences(items: List<Occurrence>) {
         prefs.edit { putString(KEY_OCCURRENCES, json.encodeToString(items.take(60))) }
     }
 
-    fun privacyConsent(): Boolean? = if (prefs.contains(KEY_PRIVACY_CONSENT)) {
+    override fun privacyConsent(): Boolean? = if (prefs.contains(KEY_PRIVACY_CONSENT)) {
         prefs.getBoolean(KEY_PRIVACY_CONSENT, false)
     } else null
 
-    fun setPrivacyConsent(accepted: Boolean) {
+    override fun setPrivacyConsent(accepted: Boolean) {
         prefs.edit { putBoolean(KEY_PRIVACY_CONSENT, accepted) }
     }
 
