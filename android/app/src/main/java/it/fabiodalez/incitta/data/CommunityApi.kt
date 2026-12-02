@@ -4,6 +4,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import coil3.network.httpHeaders
 import kotlinx.coroutines.withContext
+import androidx.core.net.toUri
 
 /** La foto scelta per il profilo, già letta: i byte e il tipo dichiarato dal telefono. */
 internal class AvatarPhoto(val bytes: ByteArray, val mime: String)
@@ -19,7 +20,7 @@ internal fun interface AvatarSource { fun read(uri: String): AvatarPhoto }
 internal class PhoneAvatars(private val context: android.content.Context) : AvatarSource {
     override fun read(uri: String): AvatarPhoto {
         val photoError = context.getString(it.fabiodalez.incitta.R.string.community_photo_error)
-        val avatar = android.net.Uri.parse(uri)
+        val avatar = uri.toUri()
         // An unreadable or oversized photo is the user's choice to fix, not a network failure.
         val bytes = try { context.contentResolver.openInputStream(avatar)?.use { it.readAvatarBytes() } }
             catch (_: java.io.IOException) { null } catch (_: SecurityException) { null }
