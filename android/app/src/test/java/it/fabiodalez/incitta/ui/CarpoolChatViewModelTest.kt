@@ -157,6 +157,30 @@ class CarpoolChatViewModelTest : ScreenViewModelTest() {
         assertFalse(model.state.value.busy)
     }
 
+    @Test fun theErrorUnderTheMessageStaysWhileTheChatIsReadAgain() = conversation {
+        val phone = phone()
+        phone.server.on("GET", reads) { chat(message(1)) }
+        phone.server.on("POST", "$reads/send") { invalid("body" to "Il messaggio contiene un contatto non ammesso.") }
+        val model = phone.model()
+        model.resumed(); runCurrent()
+        model.edit { it.copy(text = "Chiamami al 333") }
+        model.send(); runCurrent()
+        assertEquals("Il messaggio contiene un contatto non ammesso.", model.state.value.errors.field("message.body"))
+
+        /* La lettura periodica riesce: l'errore sotto il campo resta, finché la persona non rimanda. */
+        pass(CarpoolChatViewModel.POLL_MILLIS)
+        assertEquals(2, phone.gets().size)
+        assertEquals("Il messaggio contiene un contatto non ammesso.", model.state.value.errors.field("message.body"))
+
+        /* Un errore di rete in cima, invece, sparisce alla prima lettura riuscita, come prima. */
+        phone.server.on("GET", reads) { throw IOException("rete assente") }
+        pass(CarpoolChatViewModel.POLL_MILLIS)
+        assertEquals("Non riesco a raggiungere il server. Controlla Wi-Fi o rete mobile e riprova.", model.state.value.errors.general)
+        phone.server.on("GET", reads) { chat(message(1)) }
+        pass(CarpoolChatViewModel.POLL_MILLIS * 2)
+        assertNull(model.state.value.errors.general)
+    }
+
     @Test fun messagesAreMarkedReadWhenTheLastIsInViewAndAFailureIsRetried() = conversation {
         val phone = phone()
         phone.server.on("GET", reads) { chat(message(1), message(2)) }

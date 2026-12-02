@@ -115,9 +115,10 @@ internal class CommunityAttendanceViewModel(
         acting = viewModelScope.launch {
             try {
                 api.setAttendance(id, !going)
+                /* Il cambio è fatto: il guscio rilegge account e salvati anche se la rilettura qui sotto non riesce, come prima. */
+                outbox.trySend(Unit)
                 val data = api.attendance(id)
                 set { it.copy(data = data) }
-                outbox.trySend(Unit)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

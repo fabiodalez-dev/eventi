@@ -96,7 +96,8 @@ internal class CarpoolChatViewModel(private val api: CarpoolApi?, private val sa
             while (isActive) {
                 try {
                     receive()
-                    set { it.copy(errors = FormErrors.None) }
+                    /* Una lettura riuscita toglie l'errore in cima (era della rete), non quello sotto il campo del messaggio: resta finché non si rimanda. */
+                    set { it.copy(errors = it.errors.copy(general = null)) }
                     backoff = POLL_MILLIS
                 } catch (e: CancellationException) {
                     throw e

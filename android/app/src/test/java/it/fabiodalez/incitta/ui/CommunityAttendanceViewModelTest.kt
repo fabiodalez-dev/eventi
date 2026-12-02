@@ -88,6 +88,22 @@ class CommunityAttendanceViewModelTest : ScreenViewModelTest() {
         assertFalse(model.state.value.busy)
     }
 
+    @Test fun theShellIsToldEvenWhenTheRereadFails() = screen {
+        val phone = phone()
+        phone.server.on("GET", "community/occurrences/41/attendance") { attendance(going = false) }
+        phone.server.on("POST", "community/saved/41/attendance") {
+            /* Il cambio passa, la rilettura che segue no. */
+            phone.server.on("GET", "community/occurrences/41/attendance") { throw IOException("rete assente") }
+            ok("""{"going":true,"count":3}""")
+        }
+        val model = model(phone)
+        model.show(41, "gettone-di-marta"); settle()
+        model.toggle(); settle()
+        assertEquals("il cambio è fatto: il guscio rilegge account e salvati", 1, changes)
+        assertEquals("Non riesco a raggiungere il server. Controlla Wi-Fi o rete mobile e riprova.", model.state.value.error)
+        assertFalse(model.state.value.busy)
+    }
+
     @Test fun errorsAreToldRetriedAndKeptAfterTheProcessDies() = screen {
         val phone = phone()
         phone.server.on("GET", "community/occurrences/41/attendance") { attendance(going = false) }
