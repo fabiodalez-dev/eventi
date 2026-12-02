@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -12,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.R
@@ -34,8 +34,7 @@ internal data class TonightCounts(val total: Int, val everywhere: Int, val munic
 
 @Composable
 fun TonightWizard(session: Session?, onBack: () -> Unit, onResults: (Map<String, String>, String) -> Unit) {
-    val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     var step by rememberSaveable { mutableIntStateOf(1) }
     var whenValue by rememberSaveable { mutableStateOf("tonight") }
     var zone by rememberSaveable { mutableStateOf("") }

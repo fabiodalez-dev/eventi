@@ -2,7 +2,7 @@ package it.fabiodalez.incitta.notifications
 
 import android.content.Context
 import android.content.Intent
-import it.fabiodalez.incitta.data.LocalStore
+import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.management.NOTICE_HOST
 import it.fabiodalez.incitta.data.management.NOTICE_SCHEME
 import java.security.MessageDigest
@@ -30,7 +30,7 @@ internal object NotificationLinkProof {
 
     /** Segna l'intent di una notifica per la persona collegata. */
     fun stamp(context: Context, intent: Intent, userId: Long): Intent =
-        intent.putExtra(EXTRA_USER, userId).putExtra(EXTRA_PROOF, LocalStore(context).notificationLinkSecret())
+        intent.putExtra(EXTRA_USER, userId).putExtra(EXTRA_PROOF, context.appContainer.store.notificationLinkSecret())
 
     /**
      * R14: se l'intent porta la prova di una notifica di questa app per la
@@ -39,16 +39,16 @@ internal object NotificationLinkProof {
      * browser, dove vale l'accesso del sito.
      */
     fun proven(context: Context, intent: Intent): Boolean {
-        val store = LocalStore(context)
+        val container = context.appContainer
         val claimed = if (intent.hasExtra(EXTRA_USER)) intent.getLongExtra(EXTRA_USER, -1) else null
-        return notificationProofMatches(claimed, intent.getStringExtra(EXTRA_PROOF), store.readSession()?.user?.id) { store.notificationLinkSecret() }
+        return notificationProofMatches(claimed, intent.getStringExtra(EXTRA_PROOF), container.session.value?.user?.id) { container.store.notificationLinkSecret() }
     }
 
     /** Se l'indirizzo dell'intent si può aprire, con la sessione di adesso. */
     fun accepts(context: Context, intent: Intent): Boolean {
-        val store = LocalStore(context)
+        val container = context.appContainer
         val claimed = if (intent.hasExtra(EXTRA_USER)) intent.getLongExtra(EXTRA_USER, -1) else null
-        return notificationLinkAllowed(intent.data?.toString(), claimed, intent.getStringExtra(EXTRA_PROOF), store.readSession()?.user?.id) { store.notificationLinkSecret() }
+        return notificationLinkAllowed(intent.data?.toString(), claimed, intent.getStringExtra(EXTRA_PROOF), container.session.value?.user?.id) { container.store.notificationLinkSecret() }
     }
 }
 

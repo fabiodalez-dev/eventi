@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -27,13 +28,16 @@ import it.fabiodalez.incitta.MainActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.*
 
 @Composable
 fun CalendarSubscriptionPanel(initiallyExpanded: Boolean = false) {
     val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
-    val session = LocalStore(context).readSession()
+    val container = appContainer()
+    val api = container.api
+    /* La sessione arriva dal flusso del contenitore: prima si decifrava dal disco a ogni ricomposizione. */
+    val session = container.session.collectAsStateWithLifecycle().value
     val savedSelection = remember(session?.user?.id) { Uri.parse("https://local.invalid/?${NativeCalendar.selection(context).orEmpty()}") }
     val scope = rememberCoroutineScope()
     val googleOpenError = stringResource(R.string.google_calendar_open_error)
@@ -70,7 +74,7 @@ fun CalendarSubscriptionPanel(initiallyExpanded: Boolean = false) {
         googleStatusError = false
         try {
             val state = api.get<ApiEnvelope<GoogleCalendarState>>("me/calendar/google", session.token).data
-            if (LocalStore(context).readSession()?.token != session.token) return@LaunchedEffect
+            if (container.session.value?.token != session.token) return@LaunchedEffect
             google = state
             if (!loadedGoogleSelection && !selectionEdited && state.selection != null) {
                 val selection = state.selection
@@ -128,7 +132,7 @@ fun CalendarSubscriptionPanel(initiallyExpanded: Boolean = false) {
     val download = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
         val text = pendingIcs
         pendingIcs = null
-        if (uri != null && text != null && LocalStore(context).readSession()?.token == session?.token) scope.launch {
+        if (uri != null && text != null && container.session.value?.token == session?.token) scope.launch {
             try {
                 withContext(Dispatchers.IO) { requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(text.toByteArray(Charsets.UTF_8)) } }
                 error = "File ICS salvato. È una copia, non un collegamento automatico."
@@ -206,7 +210,7 @@ fun CalendarSubscriptionPanel(initiallyExpanded: Boolean = false) {
                     val link = api.post<ApiEnvelope<GoogleCalendarManagementLink>, GoogleCalendarSelection>(
                         "me/calendar/google/manage", GoogleCalendarSelection(selected.sorted(), days, venue?.slug, free), session.token,
                     ).data.url
-                    check(LocalStore(context).readSession()?.token == session.token)
+                    check(container.session.value?.token == session.token)
                     val target = Uri.parse(link)
                     check(target.scheme == "https" && target.host == Uri.parse(BuildConfig.API_BASE_URL).host)
                     context.startActivity(Intent(Intent.ACTION_VIEW, target))
@@ -242,7 +246,7 @@ fun CalendarSubscriptionPanel(initiallyExpanded: Boolean = false) {
                 busy = true
                 try {
                     val result = api.get<ApiEnvelope<CalendarExport>>("me/calendar/export?${url.encodedQuery}", session.token).data
-                    check(LocalStore(context).readSession()?.token == session.token)
+                    check(container.session.value?.token == session.token)
                     pendingIcs = result.ics
                     download.launch("incitta-personalizzato.ics")
                 } catch (e: CancellationException) { throw e }

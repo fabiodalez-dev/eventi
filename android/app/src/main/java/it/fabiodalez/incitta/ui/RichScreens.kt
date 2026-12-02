@@ -741,7 +741,7 @@ private fun VenueTypeFilter(label: String, selected: Boolean, onClick: () -> Uni
 @Composable
 fun CalendarScreen(state: AppUiState, padding: PaddingValues, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit, onBack: () -> Unit, onSelectDay: (java.time.LocalDate) -> Unit = {}, onSetupShown: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val api = remember { it.fabiodalez.incitta.data.ApiClient(it.fabiodalez.incitta.data.LocalStore(context).installationId) }
+    val api = it.fabiodalez.incitta.appContainer().api
     val token = state.session?.token
     val today = romeToday()
     val selected = state.calendarDay?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: today

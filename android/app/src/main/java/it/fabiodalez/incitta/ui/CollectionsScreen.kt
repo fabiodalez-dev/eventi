@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -51,13 +52,11 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import it.fabiodalez.incitta.R
-import it.fabiodalez.incitta.data.ApiClient
 import it.fabiodalez.incitta.data.ApiException
 import it.fabiodalez.incitta.data.CollectionDetail
 import it.fabiodalez.incitta.data.CollectionItem
 import it.fabiodalez.incitta.data.CollectionsApi
 import it.fabiodalez.incitta.data.EventCollection
-import it.fabiodalez.incitta.data.LocalStore
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.requestFailureMessage
 import java.time.OffsetDateTime
@@ -69,8 +68,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 private fun rememberCollectionsApi(session: Session?): CollectionsApi {
-    val context = LocalContext.current
-    return remember(session?.token) { CollectionsApi(ApiClient(LocalStore(context).installationId), session?.token) }
+    val container = appContainer()
+    return remember(session?.token) { container.collections(session?.token) }
 }
 
 /**

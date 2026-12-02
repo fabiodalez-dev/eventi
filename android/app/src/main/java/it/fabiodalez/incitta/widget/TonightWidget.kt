@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.widget
 
+import it.fabiodalez.incitta.appContainer
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -33,7 +34,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.color.ColorProvider
 import it.fabiodalez.incitta.MainActivity
 import it.fabiodalez.incitta.R
-import it.fabiodalez.incitta.data.AppRepository
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -245,7 +245,7 @@ internal object TonightWidgetStore {
                 return@withLock TonightRefresh.Skipped
             }
             val items = try {
-                AppRepository(context).tonightOccurrences(TONIGHT_WIDGET_CACHE)
+                context.appContainer.repository.tonightOccurrences(TONIGHT_WIDGET_CACHE)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import android.Manifest
 import android.os.Build
 import android.content.Intent
@@ -32,7 +33,7 @@ fun NotificationSettingsPanel(session: Session, standalone: Boolean = false) {
     val deviceDisabled = stringResource(R.string.notification_device_disabled)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     val preferenceJson = remember { Json(api.json) { encodeDefaults = true; explicitNulls = true } }
     var expanded by remember(session.user.id) { mutableStateOf(standalone) }
     var preferences by remember(session.user.id) { mutableStateOf<NotificationPreferences?>(null) }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -17,13 +18,14 @@ class NativeCalendarLiveTest {
         val token = args.getString("calendarLiveToken")
         assumeTrue("Requires a short-lived, explicitly supplied release verification token", !token.isNullOrBlank())
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val store = LocalStore(context)
+        /* La sessione si scrive passando dal contenitore dell'app: è lì che il codice in prova la legge (in memoria), non più dal disco a ogni chiamata. */
+        val container = context.appContainer
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.grantRuntimePermission(context.packageName, Manifest.permission.READ_CALENDAR)
         automation.grantRuntimePermission(context.packageName, Manifest.permission.WRITE_CALENDAR)
         try {
-            val user = ApiClient(store.installationId).get<ApiEnvelope<User>>("me", token).data
-            store.writeSession(Session(requireNotNull(token), user, "2099-01-01T00:00:00Z"))
+            val user = container.api.get<ApiEnvelope<User>>("me", token).data
+            container.sessions.accept(Session(requireNotNull(token), user, "2099-01-01T00:00:00Z"))
             assertTrue(NativeCalendar.refresh(context, "days=30") > 0)
             NativeCalendar.open(context)
             var opened = false
@@ -33,7 +35,7 @@ class NativeCalendarLiveTest {
             }
             assertTrue("The native Calendar application must open, not a browser", opened)
         } finally {
-            if (args.getString("keepCalendarForVisualCheck") != "true") store.clearSession()
+            if (args.getString("keepCalendarForVisualCheck") != "true") container.sessions.close()
         }
     }
 }

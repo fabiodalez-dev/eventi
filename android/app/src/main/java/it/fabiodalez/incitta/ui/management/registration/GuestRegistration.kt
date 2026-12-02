@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui.management.registration
 
+import it.fabiodalez.incitta.appContainer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
@@ -7,7 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -15,8 +15,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import it.fabiodalez.incitta.data.ApiClient
-import it.fabiodalez.incitta.data.LocalStore
-import it.fabiodalez.incitta.data.management.ApplicationDrafts
 import it.fabiodalez.incitta.data.management.ManagementApplicationsApi
 import it.fabiodalez.incitta.data.management.ManagementApplicationsSource
 import it.fabiodalez.incitta.data.management.ManagementDestination
@@ -51,9 +49,9 @@ internal fun GuestRegistrationScreen(
 ) {
     val start = remember(destination) { guestRouteFor(destination) }
     if (start == null) { LaunchedEffect(destination) { onSignIn(destination) }; return }
-    val context = LocalContext.current
-    val api: ManagementApplicationsSource = remember(client) { ManagementApplicationsApi(client ?: ApiClient(LocalStore(context.applicationContext).installationId), null) }
-    val drafts = remember { ApplicationDrafts.of(context) }
+    val container = appContainer()
+    val api: ManagementApplicationsSource = remember(client) { ManagementApplicationsApi(client ?: container.api, null) }
+    val drafts = container.applicationDrafts
     val navController = rememberNavController()
     val exit by rememberUpdatedState(onBack)
     val signIn by rememberUpdatedState(onSignIn)

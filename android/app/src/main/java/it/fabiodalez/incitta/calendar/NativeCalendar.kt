@@ -7,6 +7,7 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,12 +40,20 @@ object NativeCalendar {
     }
 
     suspend fun refresh(context: Context, selection: String? = null): Int = sync(context, selection) { token, query ->
-        ApiClient(LocalStore(context).installationId).get<ApiEnvelope<CalendarExport>>("me/calendar/export?$query", token).data
+        context.appContainer.api.get<ApiEnvelope<CalendarExport>>("me/calendar/export?$query", token).data
     }
 
     internal suspend fun sync(context: Context, selection: String?, load: suspend (String, String) -> CalendarExport): Int = withContext(Dispatchers.IO) {
-        val store = LocalStore(context)
-        val session = requireNotNull(store.readSession()) { "Accedi per collegare il calendario." }
+        /*
+         * La sessione dal contenitore: in memoria e senza lucchetti (qui sotto
+         * si legge anche dentro `lock`, che l'uscita dall'account prende a sua
+         * volta per scollegare). `SessionKeeper` cambia la memoria PRIMA di
+         * far partire le pulizie: quando `disconnect` ha tolto il calendario
+         * di chi è uscito, il controllo dentro `lock` vede già la sessione
+         * nuova (o nessuna) e questa sincronizzazione si ferma senza scrivere.
+         */
+        val current = context.appContainer.session
+        val session = requireNotNull(current.value) { "Accedi per collegare il calendario." }
         check(allowed(context)) { "Consenti l'accesso al calendario nelle impostazioni Android." }
         val saved = prefs(context)
         if (selection == null) {
@@ -54,13 +63,13 @@ object NativeCalendar {
         val data = try { load(session.token, query) }
         catch (e: ApiException) {
             if (e.status == 401) synchronized(lock) {
-                if (store.readSession()?.token == session.token) disconnect(context)
+                if (current.value?.token == session.token) disconnect(context)
             }
             throw e
         }
         require(data.events.all { it.end > it.start }) { "Date calendario non valide." }
         synchronized(lock) {
-            check(store.readSession()?.token == session.token) { "Sessione cambiata. Accedi di nuovo." }
+            check(current.value?.token == session.token) { "Sessione cambiata. Accedi di nuovo." }
             if (selection == null) check(enabled(context) && saved.getLong("owner", -1) == session.user.id && saved.getString("query", "days=30") == query)
             val resolver = context.contentResolver
             var calendarId: Long? = null

@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.appContainer
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,10 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import it.fabiodalez.incitta.data.ApiClient
 import it.fabiodalez.incitta.data.ApiEnvelope
 import it.fabiodalez.incitta.data.EventFilter
-import it.fabiodalez.incitta.data.LocalStore
 import it.fabiodalez.incitta.data.Occurrence
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
@@ -115,8 +114,7 @@ internal fun monthCells(month: YearMonth): List<LocalDate?> {
 /** Carica la panoramica della home; null finché non arriva o se non arriva. */
 @Composable
 internal fun rememberHomeOverview(token: String?, revision: Int): HomeOverview? {
-    val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     var overview by remember(token) { mutableStateOf<HomeOverview?>(null) }
     LaunchedEffect(token, revision) {
         try { overview = api.get<ApiEnvelope<HomeOverview>>("home", token).data }
@@ -128,8 +126,7 @@ internal fun rememberHomeOverview(token: String?, revision: Int): HomeOverview? 
 /** I conteggi del mese per giorno, da `GET /calendar?month=`. */
 @Composable
 internal fun rememberMonthCounts(month: YearMonth, token: String?, personal: Boolean = false): MonthCounts? {
-    val context = LocalContext.current
-    val api = remember { ApiClient(LocalStore(context).installationId) }
+    val api = appContainer().api
     var counts by remember(month, token, personal) { mutableStateOf<MonthCounts?>(null) }
     LaunchedEffect(month, token, personal) {
         try {

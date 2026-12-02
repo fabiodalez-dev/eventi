@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui.editorial
 
+import it.fabiodalez.incitta.appContainer
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.*
@@ -11,7 +12,6 @@ import it.fabiodalez.incitta.R
 import it.fabiodalez.incitta.data.ApiClient
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.editorial.EditorialDestination
-import it.fabiodalez.incitta.data.editorial.EditorialGraph
 import it.fabiodalez.incitta.data.requestFailureMessage
 import it.fabiodalez.incitta.ui.SecureWindow
 import it.fabiodalez.incitta.ui.editorial.common.UnlockGate
@@ -47,7 +47,8 @@ internal fun EditorialScreen(
     SecureWindow()
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val repository = remember(session.token, session.user.id, client) { EditorialGraph.repository(context, session, client) }
+    val graph = appContainer().editorial
+    val repository = remember(session.token, session.user.id, client) { graph.repository(session, client) }
     /* La decisione resta salvata, così una rotazione non richiama `/config`. */
     var enabled by rememberSaveable(session.token) { mutableStateOf<Boolean?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }

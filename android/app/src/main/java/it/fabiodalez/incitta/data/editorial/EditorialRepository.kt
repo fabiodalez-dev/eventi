@@ -1,7 +1,6 @@
 package it.fabiodalez.incitta.data.editorial
 
 import it.fabiodalez.incitta.data.ApiClient
-import it.fabiodalez.incitta.data.LocalStore
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.management.ManagementOptions
 import kotlinx.coroutines.CancellationException
@@ -106,17 +105,18 @@ internal class EditorialRepository(
  * il vecchio si butta, e con lui lo sblocco del telefono: la redazione di un
  * account non resta aperta per il successivo.
  */
-internal object EditorialGraph {
+internal class EditorialGraph(private val api: ApiClient) {
     private var current: EditorialRepository? = null
     private var currentClient: ApiClient? = null
 
+    /** `client` è l'OkHttp finto dei test; nell'app è sempre quello del contenitore. */
     @Synchronized
-    fun repository(context: android.content.Context, session: Session, client: ApiClient? = null): EditorialRepository {
+    fun repository(session: Session, client: ApiClient? = null): EditorialRepository {
         current?.takeIf { it.token == session.token && it.userId == session.user.id && (client == null || client === currentClient) }?.let { return it }
-        val api = client ?: ApiClient(LocalStore(context.applicationContext).installationId)
-        return EditorialRepository.create(session, api, android.os.SystemClock::elapsedRealtime).also {
+        val used = client ?: api
+        return EditorialRepository.create(session, used, android.os.SystemClock::elapsedRealtime).also {
             current = it
-            currentClient = api
+            currentClient = used
         }
     }
 

@@ -1,10 +1,9 @@
 package it.fabiodalez.incitta.ui.management.registration
 
-import androidx.compose.ui.platform.LocalContext
+import it.fabiodalez.incitta.appContainer
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
-import it.fabiodalez.incitta.data.management.ApplicationDrafts
 import it.fabiodalez.incitta.data.management.ManagementDestination
 import it.fabiodalez.incitta.data.management.RegistrationForm
 import it.fabiodalez.incitta.ui.management.ManagementGraphContext
@@ -55,19 +54,19 @@ internal fun NavGraphBuilder.registrationGraph(context: ManagementGraphContext) 
     }
     composable<RegisterVenueRoute> { entry ->
         val fromOutside = entry.toRoute<RegisterVenueRoute>().fromOutside
-        val drafts = ApplicationDrafts.of(LocalContext.current)
+        val drafts = appContainer().applicationDrafts
         val viewModel = managementViewModel { RegisterVenueViewModel(context.repository.applications, it, contactName(), drafts) }
         RegisterVenueScreen(viewModel, chrome(), onBack = { if (fromOutside) context.exit() else context.back() }, onOpen = { open(context, it) })
     }
     composable<ClaimVenueRoute> { entry ->
         val route = entry.toRoute<ClaimVenueRoute>()
-        val drafts = ApplicationDrafts.of(LocalContext.current)
+        val drafts = appContainer().applicationDrafts
         val viewModel = managementViewModel { ClaimVenueViewModel(context.repository.applications, it, route.slug, contactName(), drafts) }
         ClaimVenueScreen(viewModel, chrome(), onBack = { if (route.fromOutside) context.exit() else context.back() }, onOpen = { open(context, it) })
     }
     composable<RegisterOrganizerRoute> { entry ->
         val fromOutside = entry.toRoute<RegisterOrganizerRoute>().fromOutside
-        val drafts = ApplicationDrafts.of(LocalContext.current)
+        val drafts = appContainer().applicationDrafts
         val viewModel = managementViewModel { RegisterOrganizerViewModel(context.repository.applications, it, contactName(), drafts) }
         RegisterOrganizerScreen(viewModel, chrome(), onBack = { if (fromOutside) context.exit() else context.back() }, onOpen = { open(context, it) })
     }

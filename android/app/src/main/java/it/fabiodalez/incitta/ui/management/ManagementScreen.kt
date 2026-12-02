@@ -1,15 +1,14 @@
 package it.fabiodalez.incitta.ui.management
 
+import it.fabiodalez.incitta.appContainer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import it.fabiodalez.incitta.R
 import it.fabiodalez.incitta.data.ApiClient
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.management.ManagementDestination
-import it.fabiodalez.incitta.data.management.ManagementGraph
 import it.fabiodalez.incitta.data.management.ManagementLanding
 import it.fabiodalez.incitta.ui.management.common.LoadState
 import it.fabiodalez.incitta.ui.management.common.Loadable
@@ -35,8 +34,8 @@ internal fun ManagementScreen(
     onBack: () -> Unit,
 ) {
     if (session == null) { LaunchedEffect(Unit) { onBack() }; return }
-    val context = LocalContext.current
-    val repository = remember(session.token, session.user.id, client) { ManagementGraph.repository(context, session, client) }
+    val graph = appContainer().management
+    val repository = remember(session.token, session.user.id, client) { graph.repository(session, client) }
     var landing by rememberSaveable(session.token) { mutableStateOf<String?>(null) }
     LaunchedEffect(repository) {
         if (landing == null) landing = encodeLanding(repository.landing())

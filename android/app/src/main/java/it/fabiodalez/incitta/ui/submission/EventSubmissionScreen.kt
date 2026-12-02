@@ -1,5 +1,6 @@
 package it.fabiodalez.incitta.ui.submission
 
+import it.fabiodalez.incitta.appContainer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -30,7 +30,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import it.fabiodalez.incitta.R
 import it.fabiodalez.incitta.data.ApiClient
 import it.fabiodalez.incitta.data.EventSubmissionApi
-import it.fabiodalez.incitta.data.LocalStore
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.SubmissionVenue
 import it.fabiodalez.incitta.ui.Muted
@@ -54,13 +53,12 @@ internal val LocalProposeEvent = compositionLocalOf<(() -> Unit)?> { null }
  */
 @Composable
 internal fun EventSubmissionRoute(session: Session?, padding: PaddingValues, onBack: () -> Unit, client: ApiClient? = null) {
-    val context = LocalContext.current
+    val container = appContainer()
     val viewModel: EventSubmissionViewModel = viewModel(
         key = "event-submission",
         factory = viewModelFactory {
             initializer {
-                val api = client ?: ApiClient(LocalStore(context.applicationContext).installationId)
-                EventSubmissionViewModel(EventSubmissionApi(api), createSavedStateHandle(), session?.user?.email, session?.user?.name)
+                EventSubmissionViewModel(EventSubmissionApi(client ?: container.api), createSavedStateHandle(), session?.user?.email, session?.user?.name)
             }
         },
     )

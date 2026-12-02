@@ -9,22 +9,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatsappDeliveryTest {
+    /** Same configuration as ApiClient.json. */
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; explicitNulls = false; isLenient = true }
+    private fun uncertain(data: kotlinx.serialization.json.JsonObject): Boolean = json.decodeFromJsonElement(WhatsappSent.serializer(), data).uncertain
+
     @Test fun uncertainDeliveryIsReported() {
-        assertTrue(whatsappDeliveryUncertain(buildJsonObject { put("challenge_id", "x"); put("delivery", "uncertain") }))
+        assertTrue(uncertain(buildJsonObject { put("challenge_id", "x"); put("delivery", "uncertain") }))
     }
 
     @Test fun sentDeliveryIsNotUncertain() {
-        assertFalse(whatsappDeliveryUncertain(buildJsonObject { put("delivery", "sent") }))
+        assertFalse(uncertain(buildJsonObject { put("delivery", "sent") }))
     }
 
     @Test fun missingDeliveryMeansSentForOlderServers() {
-        assertFalse(whatsappDeliveryUncertain(buildJsonObject { put("challenge_id", "x") }))
+        assertFalse(uncertain(buildJsonObject { put("challenge_id", "x") }))
     }
 
     @Test fun nonStringDeliveryIsIgnored() {
-        assertFalse(whatsappDeliveryUncertain(buildJsonObject { put("delivery", buildJsonObject { put("status", "uncertain") }) }))
-        assertFalse(whatsappDeliveryUncertain(buildJsonObject { put("delivery", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("uncertain")) }) }))
-        assertFalse(whatsappDeliveryUncertain(buildJsonObject { put("delivery", JsonNull) }))
-        assertFalse(whatsappDeliveryUncertain(buildJsonObject { put("delivery", 1) }))
+        assertFalse(uncertain(buildJsonObject { put("delivery", buildJsonObject { put("status", "uncertain") }) }))
+        assertFalse(uncertain(buildJsonObject { put("delivery", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("uncertain")) }) }))
+        assertFalse(uncertain(buildJsonObject { put("delivery", JsonNull) }))
+        assertFalse(uncertain(buildJsonObject { put("delivery", 1) }))
     }
 }
