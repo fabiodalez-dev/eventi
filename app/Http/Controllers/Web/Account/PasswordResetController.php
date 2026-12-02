@@ -53,10 +53,17 @@ final class PasswordResetController extends Controller
 
     public function store(ForgotPasswordRequest $request): RedirectResponse
     {
-        Password::broker()->sendResetLink(
-            ['email' => (string) $request->validated('email')],
+        /*
+         * Dopo la risposta (`defer`), come il collegamento di accesso: solo
+         * per un indirizzo registrato il broker calcola un gettone e spedisce
+         * un'email, e dentro la richiesta quel lavoro in più si cronometra.
+         */
+        $email = (string) $request->validated('email');
+
+        defer(static fn () => Password::broker()->sendResetLink(
+            ['email' => $email],
             static fn (User $user, string $token) => $user->notify(new ResetPasswordLink($token)),
-        );
+        ));
 
         return redirect()
             ->route('account.password.request')

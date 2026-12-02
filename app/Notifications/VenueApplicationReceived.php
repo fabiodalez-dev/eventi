@@ -6,6 +6,8 @@ namespace App\Notifications;
 
 use App\Enums\ApplicationKind;
 use App\Models\VenueApplication;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Route;
@@ -17,9 +19,15 @@ use Illuminate\Support\Facades\Route;
  * cosa succede adesso e quanto ci vuole, così chi aspetta non manda una
  * seconda richiesta perché crede che la prima sia andata persa.
  */
-class VenueApplicationReceived extends Notification
+class VenueApplicationReceived extends Notification implements ShouldQueue
 {
-    public function __construct(private readonly VenueApplication $application) {}
+    use Queueable;
+
+    public function __construct(private readonly VenueApplication $application)
+    {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array

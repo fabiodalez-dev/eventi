@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Models\VenueApplication;
 use App\Notifications\Concerns\AlsoInTheApp;
 use App\Services\Management\ManagementNoticeTarget;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -24,14 +26,18 @@ use Illuminate\Notifications\Notification;
  * Nell'app (Q3) arriva anche in casella e in push: un soggetto da gestire non
  * c'è, e il tocco apre «Le mie richieste» dell'account.
  */
-class VenueApplicationRejected extends Notification
+class VenueApplicationRejected extends Notification implements ShouldQueue
 {
     use AlsoInTheApp;
+    use Queueable;
 
     public function __construct(
         private readonly VenueApplication $application,
         private readonly ?string $message = null,
-    ) {}
+    ) {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array

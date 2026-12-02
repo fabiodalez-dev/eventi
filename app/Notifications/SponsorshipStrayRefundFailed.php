@@ -6,6 +6,8 @@ namespace App\Notifications;
 
 use App\Filament\Admin\Resources\SponsorshipOrders\SponsorshipOrderResource;
 use App\Models\SponsorshipOrder;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -17,13 +19,18 @@ use Illuminate\Notifications\Notification;
  * sull'ordine sta in una colonna nascosta. Senza questa email nessuno se ne
  * accorgerebbe finche' il committente non chiede indietro i suoi soldi.
  */
-class SponsorshipStrayRefundFailed extends Notification
+class SponsorshipStrayRefundFailed extends Notification implements ShouldQueue
 {
+    use Queueable;
+
     public function __construct(
         private readonly SponsorshipOrder $order,
         private readonly string $paymentIntentId,
         private readonly string $error,
-    ) {}
+    ) {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array

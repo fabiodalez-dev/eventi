@@ -19,8 +19,16 @@ final class MagicLinkController extends Controller
     {
         $user = User::query()->where('email', (string) $request->validated('email'))->first();
 
+        /*
+         * Sfida e messaggio nascono **dopo** la risposta (`defer`): solo un
+         * indirizzo registrato scrive una sfida e spedisce un'email, e farlo
+         * dentro la richiesta faceva durare di più proprio quelle risposte.
+         * Vedi `Web\Account\MagicLinkController::store()`.
+         */
         if ($user instanceof User) {
-            $user->notify(new MagicLoginLink($links->issue($user, (string) $request->validated('code_challenge'))));
+            $challenge = (string) $request->validated('code_challenge');
+
+            defer(static fn () => $user->notify(new MagicLoginLink($links->issue($user, $challenge))));
         }
 
         return ApiResponse::item(['message' => __('account.api.magic_link_sent')]);

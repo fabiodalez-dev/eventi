@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -19,12 +21,17 @@ use Illuminate\Notifications\Notification;
  * Il nuovo indirizzo si mostra mascherato: basta a riconoscerlo, non lo
  * consegna a chi legge una casella che magari non è più sua.
  */
-class EmailAddressChanged extends Notification
+class EmailAddressChanged extends Notification implements ShouldQueue
 {
+    use Queueable;
+
     public function __construct(
         private readonly string $newEmail,
         private readonly bool $byStaff,
-    ) {}
+    ) {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /** @return array<int, string> */
     public function via(object $notifiable): array

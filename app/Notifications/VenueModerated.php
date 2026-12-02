@@ -12,6 +12,8 @@ use App\Models\Venue;
 use App\Notifications\Concerns\AlsoInTheApp;
 use App\Services\Management\ManagementNoticeTarget;
 use Filament\Facades\Filament;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -37,15 +39,19 @@ use Illuminate\Notifications\Notification;
  * rifiutato o sospeso non si apre, come il pannello, e l'avviso resta da
  * leggere senza un bersaglio.
  */
-class VenueModerated extends Notification
+class VenueModerated extends Notification implements ShouldQueue
 {
     use AlsoInTheApp;
+    use Queueable;
 
     public function __construct(
         private readonly Venue $venue,
         private readonly VenueStatus $esito,
         private readonly ?string $motivo = null,
-    ) {}
+    ) {
+        // In coda, e solo a transazione chiusa: chi ha fatto l'azione non aspetta il server di posta.
+        $this->afterCommit();
+    }
 
     /**
      * @return array<int, string>

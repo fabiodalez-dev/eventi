@@ -45,7 +45,14 @@ return [
             'port' => env('MAIL_PORT', 2525),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
+            /*
+             * Secondi di attesa su ogni passo della conversazione SMTP. Senza
+             * (`null`) un server di posta che non risponde tiene ferma la
+             * richiesta, o il worker, fino al limite di PHP. In produzione la
+             * posta parte con sendmail e questo non entra in gioco: protegge
+             * gli altri ambienti e un eventuale passaggio a SMTP.
+             */
+            'timeout' => (int) env('MAIL_TIMEOUT', 10),
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
