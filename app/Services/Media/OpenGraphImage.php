@@ -50,7 +50,14 @@ final class OpenGraphImage
 
     private const PADDING = 64;
 
-    public function __construct(private readonly ImageSanitizer $sanitizer) {}
+    /**
+     * @param  string|null  $temporaryDirectory  Dove nasce il file di lavoro;
+     *                                           `null` è la cartella temporanea di sistema.
+     */
+    public function __construct(
+        private readonly ImageSanitizer $sanitizer,
+        private readonly ?string $temporaryDirectory = null,
+    ) {}
 
     /**
      * Compone e salva l'immagine. Risponde con il percorso relativo sul disco
@@ -64,7 +71,15 @@ final class OpenGraphImage
 
         $width = config()->integer('media.open_graph.width');
         $height = config()->integer('media.open_graph.height');
-        $temporary = tempnam(sys_get_temp_dir(), 'og').'.jpg';
+        /* `tempnam()` crea il file che nomina: in fondo si tolgono sia quello
+           sia il `.jpg` su cui si lavora, altrimenti ne resta uno per anteprima. */
+        $base = tempnam($this->temporaryDirectory ?? sys_get_temp_dir(), 'og');
+
+        if ($base === false) {
+            return null;
+        }
+
+        $temporary = $base.'.jpg';
 
         try {
             $canvas = (new ImagickDriver)->new($width, $height, config()->string('media.open_graph.background'));
@@ -114,8 +129,10 @@ final class OpenGraphImage
              */
             return null;
         } finally {
-            if (is_file($temporary)) {
-                unlink($temporary);
+            foreach ([$temporary, $base] as $file) {
+                if (is_file($file)) {
+                    unlink($file);
+                }
             }
         }
     }
