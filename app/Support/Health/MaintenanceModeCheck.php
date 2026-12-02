@@ -31,6 +31,15 @@ use Throwable;
  * la data del file `storage/framework/down`, scritto da `artisan down`. Con
  * un altro driver non c'è una data da leggere, e si ricorda la prima volta
  * che il controllo ha trovato il sito chiuso.
+ *
+ * **A sito aperto** guarda l'ultimo rilascio: se è stato annullato (o non è
+ * partito perché il commit non discende da quello in uso) il controllo è
+ * giallo. Giallo e non rosso perché il sito risponde a tutti, sul codice di
+ * prima: il rosso fa rispondere 503 a `/stato`, e un monitor di uptime
+ * direbbe giù un sito che funziona. Ma il giallo avvisa per posta come il
+ * rosso (`only_on_failure` è falso), ed è quello che mancava: il codice nuovo
+ * non arriva, e prima di fermarsi il giro automatico ha chiuso il sito a ogni
+ * tentativo. Torna verde al primo rilascio riuscito.
  */
 final class MaintenanceModeCheck extends Check
 {
@@ -41,7 +50,7 @@ final class MaintenanceModeCheck extends Check
         if (! app()->isDownForMaintenance()) {
             $this->dimentica();
 
-            return Result::make()->shortSummary('sito aperto')->ok('Il sito e aperto.');
+            return $this->aperto();
         }
 
         $da = $this->chiusoDa();
@@ -61,6 +70,35 @@ final class MaintenanceModeCheck extends Check
             $minuti,
             $this->ultimoRilascio(),
         ));
+    }
+
+    private function aperto(): Result
+    {
+        $ultimo = ReleaseFailure::last();
+
+        if ($ultimo === null || ! $ultimo['reopened']) {
+            return Result::make()->shortSummary('sito aperto')->ok('Il sito e aperto.');
+        }
+
+        return Result::make()
+            ->shortSummary('rilascio annullato')
+            ->meta([
+                'commit' => mb_substr($ultimo['sha'], 0, 7),
+                'passo' => $ultimo['step'],
+                'tentativi' => $ultimo['attempts'],
+                'fallito_alle' => $ultimo['failed_at']->toIso8601String(),
+            ])
+            ->warning(sprintf(
+                'Il sito e aperto, ma sul codice di prima: il rilascio di %s si e fermato a «%s» alle %s UTC (%d %s di fila). %s Procedura in docs/RUNBOOK.md, «Rilascio annullato o non avviato».',
+                mb_substr($ultimo['sha'], 0, 7),
+                $ultimo['step'],
+                $ultimo['failed_at']->utc()->format('H:i'),
+                $ultimo['attempts'],
+                $ultimo['attempts'] === 1 ? 'volta' : 'volte',
+                ReleaseFailure::exhausted($ultimo)
+                    ? 'Il giro automatico non lo riprova piu: serve un commit nuovo o deploy:pull lanciato a mano.'
+                    : 'Il giro automatico riprova dopo l attesa.',
+            ));
     }
 
     private function chiusoDa(): CarbonImmutable

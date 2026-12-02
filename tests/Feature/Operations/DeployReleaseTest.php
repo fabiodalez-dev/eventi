@@ -45,6 +45,9 @@ final class FintoServerDiRilascio
     /** Un allineamento fallito che lascia file scritti a metà. */
     public bool $allineamentoSporca = false;
 
+    /** Main riscritto: il commit da rilasciare non discende da quello in uso. */
+    public bool $nonDiscende = false;
+
     public function __construct(
         public readonly string $prima,
         public readonly string $dopo,
@@ -73,6 +76,10 @@ final class FintoServerDiRilascio
             return Process::result(errorOutput: 'guasto finto: '.$etichetta, exitCode: 1);
         }
 
+        if ($etichetta === 'git merge-base' && $this->nonDiscende) {
+            return Process::result(exitCode: 1);
+        }
+
         return Process::result(output: $this->effetto($etichetta, $comando));
     }
 
@@ -82,7 +89,7 @@ final class FintoServerDiRilascio
         return array_values(array_filter(
             $this->comandi,
             static fn (string $c): bool => ! str_starts_with($c, 'git rev-parse')
-                && ! in_array($c, ['git fetch', 'git log', 'git show', 'git ls-tree', 'git status', 'git ls-files', 'git diff'], true),
+                && ! in_array($c, ['git fetch', 'git log', 'git show', 'git ls-tree', 'git status', 'git ls-files', 'git diff', 'git merge-base'], true),
         ));
     }
 
@@ -394,4 +401,99 @@ it('un rilascio lanciato a mano non aspetta', function (): void {
     $this->artisan('deploy:pull')->assertExitCode(0);
 
     expect($this->server->head)->toBe($this->server->dopo);
+});
+
+it('non chiude il sito se il commit non discende da quello in uso, e lo dice', function (): void {
+    /*
+     * Main riscritto con un force-push: `git merge --ff-only` fallirebbe a
+     * ogni giro, dopo backup e `artisan down`. Lo si sa prima, a sito aperto.
+     */
+    $this->server->nonDiscende = true;
+
+    $this->artisan('deploy:pull')
+        ->expectsOutputToContain('non discende')
+        ->assertExitCode(1);
+
+    expect($this->server->passi())->toBe([])
+        ->and($this->server->comandi)->toContain('git merge-base')
+        ->and(app()->isDownForMaintenance())->toBeFalse()
+        ->and(glob(storage_path('app/private/releases/*')))->toBe([])
+        ->and(ReleaseFailure::last())->toMatchArray(['sha' => $this->server->dopo, 'reopened' => true, 'attempts' => 1]);
+
+    expect(MaintenanceModeCheck::new()->run()->status)->toEqual(Status::warning());
+});
+
+it('dopo due annullamenti sullo stesso commit il giro automatico smette, a mano si riparte', function (): void {
+    /* Lo stesso guasto due volte, su un passo che il ripristino non ripete. */
+    $this->server->guasti = ['git archive degli asset' => 2];
+
+    $this->travelTo('2026-12-02 10:00:00');
+    $this->artisan('deploy:pull', ['--if-behind' => true])->assertExitCode(1);
+
+    $this->travelTo('2026-12-02 10:16:00');
+    $this->artisan('deploy:pull', ['--if-behind' => true])->assertExitCode(1);
+
+    expect(ReleaseFailure::last())->toMatchArray(['sha' => $this->server->dopo, 'reopened' => true, 'attempts' => 2]);
+
+    /* Il guasto è passato, ma il giro automatico non lo sa e non chiude più il sito per provarci: né dopo un quarto d'ora né il giorno dopo. */
+    foreach (['2026-12-02 10:32:00', '2026-12-03 09:00:00'] as $quando) {
+        $this->travelTo($quando);
+        $this->server->dimentica();
+        $this->artisan('deploy:pull', ['--if-behind' => true])
+            ->expectsOutputToContain('non lo riprova più')
+            ->assertExitCode(0);
+
+        expect($this->server->passi())->toBe([])
+            ->and(app()->isDownForMaintenance())->toBeFalse();
+    }
+
+    /* Il controllo di salute è giallo e dice che serve una mano. */
+    $esito = MaintenanceModeCheck::new()->run();
+    expect($esito->status)->toEqual(Status::warning())
+        ->and($esito->getNotificationMessage())->toContain('bbbbbbb')->toContain('prepara gli asset')->toContain('2 volte')->toContain('non lo riprova piu');
+
+    /* `deploy:pull` lanciato a mano riparte, riesce, e il giallo se ne va. */
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    expect($this->server->head)->toBe($this->server->dopo)
+        ->and(ReleaseFailure::last())->toBeNull()
+        ->and(MaintenanceModeCheck::new()->run()->status)->toEqual(Status::ok());
+});
+
+it('un commit nuovo riparte anche dopo che il giro automatico si era fermato su quello prima', function (): void {
+    ReleaseFailure::record(str_repeat('d', 40), 'dipendenze PHP', reopened: true);
+    ReleaseFailure::record(str_repeat('d', 40), 'dipendenze PHP', reopened: true);
+
+    $this->artisan('deploy:pull', ['--if-behind' => true])->assertExitCode(0);
+
+    expect($this->server->head)->toBe($this->server->dopo)
+        ->and(ReleaseFailure::last())->toBeNull();
+});
+
+it('con il server già sull ultimo commit dimentica il fallimento a sito aperto, non quello a sito chiuso', function (): void {
+    /* Main riportato indietro sul commit in uso: il rilascio fallito non arriverà mai, e il giallo non deve restare per sempre. */
+    $this->server->head = $this->server->dopo;
+    ReleaseFailure::record(str_repeat('d', 40), 'dipendenze PHP', reopened: true);
+
+    $this->artisan('deploy:pull', ['--if-behind' => true])->expectsOutputToContain('Niente di nuovo')->assertExitCode(0);
+
+    expect(ReleaseFailure::last())->toBeNull();
+
+    ReleaseFailure::record($this->server->dopo, 'migrate', reopened: false);
+    $this->artisan('deploy:pull', ['--if-behind' => true])->assertExitCode(0);
+
+    expect(ReleaseFailure::last())->toMatchArray(['step' => 'migrate', 'reopened' => false]);
+});
+
+it('un annullamento rende giallo il controllo sulla manutenzione, non rosso', function (): void {
+    $this->server->guasti = ['composer install' => 1];
+
+    $this->artisan('deploy:pull')->assertExitCode(1);
+
+    $esito = MaintenanceModeCheck::new()->run();
+
+    expect(app()->isDownForMaintenance())->toBeFalse()
+        ->and($esito->status)->toEqual(Status::warning())
+        ->and($esito->getShortSummary())->toBe('rilascio annullato')
+        ->and($esito->getNotificationMessage())->toContain('sul codice di prima')->toContain('1 volta')->toContain('riprova dopo');
 });

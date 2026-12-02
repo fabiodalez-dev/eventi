@@ -10,7 +10,6 @@ use App\Support\ReleaseCollisions;
 use App\Support\ReleaseFailure;
 use App\Support\ReleaseManifest;
 use App\Support\ReleaseSnapshots;
-use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\Artisan;
@@ -146,6 +145,15 @@ class DeployCommand extends Command
 
         if ($qui === $la) {
             $this->line('Niente di nuovo: il server è già su '.mb_substr($qui ?? '', 0, 7).'.');
+
+            /* Un fallimento a sito aperto su un commit che il ramo non porta
+               più (main riportato indietro) non ha più niente da dire: senza
+               toglierlo, il controllo di salute resterebbe giallo per sempre.
+               Quello a sito chiuso resta, perché spiega la manutenzione. */
+            $ultimo = ReleaseFailure::last();
+            if ($ultimo !== null && $ultimo['reopened']) {
+                ReleaseFailure::clear();
+            }
 
             return false;
         }
@@ -382,14 +390,44 @@ class DeployCommand extends Command
          * Il giro automatico non riprova subito il commit che ha appena
          * fallito: ogni tentativo fa un backup, chiude il sito e lo riapre, e
          * un guasto che non passa da solo (un pacchetto che non si installa)
-         * diventerebbe un sito che lampeggia ogni cinque minuti. Un commit
-         * nuovo, o `deploy:pull` lanciato a mano, non aspettano.
+         * diventerebbe un sito che lampeggia ogni cinque minuti. Dopo
+         * `ReleaseFailure::automaticAttempts()` annullamenti smette del tutto:
+         * aspettare quindici minuti non cambia un guasto che si ripete
+         * identico. Un commit nuovo, o `deploy:pull` lanciato a mano (anche
+         * dalla rotta del rilascio), non aspettano.
          */
-        $riprovaDa = $this->option('if-behind') ? $this->riprovaNonPrimaDi($sha) : null;
-        if ($riprovaDa !== null) {
-            $this->line('L\'ultimo tentativo su '.mb_substr($sha, 0, 7).' è fallito: il giro automatico riprova dopo le '.$riprovaDa->format('H:i').' UTC.');
+        $attesa = $this->option('if-behind') ? $this->attesaDelGiroAutomatico($sha) : null;
+        if ($attesa !== null) {
+            $this->line($attesa);
 
             return self::SUCCESS;
+        }
+        /*
+         * **Il commit deve discendere da quello in uso.** Se non è così (main
+         * riscritto con un force-push) `git merge --ff-only` fallisce sempre,
+         * e saperlo dopo `artisan down` voleva dire un backup e qualche
+         * minuto di 503 a ogni giro, per niente. Qui il sito è ancora aperto
+         * e niente è stato toccato. Il fallimento si registra come quelli a
+         * sito aperto: il controllo di salute lo segnala, e il giro
+         * automatico smette di riprovarlo come per un annullamento.
+         */
+        $discende = $this->esegui(['git', 'merge-base', '--is-ancestor', 'HEAD', $sha], 60);
+        if (! $discende->successful()) {
+            $passo = $discende->exitCode() === 1
+                ? 'il commit non discende da quello in uso'
+                : 'confronto con il commit in uso';
+            ReleaseFailure::record($sha, $passo, reopened: true);
+            Log::error('Rilascio non avviato: il commit non si può allineare a quello in uso.', [
+                'commit' => $sha,
+                'passo' => $passo,
+            ]);
+            $this->error(sprintf(
+                'Rilascio di %s non avviato (%s): nessun file modificato e sito aperto. Se main è stato riscritto, procedura in docs/RUNBOOK.md, «Rilascio annullato o non avviato».',
+                mb_substr($sha, 0, 7),
+                $passo,
+            ));
+
+            return self::FAILURE;
         }
         $precedente = $this->gitOutput(['git', 'rev-parse', 'HEAD']);
         if (! is_string($precedente) || $precedente === '') {
@@ -634,26 +672,39 @@ class DeployCommand extends Command
     }
 
     /**
-     * Fino a quando il giro automatico lascia stare questo commit, o `null`
-     * se può provarci adesso.
+     * Perché il giro automatico lascia stare questo commit, o `null` se può
+     * provarci adesso.
      */
-    private function riprovaNonPrimaDi(string $sha): ?CarbonImmutable
+    private function attesaDelGiroAutomatico(string $sha): ?string
     {
+        $ultimo = ReleaseFailure::last();
+
+        if ($ultimo === null || ! $ultimo['reopened'] || $ultimo['sha'] !== $sha) {
+            return null;
+        }
+
+        if (ReleaseFailure::exhausted($ultimo)) {
+            return sprintf(
+                'Il rilascio di %s è fallito %d volte di fila (ultimo passo: «%s»): il giro automatico non lo riprova più. Riparte con un commit nuovo o con deploy:pull lanciato a mano.',
+                mb_substr($sha, 0, 7),
+                $ultimo['attempts'],
+                $ultimo['step'],
+            );
+        }
+
         /* Il valore predefinito sta anche qui, per la stessa ragione di
            `deploy.assets_branch`: una configurazione in cache scritta prima
            che la chiave esistesse non la contiene. */
         $minuti = config('deploy.retry_after_minutes');
         $minuti = is_numeric($minuti) ? (int) $minuti : 15;
 
-        $ultimo = ReleaseFailure::last();
+        $quando = $ultimo['failed_at']->addMinutes($minuti);
 
-        if ($minuti <= 0 || $ultimo === null || ! $ultimo['reopened'] || $ultimo['sha'] !== $sha) {
+        if ($minuti <= 0 || ! $quando->isFuture()) {
             return null;
         }
 
-        $quando = $ultimo['failed_at']->addMinutes($minuti);
-
-        return $quando->isFuture() ? $quando->utc() : null;
+        return 'L\'ultimo tentativo su '.mb_substr($sha, 0, 7).' è fallito: il giro automatico riprova dopo le '.$quando->utc()->format('H:i').' UTC.';
     }
 
     /**

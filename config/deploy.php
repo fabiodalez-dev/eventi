@@ -45,4 +45,15 @@ return [
      */
     'retry_after_minutes' => (int) env('DEPLOY_RETRY_AFTER_MINUTES', 15),
 
+    /*
+     * Dopo quanti rilasci annullati di fila sullo stesso commit il giro
+     * automatico smette di riprovarlo. Un guasto che si ripete identico (una
+     * dipendenza che non si scarica) non passa da solo: senza questo tetto il
+     * sito si chiuderebbe e riaprirebbe ogni quindici minuti, all'infinito.
+     * Riparte con un commit nuovo o con `deploy:pull` lanciato a mano; il
+     * controllo di salute sulla manutenzione resta giallo finché un rilascio
+     * non riesce. `0` toglie il tetto.
+     */
+    'automatic_attempts' => (int) env('DEPLOY_AUTOMATIC_ATTEMPTS', 2),
+
 ];
