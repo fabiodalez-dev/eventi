@@ -52,10 +52,11 @@ class EditorialEventsTest {
     @Before fun main() { Dispatchers.setMain(dispatcher) }
     @After fun reset() { Dispatchers.resetMain() }
 
-    private fun eventually(condition: () -> Boolean) {
-        repeat(300) { if (condition()) return; Thread.sleep(10) }
-        fail("la condizione non si è avverata")
-    }
+    /*
+     * `ApiClient` gira sul dispatcher del test: ogni chiamata finisce prima di tornare, quindi la condizione è già vera.
+     * Con `Dispatchers.IO` una risposta poteva arrivare dopo la fine della prova e far fallire a caso quella dopo.
+     */
+    private fun settled(condition: () -> Boolean) = assertTrue("la condizione non si è avverata", condition())
 
     /** Un server che risponde secondo metodo e percorso e ricorda le richieste. */
     private class Server(private val routes: (method: String, path: String, body: String?) -> Pair<Int, String>) {
@@ -74,7 +75,7 @@ class EditorialEventsTest {
     }
 
     private fun repository(server: Server): EditorialRepository =
-        EditorialRepository(1, "t", FakeDesk(unlocked = true), EditorialLocalLock(clock = { 0L }), ApiClient("test", server.client)).also { it.selectedCity = "padova" }
+        EditorialRepository(1, "t", FakeDesk(unlocked = true), EditorialLocalLock(clock = { 0L }), ApiClient("test", server.client, dispatcher)).also { it.selectedCity = "padova" }
 
     private val row = """{"id":41,"slug":"concerto","title":"Concerto","status":{"value":"pending","label":"In attesa"},
         "source":{"value":"import_ics","label":"Import","imported":true},"venue":{"id":3,"name":"Circolo Aurora"},
@@ -92,7 +93,7 @@ class EditorialEventsTest {
             else 200 to """{"data":[$row],"meta":{"current_page":1,"last_page":1,"per_page":20,"total":1,"tabs":{"all":9,"pending":1}}}"""
         }
         val viewModel = EventsQueueViewModel(repository(server), SavedStateHandle(mapOf("tab" to "pending", "filter" to "missing_poster:1")))
-        eventually { viewModel.rows.value.page == 1 && viewModel.filters.value.venues.isNotEmpty() }
+        settled { viewModel.rows.value.page == 1 && viewModel.filters.value.venues.isNotEmpty() }
 
         val list = server.calls.first { it.startsWith("GET editorial/events?") }
         assertTrue(list, list.contains("tab=pending") && list.contains("filter[missing_poster]=1") && list.contains("city=padova") && list.contains("per_page=20"))
@@ -113,25 +114,25 @@ class EditorialEventsTest {
             }
         }
         val viewModel = EventRecordViewModel(repository(server), SavedStateHandle(mapOf("id" to 41L)))
-        eventually { viewModel.uiState.value is Loadable.Ready }
+        settled { viewModel.uiState.value is Loadable.Ready }
         val loaded = (viewModel.uiState.value as Loadable.Ready).value
         assertEquals(3, loaded.cancelImpact.upcomingDates)
         assertEquals(12, loaded.cancelImpact.savedBy)
         assertEquals("admin/statistiche-condivisioni/event/41", loaded.links.statistics)
 
         viewModel.decide(EventDecision.Publish)
-        eventually { !viewModel.action.value.busy && viewModel.action.value.message != null }
+        settled { !viewModel.action.value.busy && viewModel.action.value.message != null }
         assertEquals("published", (viewModel.uiState.value as Loadable.Ready).value.status.value)
         assertEquals("Evento pubblicato.", viewModel.action.value.message)
 
         viewModel.decide(EventDecision.Destroy)
-        eventually { viewModel.trashed.value }
+        settled { viewModel.trashed.value }
         assertTrue(server.calls.contains("DELETE editorial/events/41?city=padova"))
     }
 
     @Test fun decisionsSendTheBodiesThePanelForms() = runTest {
         val server = Server { _, _, _ -> 200 to """{"data":${detail()}}""" }
-        val api = EditorialEventsApi(ApiClient("test", server.client), "t") { null }
+        val api = EditorialEventsApi(ApiClient("test", server.client, dispatcher), "t") { null }
         api.decide(41, EventDecision.Reject("Mancano gli orari"))
         api.decide(41, EventDecision.Cancel(" "))
         api.decide(41, EventDecision.Feature(true, "2026-12-24T23:00:00+01:00"))
@@ -161,7 +162,7 @@ class EditorialEventsTest {
         listOf(1L, 2L, 3L).forEach(viewModel::toggleSelection)
         viewModel.toggleSelection(3L)
         viewModel.deleteSelected { deleted, skipped -> "$deleted/$skipped" }
-        eventually { viewModel.action.value.message != null }
+        settled { viewModel.action.value.message != null }
         assertEquals("2/1", viewModel.action.value.message)
         assertTrue(viewModel.selection.value.isEmpty())
         assertTrue(server.bodies.any { it == """{"ids":[1,2]}""" })
@@ -173,9 +174,9 @@ class EditorialEventsTest {
             else 403 to """{"error":{"code":"FORBIDDEN","message":"Non hai il permesso."}}"""
         }
         val viewModel = EventRecordViewModel(repository(server), SavedStateHandle(mapOf("id" to 41L)))
-        eventually { viewModel.uiState.value is Loadable.Ready }
+        settled { viewModel.uiState.value is Loadable.Ready }
         viewModel.decide(EventDecision.Duplicate)
-        eventually { viewModel.action.value.error != null }
+        settled { viewModel.action.value.error != null }
         assertNull(viewModel.openCopy.value)
         assertTrue(viewModel.uiState.value is Loadable.Ready)
     }
@@ -240,9 +241,9 @@ class EditorialEventsTest {
             else 422 to """{"error":{"code":"VALIDATION_FAILED","message":"x","fields":{"venue_id":["Il locale non è valido."]}}}"""
         }
         val viewModel = SubmissionReviewViewModel(repository(server), SavedStateHandle(mapOf("id" to 5L)))
-        eventually { viewModel.uiState.value is Loadable.Ready }
+        settled { viewModel.uiState.value is Loadable.Ready }
         viewModel.publish("Campo da compilare")
-        eventually { viewModel.errors.value.fields.isNotEmpty() }
+        settled { viewModel.errors.value.fields.isNotEmpty() }
         assertEquals("Il locale non è valido.", viewModel.errors.value.field("venue_id"))
         assertNull(viewModel.published.value)
         assertTrue(server.calls.any { it.startsWith("POST editorial/submissions/5/publish") })

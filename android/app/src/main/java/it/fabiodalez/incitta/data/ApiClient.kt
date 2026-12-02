@@ -4,6 +4,7 @@ import it.fabiodalez.incitta.BuildConfig
 import it.fabiodalez.incitta.data.management.DownloadedFile
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -19,6 +20,8 @@ private val sharedHttpClient = OkHttpClient.Builder().build()
 internal class ApiClient(
     @PublishedApi internal val installationId: String,
     @PublishedApi internal val client: OkHttpClient = sharedHttpClient,
+    /* Dove gira la rete: `Dispatchers.IO` nell'app, il dispatcher del test nelle prove, così nessuna risposta arriva dopo la fine della prova. */
+    @PublishedApi internal val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     @PublishedApi internal val json = Json {
         ignoreUnknownKeys = true
@@ -29,7 +32,7 @@ internal class ApiClient(
     suspend inline fun <reified T> get(path: String, token: String? = null): T =
         execute(path, "GET", null, token)
 
-    suspend fun sponsorshipMetric(banner: SponsoredBanner, click: Boolean, page: String) = withContext(Dispatchers.IO) {
+    suspend fun sponsorshipMetric(banner: SponsoredBanner, click: Boolean, page: String) = withContext(io) {
         if (!banner.validAt()) return@withContext
         client.newCall(sponsorshipMetricRequest(banner, click, page)).execute().use { /* A metric returns 204, not a JSON envelope. */ }
     }
@@ -75,7 +78,7 @@ internal class ApiClient(
         body: String?,
         token: String?,
         idempotent: Boolean = false,
-    ): T = withContext(Dispatchers.IO) {
+    ): T = withContext(io) {
         val payload = call(request(path, method, body, token, idempotent))
         try {
             json.decodeFromString<T>(payload)
@@ -131,7 +134,7 @@ internal class ApiClient(
      * il contenuto): gli errori passano dalla stessa lettura di `execute`, ma
      * un corpo vuoto non viene mai dato in pasto al parser JSON.
      */
-    suspend fun send(path: String, method: String, token: String?, body: String? = null) = withContext(Dispatchers.IO) {
+    suspend fun send(path: String, method: String, token: String?, body: String? = null) = withContext(io) {
         val request = Request.Builder()
             .url(BuildConfig.API_BASE_URL + path.removePrefix("/"))
             .header("Accept", "application/json")
@@ -174,7 +177,7 @@ internal class ApiClient(
         fileName: String = uploadFileName(fieldName, mime),
         extra: List<Pair<String, String>> = emptyList(),
         idempotencyKey: String? = null,
-    ): kotlinx.serialization.json.JsonObject = withContext(Dispatchers.IO) {
+    ): kotlinx.serialization.json.JsonObject = withContext(io) {
         val payload = call(uploadRequest(path, token, fieldName, bytes, mime, fileName, extra, idempotencyKey))
         if (payload.isBlank()) return@withContext kotlinx.serialization.json.JsonObject(emptyMap())
         try {
@@ -215,7 +218,7 @@ internal class ApiClient(
      * Gli errori passano dalla stessa lettura di `execute`; se il download si
      * interrompe il file a metà si cancella.
      */
-    suspend fun download(path: String, token: String, target: java.io.File): DownloadedFile = withContext(Dispatchers.IO) {
+    suspend fun download(path: String, token: String, target: java.io.File): DownloadedFile = withContext(io) {
         val response = try {
             client.newCall(request(path, "GET", null, token, false)).execute()
         } catch (error: IOException) {

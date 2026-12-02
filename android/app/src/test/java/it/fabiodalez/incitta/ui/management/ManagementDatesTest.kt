@@ -61,10 +61,11 @@ class ManagementDatesTest {
     @Before fun main() { Dispatchers.setMain(dispatcher) }
     @After fun reset() { Dispatchers.resetMain() }
 
-    private fun eventually(condition: () -> Boolean) {
-        repeat(300) { if (condition()) return; Thread.sleep(10) }
-        fail("la condizione non si è avverata")
-    }
+    /*
+     * `ApiClient` gira sul dispatcher del test: ogni chiamata finisce prima di tornare, quindi la condizione è già vera.
+     * Con `Dispatchers.IO` una risposta poteva arrivare dopo la fine della prova e far fallire a caso quella dopo.
+     */
+    private fun settled(condition: () -> Boolean) = assertTrue("la condizione non si è avverata", condition())
 
     private class Server(private val routes: (method: String, path: String, body: String?) -> Pair<Int, String>) {
         val calls = mutableListOf<String>()
@@ -82,7 +83,7 @@ class ManagementDatesTest {
     }
 
     private fun repository(scope: TestScope, server: Server, organizer: Boolean = false): ManagementRepository {
-        val client = ApiClient("test", server.client)
+        val client = ApiClient("test", server.client, dispatcher)
         val subjects = if (organizer) ManagementSubjects(organizers = listOf(ManagedOrganizer(id = 3, name = "Collettivo")))
         else ManagementSubjects(venues = listOf(ManagedVenue(id = 12, name = "Circolo Aurora", role = "owner")))
         return ManagementRepository(7, "token", FakeTicketing(), FakeIdentity(list = subjects), null, MemoryDevice(), scope,
@@ -169,11 +170,11 @@ class ManagementDatesTest {
             }
         }
         val viewModel = EventDatesViewModel(repository(TestScope(testScheduler), server), SavedStateHandle(mapOf("eventId" to 5L)))
-        eventually { viewModel.uiState.value.dates is Loadable.Ready }
+        settled { viewModel.uiState.value.dates is Loadable.Ready }
         assertEquals("GET management/venues/12/events/5/dates?period=all&page=1", server.calls.last())
         val date = (viewModel.uiState.value.dates as Loadable.Ready).value.single()
         viewModel.cancel(date, series = true)
-        eventually { viewModel.uiState.value.message != null && server.calls.size >= 3 }
+        settled { viewModel.uiState.value.message != null && server.calls.size >= 3 }
         assertTrue(server.calls.contains("POST management/venues/12/events/5/dates/3/status"))
         assertTrue(server.bodies.single().contains("\"scope\":\"series\""))
         assertEquals(UiText.Plural(R.plurals.management_dates_updated, 4, listOf(4)), viewModel.uiState.value.message)
@@ -190,18 +191,18 @@ class ManagementDatesTest {
             }
         }
         val viewModel = DateEditorViewModel(repository(TestScope(testScheduler), server, organizer = true), SavedStateHandle(mapOf("eventId" to 5L, "dateId" to 3L)))
-        eventually { viewModel.uiState.value.loading is Loadable.Ready }
+        settled { viewModel.uiState.value.loading is Loadable.Ready }
         assertEquals(LocalDateTime.of(2026, 9, 11, 21, 0), viewModel.uiState.value.form.startsAt)
         viewModel.edit { it.copy(venue = NamedRef(9, "Teatro")) }
         viewModel.save()
-        eventually { !viewModel.uiState.value.busy && !viewModel.uiState.value.errors.isEmpty }
+        settled { !viewModel.uiState.value.busy && !viewModel.uiState.value.errors.isEmpty }
         assertEquals("Locale non valido.", viewModel.uiState.value.errors.field("venue_id"))
         assertEquals("Messaggio generale.", viewModel.uiState.value.errors.general)
         assertTrue(server.calls.contains("PATCH management/organizers/3/events/5/dates/3"))
 
         fail = false
         viewModel.save()
-        eventually { viewModel.uiState.value.done != null }
+        settled { viewModel.uiState.value.done != null }
         assertEquals(UiText.Res(R.string.management_dates_sent_to_review), viewModel.uiState.value.done)
 
         viewModel.edit { it.copy(startsAt = null) }
@@ -217,9 +218,9 @@ class ManagementDatesTest {
             else 200 to """{"data":[{"id":5,"title":"Serata","next_date":{"id":3,"starts_at":"2026-09-11T19:00:00+00:00","status":{"value":"scheduled","label":"In programma"}}}],"meta":{"next_page":null,"total":1}}"""
         }
         val viewModel = EventsListViewModel(repository(TestScope(testScheduler), server), SavedStateHandle())
-        eventually { viewModel.uiState.value.loaded && !viewModel.uiState.value.busy }
+        settled { viewModel.uiState.value.loaded && !viewModel.uiState.value.busy }
         viewModel.setNextSoldOut(viewModel.uiState.value.events.single(), soldOut = true)
-        eventually { viewModel.uiState.value.events.single().nextDate?.status?.value == "sold_out" }
+        settled { viewModel.uiState.value.events.single().nextDate?.status?.value == "sold_out" }
         assertTrue(server.calls.contains("PUT management/venues/12/events/5/next-date/sold-out"))
         assertEquals("""{"sold_out":true}""", server.bodies.single())
     }
