@@ -122,7 +122,7 @@ tasks.named("preBuild").configure { dependsOn(generateArchivoFont) }
 
 dependencies {
     implementation("com.whatsapp.otp:whatsapp-otp-android-sdk:1.0.0")
-    implementation(platform("com.google.firebase:firebase-bom:34.18.0"))
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
     val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
     implementation(composeBom)
