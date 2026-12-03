@@ -129,8 +129,13 @@ final class OperationsServiceProvider extends ServiceProvider
                    andrebbe in rosso prima di quello sulla manutenzione,
                    prendendosi l'unico avviso dell'ora per dire una cosa che
                    non è il guasto. Lo stesso vale per i comandi schedulati,
-                   più sotto. */
-                ->unless(static fn (): bool => app()->isDownForMaintenance()),
+                   più sotto.
+                   `if()` con la nostra closure e non `unless()`:
+                   `HealthQueueJob` mette in coda il controllo intero, e la
+                   closure che `unless()` di Spatie costruisce attorno alla
+                   nostra (dentro un ternario) non si deserializza più: in
+                   produzione il lavoro falliva a ogni minuto. */
+                ->if(static fn (): bool => ! app()->isDownForMaintenance()),
 
             /*
              * «Ultima esecuzione dello scheduler». Il battito lo scrive un
@@ -153,7 +158,7 @@ final class OperationsServiceProvider extends ServiceProvider
              */
             MinuteJobsCheck::new()
                 ->label(__('health.labels.minute_jobs'))
-                ->unless(static fn (): bool => app()->isDownForMaintenance()),
+                ->if(static fn (): bool => ! app()->isDownForMaintenance()),
 
             /*
              * «Import fallito» (§16), nella forma che il piano descrive: le
@@ -170,7 +175,7 @@ final class OperationsServiceProvider extends ServiceProvider
              */
             ScheduledTasksCheck::new()
                 ->label(__('health.labels.scheduled_tasks'))
-                ->unless(static fn (): bool => app()->isDownForMaintenance()),
+                ->if(static fn (): bool => ! app()->isDownForMaintenance()),
 
             /*
              * **La manutenzione ordinaria**, cioe' i tre guasti che sono
