@@ -168,7 +168,7 @@ jobs:
 
       - name: Referto dei test
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pest-report-${{ matrix.shard }}
           path: storage/logs/junit.xml
@@ -176,7 +176,7 @@ jobs:
 
       - name: Conserva gli asset che hanno superato i test
         if: matrix.shard == 1
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: tested-build
           path: public/build
@@ -237,7 +237,7 @@ jobs:
 
       - name: Referto delle prove
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: concurrency-report
           path: storage/logs/concurrency-junit.xml
@@ -296,7 +296,7 @@ jobs:
       - run: composer test:browser -- --ci --log-junit storage/logs/browser-junit.xml
       - name: Referti browser
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: browser-report
           path: |
@@ -511,7 +511,7 @@ jobs:
       # traccia di com'era il sito il giorno in cui e' stato misurato.
       - name: Allega i referti
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lighthouse
           path: ${{ runner.temp }}/lighthouse
@@ -539,13 +539,13 @@ jobs:
       # segreti e senza google-services.json, come l'APK che si installa a mano.
       - run: ./gradlew testDebugUnitTest compileDebugKotlin compileDebugAndroidTestKotlin lintDebug assembleRelease
         working-directory: android
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: android-test-reports
           path: android/app/build/reports/tests
           retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: android-lint-report
