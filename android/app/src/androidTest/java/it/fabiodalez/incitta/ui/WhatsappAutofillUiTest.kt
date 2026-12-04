@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import it.fabiodalez.incitta.R
 import it.fabiodalez.incitta.community.WhatsappAutofill
+import it.fabiodalez.incitta.community.WhatsappSender
 import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.Session
 import it.fabiodalez.incitta.data.User
@@ -61,7 +62,9 @@ class WhatsappAutofillUiTest {
         }
     }
 
-    private fun deliver() = WhatsappAutofill.receive(context, Intent(WhatsappAutofill.ACTION).putExtra("request_id", nonce).putExtra("code", "123456"))
+    /* Di norma il codice arriva da WhatsApp; `sender` cambia il mittente per la prova di chi non lo è. */
+    private fun deliver(sender: WhatsappSender.Creator = WhatsappSender.Creator.Package("com.whatsapp")) =
+        WhatsappAutofill.receive(context, Intent(WhatsappAutofill.ACTION).putExtra("request_id", nonce).putExtra("code", "123456"), sender)
 
     @Test fun receivedCodeFillsTheFieldButRequiresAnExplicitConfirmation() {
         render()
@@ -89,6 +92,17 @@ class WhatsappAutofillUiTest {
 
     @Test fun manualCopyCodeRemainsAvailableWithoutAnyCallback() {
         render()
+        compose.onNode(hasSetTextAction() and hasText(context.getString(R.string.community_wa_code))).performTextInput("654321")
+        compose.onNodeWithText(context.getString(R.string.community_wa_confirm)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("654321", submitted?.code) }
+    }
+
+    @Test fun codeFromASenderThatIsNotWhatsappLeavesTheFieldToTheHand() {
+        render()
+        compose.runOnIdle { assertFalse(deliver(WhatsappSender.Creator.Package("com.whatsapp.evil"))) }
+        compose.onNodeWithText("123456").assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.community_wa_autofilled)).assertDoesNotExist()
+        compose.runOnIdle { assertNull(submitted) }
         compose.onNode(hasSetTextAction() and hasText(context.getString(R.string.community_wa_code))).performTextInput("654321")
         compose.onNodeWithText(context.getString(R.string.community_wa_confirm)).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("654321", submitted?.code) }
