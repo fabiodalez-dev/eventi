@@ -273,9 +273,9 @@ faceva cifrare l'archivio con password vuota, e i backup non venivano creati.
 Per riprodurre l'ambiente della CI in locale:
 
 ```bash
-cp .env .env.mio && cp .env.example .env && php artisan key:generate
+cp .env .env.mio && cp .env.example .env && /opt/cpanel/ea-php84/root/usr/bin/php artisan key:generate
 ./vendor/bin/pest --ci
-mv .env.mio .env && php artisan config:clear
+mv .env.mio .env && /opt/cpanel/ea-php84/root/usr/bin/php artisan config:clear
 ```
 
 **2. Il job di analisi statica non ha `.env` affatto.** Larastan avvia
@@ -632,7 +632,7 @@ Tre cose che sembrano dettagli e falsano tutto:
 
 ## Pagine statiche (issue #160)
 
-Le pagine che `CachePage` conserva per gli anonimi possono essere servite da LiteSpeed come file, senza avviare PHP. Come funziona e cosa resta a PHP: [FRONTEND-CACHE](FRONTEND-CACHE.md), «Pagine statiche». Sono spente finché non le accendo.
+Le pagine che `CachePage` conserva per gli anonimi possono essere servite da LiteSpeed come file, senza avviare PHP. Come funziona e cosa resta a PHP: [FRONTEND-CACHE](FRONTEND-CACHE.md), «Pagine statiche». Accese il 4 dicembre 2026 dopo la verifica qui sotto (D73). Sul server `php` è la 8.3: i comandi usano il percorso completo della 8.4.
 
 ### Prima di accendere: le regole sono arrivate
 
@@ -659,7 +659,7 @@ Ripeterla per `/` e `/eventi/oggi`, e annotare i numeri.
 
 ```bash
 ssh fabiodalez.it "cd ~/eventi && grep -q '^PAGE_CACHE_STATIC=' .env || echo 'PAGE_CACHE_STATIC=true' >> .env"
-ssh fabiodalez.it "cd ~/eventi && php artisan config:cache && php artisan page-cache:warm && php artisan page-cache:static"
+ssh fabiodalez.it "cd ~/eventi && /opt/cpanel/ea-php84/root/usr/bin/php artisan config:cache && /opt/cpanel/ea-php84/root/usr/bin/php artisan page-cache:warm && /opt/cpanel/ea-php84/root/usr/bin/php artisan page-cache:static"
 ```
 
 `PAGE_CACHE_STATIC_MAX_MB` (predefinito 100) è il tetto della cartella. L'ultimo comando dice quante copie ci sono e quanto pesano: dopo `page-cache:warm` almeno sei.
@@ -714,7 +714,7 @@ for i in $(seq 1 30); do curl -s -o /dev/null -w '%{time_starttransfer}\n' -H 'C
 ### Spegnere
 
 ```bash
-ssh fabiodalez.it "cd ~/eventi && sed -i 's/^PAGE_CACHE_STATIC=.*/PAGE_CACHE_STATIC=false/' .env && php artisan config:cache && php artisan page-cache:static --purge"
+ssh fabiodalez.it "cd ~/eventi && sed -i 's/^PAGE_CACHE_STATIC=.*/PAGE_CACHE_STATIC=false/' .env && /opt/cpanel/ea-php84/root/usr/bin/php artisan config:cache && /opt/cpanel/ea-php84/root/usr/bin/php artisan page-cache:static --purge"
 ```
 
 L'ultimo comando svuota la cartella subito; senza, lo fa la potatura entro un minuto. Le regole di `.htaccess` restano e, a cartella vuota, non fanno niente. Se qualcosa va storto con LiteSpeed (403 o pagine bianche dove non dovrebbero esserci) basta questo: non serve un rilascio.
