@@ -460,9 +460,25 @@ class DeployCommand extends Command
         }
 
         $allineamento = 'allinea il commit verificato';
-        $passi = [
-            $allineamento => ['git', 'merge', '--ff-only', $sha],
-        ];
+        $passi = [];
+
+        /*
+         * **La riga di cPanel e un `.htaccess` che cambia.** cPanel aggiunge
+         * in fondo a `public/.htaccess` il proprio blocco per PHP 8.4
+         * (`HostingHtaccess`); finché il commit non tocca il file,
+         * `merge --ff-only` lo lascia stare. Se lo tocca (le regole delle
+         * pagine statiche, issue #160) git si rifiuta di sovrascriverlo e il
+         * rilascio si ferma ogni volta. Il blocco si toglie prima di
+         * allineare: la direttiva equivalente è già nel file versionato,
+         * quindi PHP resta 8.4, e il file torna pulito anche per i rilasci
+         * successivi.
+         */
+        if ($hostingOnly && str_contains("\0".$inArrivo."\0", "\0public/.htaccess\0")) {
+            $passi['togli la riga di cPanel da public/.htaccess'] = ['git', 'checkout', '--', 'public/.htaccess'];
+            $dirty = '';
+        }
+
+        $passi[$allineamento] = ['git', 'merge', '--ff-only', $sha];
 
         if (! $this->option('skip-composer')) {
             $passi['dipendenze PHP'] = $this->composerInstall();

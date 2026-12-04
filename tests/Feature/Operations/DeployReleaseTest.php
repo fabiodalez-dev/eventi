@@ -54,6 +54,9 @@ final class FintoServerDiRilascio
     /** Main riscritto: il commit da rilasciare non discende da quello in uso. */
     public bool $nonDiscende = false;
 
+    /** `public/.htaccess` com'è nel commit in uso (`git show HEAD:public/.htaccess`). */
+    public string $htaccessVersionato = '';
+
     public function __construct(
         public readonly string $prima,
         public readonly string $dopo,
@@ -149,7 +152,15 @@ final class FintoServerDiRilascio
             case 'git log':
                 return in_array('origin/assets', $comando, true) ? 'asset per '.$this->dopo : 'abc1234 un rilascio';
             case 'git show':
+                if (($comando[2] ?? '') === 'HEAD:public/.htaccess') {
+                    return $this->htaccessVersionato;
+                }
+
                 return (string) json_encode(['sha' => $this->dopo, 'checks' => 'passed', 'run_id' => '123']);
+            case 'git checkout':
+                $this->modificheTracciate = '';
+
+                return '';
             case 'git ls-tree':
                 return "100644 blob abc\tmanifest.json";
             case 'git status':
@@ -279,6 +290,60 @@ it('riapre subito il sito se git non riesce ad allineare il codice', function ()
         ->and(app()->isDownForMaintenance())->toBeFalse()
         ->and($this->server->head)->toBe($this->server->prima)
         ->and(ReleaseFailure::last())->toMatchArray(['sha' => $this->server->dopo, 'step' => 'allinea il commit verificato', 'reopened' => true]);
+});
+
+/**
+ * Il server vero: cPanel ha aggiunto in fondo a `public/.htaccess` il suo
+ * blocco per PHP 8.4, e il commit in arrivo cambia lo stesso file (le regole
+ * delle pagine statiche, issue #160). `git merge --ff-only` si rifiuterebbe
+ * di sovrascriverlo a ogni giro.
+ */
+function htaccessConLaRigaDiCpanel(FintoServerDiRilascio $server): void
+{
+    $server->htaccessVersionato = "Options -Indexes\n";
+    file_put_contents(public_path('.htaccess'), $server->htaccessVersionato."\n".<<<'HTACCESS'
+# php -- BEGIN cPanel-generated handler, do not edit
+# Set the “ea-php84” package as the default “PHP” programming language.
+<IfModule mime_module>
+  AddHandler application/x-httpd-ea-php84 .php .php8 .phtml
+</IfModule>
+# php -- END cPanel-generated handler, do not edit
+HTACCESS);
+    $server->modificheTracciate = 'M public/.htaccess';
+    $server->inArrivo .= "M\0public/.htaccess\0";
+}
+
+it('toglie la riga di cPanel prima di allineare un commit che cambia public/.htaccess', function (): void {
+    htaccessConLaRigaDiCpanel($this->server);
+
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    expect(array_slice($this->server->passi(), 4, 3))->toBe(['artisan down', 'git checkout', 'git merge'])
+        ->and($this->server->righe)->toContain('git checkout -- public/.htaccess')
+        ->and($this->server->head)->toBe($this->server->dopo)
+        ->and(app()->isDownForMaintenance())->toBeFalse();
+});
+
+it('con la riga di cPanel e un commit che non tocca public/.htaccess la lascia dov\'è', function (): void {
+    htaccessConLaRigaDiCpanel($this->server);
+    $this->server->inArrivo = "A\0app/Nuovo.php\0";
+
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    expect($this->server->passi())->not->toContain('git checkout')
+        ->and($this->server->modificheTracciate)->toBe('M public/.htaccess');
+});
+
+it('se dopo aver tolto la riga di cPanel l\'allineamento fallisce, riapre sul codice di prima', function (): void {
+    htaccessConLaRigaDiCpanel($this->server);
+    $this->server->guasti = ['git merge' => 1];
+
+    $this->artisan('deploy:pull')
+        ->expectsOutputToContain('il sito è di nuovo aperto')
+        ->assertExitCode(1);
+
+    expect(app()->isDownForMaintenance())->toBeFalse()
+        ->and($this->server->head)->toBe($this->server->prima);
 });
 
 it('non riapre se un allineamento fallito ha lasciato il codice a metà', function (): void {
