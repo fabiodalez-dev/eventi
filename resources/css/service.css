@@ -1,0 +1,287 @@
+/* ---------------------------------------------------------------------------
+   Pagine di servizio — il disegno comune
+
+   Area personale, moduli, biglietti, community, passaggi e pagine d'errore
+   usano gli stessi pezzi: `<x-service-page>`, `<x-card>`, `<x-card.row>`,
+   `<x-service-event-row>`, `<x-notice>`, `<x-segmented>`, `<x-avatar>`. La
+   misura (colonna da 48rem, margini, distanze) la danno le classi di Tailwind
+   nei componenti; qui sta solo ciò che cambia con il tema: bordo, fondo,
+   raggio.
+
+   Nel tema scuro il bordo è il sistema: 2px pieni, raggio zero. Nel chiaro i
+   riquadri si staccano con la superficie e un filo da 1px, e prendono il
+   raggio dei pannelli (`--radius-panel`). Il raggio non è mai scritto qui: è
+   del tema, e dove il tema non lo definisce vale zero.
+--------------------------------------------------------------------------- */
+
+/* Lo spazio sotto il corpo della pagina per la barra in basso del telefono.
+   `--navigation-space` è la misura dichiarata dal tema; quella misurata dallo
+   script (`--visible-navigation-height`) vince solo quando è più grande, così
+   lo spazio non cambia mentre la barra si nasconde e ricompare. */
+@media (max-width: 1023px) {
+    body:has(> [data-mobile-navigation]) {
+        padding-bottom: max(var(--navigation-space), var(--visible-navigation-height, 0px));
+    }
+}
+
+/* Il riquadro. */
+.svc-card {
+    min-width: 0;
+    border: 2px solid var(--line);
+    border-radius: var(--radius-panel, 0px);
+    background: var(--surface);
+    color: var(--ink);
+}
+
+.svc-card--muted { background: var(--surface-sunken); }
+.svc-card--accent { border-color: var(--accent); }
+.svc-card--alert { border-color: var(--alert); }
+
+/* Un riquadro fatto di righe porta le righe fino al bordo: il raggio deve
+   tagliare anche il fondo della riga al passaggio del puntatore. */
+.svc-card--flush { overflow: hidden; }
+
+.svc-card__head--flush { border-bottom: 1px solid var(--line); }
+.svc-card__footer { border-top: 1px solid var(--line); }
+
+:root[data-theme="light"] .svc-card {
+    border-width: 1px;
+    background: var(--surface-raised);
+}
+
+:root[data-theme="light"] .svc-card--muted { background: var(--surface); }
+:root[data-theme="light"] .svc-card--accent { border-color: transparent; background: var(--accent-soft); }
+:root[data-theme="light"] .svc-card--alert { border-color: color-mix(in srgb, var(--alert) 45%, var(--line)); }
+
+/* Le righe dentro un riquadro: il filo divisore lo mette la riga che segue,
+   così la prima e l'ultima non ne hanno uno in più. */
+.svc-row + .svc-row { border-top: 1px solid var(--line); }
+
+a.svc-row { transition: background-color 150ms ease; }
+a.svc-row:hover { background: var(--surface-raised); }
+:root[data-theme="light"] a.svc-row:hover { background: var(--surface); }
+
+/* La locandina di una riga evento: 3/4, larga 72px (56px nella variante
+   piccola). Senza immagine resta un riquadro della stessa misura con un
+   segno, così le righe non cambiano altezza a seconda della locandina. */
+.svc-poster {
+    position: relative;
+    display: block;
+    flex: 0 0 auto;
+    width: 72px;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-radius: var(--radius-thumb, 0px);
+    background: linear-gradient(160deg, var(--poster-from), var(--poster-to));
+}
+
+.svc-poster--sm { width: 56px; }
+.svc-poster > .event-poster-frame { height: 100%; background: transparent; }
+
+.svc-poster__placeholder {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: var(--ink-subtle);
+    background: linear-gradient(160deg, var(--poster-from), var(--poster-to));
+}
+
+/* Gli avvisi dentro una pagina: un filo spesso a sinistra dice il tono. */
+.svc-notice {
+    border: 2px solid var(--line);
+    border-left-width: 4px;
+    border-radius: var(--radius-control, 0px);
+    background: var(--surface);
+    color: var(--ink);
+}
+
+.svc-notice--info { border-left-color: var(--ink-muted); }
+.svc-notice--success { border-left-color: var(--accent); }
+.svc-notice--alert { border-left-color: var(--alert); }
+
+:root[data-theme="light"] .svc-notice {
+    border-width: 1px 1px 1px 4px;
+}
+
+:root[data-theme="light"] .svc-notice--success { background: var(--accent-soft); }
+:root[data-theme="light"] .svc-notice--alert { background: color-mix(in srgb, var(--alert) 8%, var(--canvas)); }
+
+/* La scelta segmentata: un gruppo di collegamenti che si comporta come un
+   interruttore. Sul telefono scorre in orizzontale invece di andare a capo. */
+.svc-segmented {
+    display: flex;
+    gap: 4px;
+    width: max-content;
+    max-width: 100%;
+    padding: 4px;
+    overflow-x: auto;
+    border: 2px solid var(--line);
+    border-radius: var(--radius-control, 0px);
+    scrollbar-width: none;
+}
+
+.svc-segmented::-webkit-scrollbar { display: none; }
+
+.svc-segmented a {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: calc(var(--radius-control, 0px) - 3px);
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+    font-weight: 700;
+    white-space: nowrap;
+    text-decoration: none;
+    transition: background-color 150ms ease, color 150ms ease;
+}
+
+.svc-segmented a:hover { color: var(--ink); background: var(--surface); }
+
+.svc-segmented a[aria-current="page"] {
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+:root[data-theme="light"] .svc-segmented {
+    border: 0;
+    background: var(--surface);
+}
+
+:root[data-theme="light"] .svc-segmented a:hover { background: var(--surface-sunken); }
+
+:root[data-theme="light"] .svc-segmented a[aria-current="page"] {
+    background: var(--ink);
+    color: var(--ink-inverted);
+}
+
+/* La foto di una persona, o le sue iniziali: tonda in entrambi i temi. */
+.svc-avatar {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--on-brand-soft);
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: 1;
+}
+
+.svc-avatar > img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Le schede di una pagina di servizio, quando scorrono: sul telefono restano
+   su una riga e si spostano con il dito, senza la barra di scorrimento. */
+.svc-tabs--scroll {
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.svc-tabs--scroll::-webkit-scrollbar { display: none; }
+
+/* Il pulsante distruttivo. Il tema chiaro toglie il bordo ai comandi pieni;
+   qui il fondo basta a riconoscerlo. */
+.svc-button--danger:hover { filter: brightness(0.92); }
+
+/* Il biglietto (x-ticket-pass): corpo a sinistra, matrice col QR a destra,
+   separati da una perforazione tratteggiata con due tacche. Sotto i 640px la
+   matrice scende sotto il corpo e la perforazione diventa orizzontale. Il QR
+   resta su fondo bianco in entrambi i temi: i lettori lo vogliono così. */
+.ticket-pass {
+    --ticket-notch: 14px;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-panel, 0px);
+    background: var(--surface);
+    color: var(--ink);
+    overflow: hidden;
+}
+.ticket-pass__main { display: flex; min-width: 0; flex-direction: column; }
+.ticket-pass__band {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    background: var(--ink);
+    color: var(--ink-inverted);
+    font-size: 0.6875rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.ticket-pass__event { display: flex; align-items: flex-start; gap: 1rem; padding: 1rem; }
+.ticket-pass__title {
+    font-family: var(--font-display);
+    font-size: clamp(1.25rem, 3.2vw, 1.75rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+}
+.ticket-pass__facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    border-top: 2px solid var(--ink);
+    margin-top: auto;
+}
+.ticket-pass__fact { display: flex; min-width: 0; flex-direction: column; gap: 0.25rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--line); }
+.ticket-pass__fact + .ticket-pass__fact:not(.ticket-pass__fact--wide):nth-child(2) { border-left: 1px solid var(--line); }
+.ticket-pass__fact--wide { grid-column: 1 / -1; }
+.ticket-pass__fact:last-child { border-bottom: 0; }
+.ticket-pass__fact dt { font-size: 0.625rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-muted); }
+.ticket-pass__fact dd { margin: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.ticket-pass__fact--date dd { display: flex; align-items: center; gap: 0.625rem; overflow-wrap: normal; }
+.ticket-pass__fact--date dd > span:last-child { min-width: 0; }
+.ticket-pass__day, .ticket-pass__big { font-family: var(--font-display); font-weight: 800; line-height: 1; }
+.ticket-pass__day { font-size: 2.5rem; letter-spacing: -0.04em; white-space: nowrap; }
+.ticket-pass__fact .ticket-pass__big { font-size: 1.75rem; letter-spacing: -0.02em; }
+.ticket-pass__fact .ticket-pass__holder { font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; line-height: 1.1; }
+
+.ticket-pass__stub {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 1.25rem 1rem;
+    border-top: 2px dashed var(--ink);
+    background: var(--surface-sunken);
+    text-align: center;
+}
+/* Le due tacche della perforazione: cerchi del colore della pagina. */
+.ticket-pass__stub::before,
+.ticket-pass__stub::after {
+    content: "";
+    position: absolute;
+    top: calc(var(--ticket-notch) / -2 - 1px);
+    width: var(--ticket-notch);
+    height: var(--ticket-notch);
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    background: var(--canvas);
+}
+.ticket-pass__stub::before { left: calc(var(--ticket-notch) / -2 - 2px); }
+.ticket-pass__stub::after { right: calc(var(--ticket-notch) / -2 - 2px); }
+.ticket-pass__qr { width: 13rem; max-width: 100%; padding: 0.625rem; background: #fff; line-height: 0; }
+.ticket-pass__qr svg { width: 100%; height: auto; }
+.ticket-pass__number { font-family: var(--font-display); font-size: 1.125rem; font-weight: 800; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+.ticket-pass__number span { display: block; font-family: inherit; font-size: 0.625rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-muted); }
+.ticket-pass--inactive .ticket-pass__band { background: var(--surface-sunken); color: var(--ink-muted); border-bottom: 2px solid var(--ink); }
+
+@media (min-width: 640px) {
+    .ticket-pass { grid-template-columns: minmax(0, 1fr) 15rem; }
+    .ticket-pass__stub { border-top: 0; border-left: 2px dashed var(--ink); }
+    .ticket-pass__stub::before,
+    .ticket-pass__stub::after { left: calc(var(--ticket-notch) / -2 - 1px); right: auto; }
+    .ticket-pass__stub::before { top: calc(var(--ticket-notch) / -2 - 2px); }
+    .ticket-pass__stub::after { top: auto; bottom: calc(var(--ticket-notch) / -2 - 2px); }
+}

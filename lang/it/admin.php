@@ -14,13 +14,35 @@ return [
         'venue' => 'Il mio locale',
     ],
 
+    'events' => [
+        'merge' => 'Unisci con un doppione',
+        'merge_heading' => 'Unisci due schede dello stesso evento',
+        'merge_description' => 'Questa scheda resta. Quella che scegli sparisce: le sue date coincidenti si fondono, le altre passano qui con un numero nuovo; salvataggi, prenotazioni, commenti, link e statistiche seguono. Il suo indirizzo diventa un reindirizzamento.',
+        'merge_target' => 'Scheda da assorbire',
+        'merge_hint' => 'Cerca per titolo nella stessa città. Controlla di non aver invertito le due: i testi che restano sono quelli di questa scheda.',
+        'merged' => '«:title» è stata assorbita',
+        'merged_body' => 'Date fuse: :dates_merged · date spostate: :dates_moved · salvataggi: :saves · prenotazioni: :bookings.',
+    ],
+
+    'search_misses' => [
+        'label' => 'Ricerca senza risultati',
+        'plural' => 'Ricerche senza risultati',
+        'term' => 'Cosa è stato cercato',
+        'count' => 'Quante volte',
+        'last' => 'Ultima volta',
+        'first' => 'Prima volta',
+        'hint' => 'Parole cercate sul sito e nell\'app che non hanno trovato nulla. Sono domanda che il catalogo non copre: una categoria che manca, un locale mai inserito, un nome scritto in modo diverso. Cancellare una riga la toglie dal registro finché qualcuno non la cerca di nuovo.',
+    ],
+
     'navigation' => [
         'calendar' => 'Calendario',
         'content' => 'Contenuti',
-        'moderation' => 'Moderazione',
         'places' => 'Luoghi',
-        'people' => 'Persone',
+        'moderation' => 'Community e moderazione',
+        'promotion' => 'Promozione',
+        'analytics' => 'Analisi',
         'system' => 'Sistema',
+        'profile' => 'Il mio profilo',
     ],
 
     'access' => [
@@ -33,11 +55,16 @@ return [
         'queue_description' => 'Tutto ciò che aspetta una decisione della redazione.',
         'published_heading' => 'Pubblicazione',
         'published_description' => 'Quanto è uscito e quanto è in programma.',
+        'returns_heading' => 'Ritorno delle persone',
+        'returns_description' => 'Se le persone tornano, prenotano e si presentano. Sono account, non persone certificate.',
+        'returning' => 'Tornati entro 7 giorni',
+        'booked_people' => 'Chi ha prenotato (30 giorni)',
+        'attendance' => 'Presenze sui posti confermati',
         'quality_heading' => 'Qualità dei contenuti',
         'quality_description' => 'Schede incomplete e situazioni da guardare prima che le veda il pubblico.',
         'pending_events' => 'Eventi in attesa',
         'pending_venues' => 'Locali in attesa',
-        'pending_applications' => 'Richieste di iscrizione',
+        'pending_applications' => 'Richieste dei locali',
         'published_today' => 'Pubblicati oggi',
         'published_this_week' => 'Pubblicati questa settimana',
         'scheduled_today' => 'In programma oggi',
@@ -49,6 +76,9 @@ return [
         'inactive_venues' => 'Locali inattivi',
         'possible_duplicates' => 'Duplicati sospetti',
         'descriptions' => [
+            'returning' => ':tornati account su :base hanno salvato o prenotato di nuovo entro :giorni giorni.',
+            'booked_people' => 'Account distinti, su :prenotazioni prenotazioni non annullate.',
+            'attendance' => ':ingressi ingressi registrati alla porta, sui posti confermati di serate già passate.',
             'pending_events' => 'In attesa di approvazione redazionale.',
             'pending_venues' => 'Schede locale da approvare o rifiutare.',
             'published_today' => 'Messi online dalla mezzanotte di :city.',
@@ -64,13 +94,16 @@ return [
         ],
     ],
 
+    /* Il titolo delle pagine di creazione per le risorse dal nome femminile. */
+    'create_feminine' => ['title' => 'Nuova :label', 'breadcrumb' => 'Nuova'],
+
     'resources' => [
         'city' => ['label' => 'Città', 'plural' => 'Città'],
-        'venue' => ['label' => 'Locale', 'plural' => 'Locali'],
-        'venue_application' => ['label' => 'Richiesta di iscrizione', 'plural' => 'Richieste di iscrizione'],
+        'venue' => ['label' => 'locale', 'plural' => 'Locali'],
+        'venue_application' => ['label' => 'Richiesta di un locale', 'plural' => 'Richieste dei locali'],
         'category' => ['label' => 'Categoria', 'plural' => 'Categorie'],
         'tag' => ['label' => 'Tag', 'plural' => 'Tag'],
-        'event' => ['label' => 'Evento', 'plural' => 'Eventi'],
+        'event' => ['label' => 'evento', 'plural' => 'Eventi'],
         'occurrence' => ['label' => 'Data', 'plural' => 'Date'],
         'event_occurrence' => ['label' => 'Data', 'plural' => 'Date'],
         'recurrence' => ['label' => 'Ricorrenza', 'plural' => 'Ricorrenze'],
@@ -141,6 +174,8 @@ return [
 
         // condivise
         'where' => 'Dove',
+        'before_going' => 'Prima di andare',
+        'content_seo' => 'Contenuti e SEO',
     ],
 
     'tabs' => [
@@ -168,6 +203,13 @@ return [
     ],
 
     'fields' => [
+        'kind' => 'Tipo di richiesta',
+        'weight' => 'Peso',
+        'priority' => 'Priorità',
+        'impressions_goal' => 'Visualizzazioni comprate',
+        'pacing' => 'Distribuzione',
+        'video_url' => 'Video (YouTube o Vimeo)',
+        'co_organizers' => 'Co-organizzatori',
         'title' => 'Titolo',
         'subtitle' => 'Sottotitolo',
         'description' => 'Descrizione',
@@ -385,6 +427,9 @@ return [
         'preview_import' => 'Anteprima',
         'run_import' => 'Esegui ora',
         'close' => 'Chiudi',
+        'more' => 'Altre azioni',
+        'open_record' => 'Apri la scheda',
+        'sponsor' => 'Sponsorizza questo evento',
     ],
 
     'scopes' => [
@@ -396,6 +441,11 @@ return [
         'no_series' => 'Questa data non appartiene a una ricorrenza: la modifica riguarda solo lei.',
     ],
 
+    'validation' => [
+        'rrule_invalid' => 'La regola di ricorrenza non si legge: scrivila in sintassi iCalendar, per esempio FREQ=WEEKLY;BYDAY=TH.',
+        'rrule_too_frequent' => 'Un evento può ripetersi al più una volta al giorno: usa FREQ=DAILY, WEEKLY, MONTHLY o YEARLY.',
+        'rrule_too_many' => 'La regola produce più di :max date in un anno: riducila (meno orari al giorno o un intervallo più ampio).',
+    ],
     'notifications' => [
         'published' => 'Evento pubblicato.',
         'unpublished' => 'Evento riportato in bozza.',
@@ -412,7 +462,11 @@ return [
         'occurrences_generated' => 'Date generate: :count.',
         'occurrences_updated' => 'Date aggiornate: :count.',
         'merged' => 'Tag uniti: :count eventi spostati.',
+        'merge_forbidden' => 'Non puoi eliminare il tag doppione: i tag non sono stati uniti.',
+        'merge_gone' => 'Uno dei due tag non esiste più (forse è appena stato unito o eliminato): i tag non sono stati uniti.',
         'invitation_sent' => 'Invito inviato',
+        'already_member' => 'Questa persona è già nel locale come :role: non è partito nessun invito. Il ruolo si cambia con «Modifica» sulla sua riga.',
+        'already_invited' => 'Questa persona ha già un invito da accettare come :role: non è partito un secondo messaggio. Per entrare deve accettarlo dal collegamento che ha ricevuto.',
         'nothing_to_do' => 'Non c\'era niente da fare.',
         'collaborator_invited' => 'Invito registrato.',
         'impersonating' => 'Stai navigando come :name.',
@@ -454,6 +508,14 @@ return [
         'history_description' => 'Le ultime esecuzioni di questa sorgente: quando, com\'è finita, e che cosa ha portato.',
         'history_empty' => 'Questa sorgente non è mai stata eseguita.',
         'no_venue_hint' => 'Lascia vuoto per un calendario che non appartiene a un locale iscritto — il Comune, un teatro non ancora sul sito. In quel caso la categoria predefinita è obbligatoria: gli eventi nascono senza locale e senza di essa non avrebbero come essere classificati.',
+        /* Le risposte dell'API della redazione nell'app (R12). */
+        'mapping_invalid' => 'La mappatura accetta chiavi di testo con un valore di testo, un numero o un elenco di parole.',
+        'not_runnable' => 'Questo tipo di sorgente non ha un lettore: si censisce, ma non si esegue e non ha un\'anteprima.',
+        'credentials_origin_app' => 'L\'indirizzo di una sorgente con credenziali si cambia dal sito: con un\'origine nuova (schema, host o porta) le credenziali andrebbero al nuovo indirizzo.',
+        'credentials_forgotten' => 'L\'indirizzo ora punta a un\'altra origine: le credenziali salvate sono state cancellate. Se servono anche lì, scrivile di nuovo.',
+        'url_userinfo' => 'Togli utente e password dall\'indirizzo: le credenziali si scrivono nel loro campo, che le conserva cifrate.',
+        'saved' => 'Sorgente salvata.',
+        'deleted' => 'Sorgente eliminata. Gli eventi già importati restano.',
     ],
 
     'confirmations' => [
@@ -466,6 +528,9 @@ return [
     ],
 
     'hints' => [
+        'video_url' => 'L’indirizzo della pagina del video. Sulla scheda compare un riquadro: il lettore si carica solo quando chi legge lo apre.',
+        'video_url_invalid' => 'Serve l’indirizzo di un video YouTube o Vimeo.',
+        'co_organizers' => 'Gli altri organizzatori registrati che fanno questo evento insieme a quello principale: lo vedono nel proprio pannello e compaiono sulla scheda.',
         'local_time' => 'Ora locale della citta (:timezone)',
         'poster' => 'Formato consigliato 3:4, almeno 800×1067 pixel.',
         'short_description' => 'Una o due righe: è ciò che si legge nella card e nei risultati di ricerca.',
@@ -492,6 +557,7 @@ return [
         'is_nightlife' => 'Se acceso, una data che comincia dopo la mezzanotte viene attribuita alla sera precedente, secondo l\'ora di chiusura impostata sulla città.',
         'auto_publish' => 'Gli eventi di questo locale escono online senza passare dalla redazione.',
         'is_verified' => 'Il locale ha confermato di persona i propri dati.',
+        'venue_status_actions' => 'Lo stato si cambia con «Approva», «Rifiuta» e «Sospendi», in cima alla pagina: così resta scritto chi l\'ha fatto e chi gestisce il locale viene avvisato.',
         'source_ref' => 'Identificativo dell\'evento nella sorgente di origine: è ciò che rende l\'import ripetibile senza doppioni.',
         'credentials' => 'Salvate cifrate. Restano nascoste anche a chi apre questa scheda.',
         'occurrences' => 'Ogni riga è una data in cartellone. La giornata evento e la fine effettiva vengono calcolate al salvataggio.',
@@ -515,15 +581,188 @@ return [
 
     'placeholders' => [
         'never' => 'Mai',
+        'pending_invite' => 'Invito da accettare',
         'none' => 'Nessuno',
         'system' => 'Sistema',
         'auto' => 'Automatico',
     ],
 
     'activity' => [
+        'unavailable_causer' => 'Account non più disponibile',
         'created' => 'Creato',
         'updated' => 'Modificato',
         'deleted' => 'Cancellato',
+        'restore' => 'Ripristina i valori precedenti',
+        'restore_heading' => 'Tornare a com\'era prima di questa modifica?',
+        'restore_description' => 'Rimette i valori di prima per i soli campi toccati da questa riga (:fields). Le modifiche successive agli stessi campi vengono sovrascritte; tutto il resto non si tocca. Il ripristino lascia una riga sua nella cronologia.',
+        'restored' => 'Valori precedenti ripristinati.',
+        'restore_empty' => 'Questa riga non ha valori precedenti da rimettere.',
+        'merged' => 'Unita a un doppione',
+        'merged_into' => 'Assorbita da un\'altra scheda',
+        'restored_event' => 'Ripristino',
+    ],
+
+    /* Gli elenchi della redazione: la riga è una card con la locandina (o la
+       copertina), il titolo, il luogo, la data e lo stato. */
+    'event_list' => [
+        'when' => 'Quando',
+        'next' => 'Prossima data: :date',
+        'last' => 'Ultima data: :date',
+        'no_dates' => 'Nessuna data',
+        'no_place' => 'Luogo da indicare',
+        'dates_count' => '{0} Nessuna data|{1} Una data|[2,*] :count date',
+        'published_at' => 'Pubblicato il :date',
+        'never_published' => 'Mai pubblicato',
+    ],
+
+    'venue_list' => [
+        'events_count' => '{0} Nessun evento|{1} Un evento|[2,*] :count eventi',
+        'verified' => 'Verificato',
+        'not_verified' => 'Da verificare',
+    ],
+
+    'comment_list' => [
+        'reply' => 'Risposta',
+        'reactions' => '{0} Nessuna reazione|{1} Una reazione|[2,*] :count reazioni',
+        'moderated_by' => 'Moderato da :name',
+    ],
+
+    /* Le schede in sola lettura di eventi e locali (chi modera senza poter
+       modificare). */
+    'view_pages' => [
+        'editorial' => 'Redazione',
+        'editorial_description' => 'Quello che serve a chi modera e non compare sulla scheda pubblica.',
+        'created_by' => 'Inserito da',
+        'scheduled_publish_at' => 'Pubblicazione programmata',
+        'featured_open' => 'In evidenza, senza scadenza',
+        'edit' => 'Modifica',
+        'info' => 'Informazioni',
+        'yes' => 'Sì',
+        'no' => 'No',
+        'no_cover' => 'Nessuna copertina',
+        'no_description' => 'La descrizione non è ancora stata scritta.',
+        'event_hint' => 'Questa è la scheda in sola lettura. Le decisioni (pubblica, rifiuta, annulla, metti in evidenza) stanno in alto; per cambiare testi, locandina o una serata usa «Modifica».',
+        'social' => 'Grafiche social',
+        'venue_hint' => 'Questa è la scheda in sola lettura. Le decisioni (approva, verifica, sospendi, rifiuta) stanno in alto; per cambiare i dati usa «Modifica».',
+        'upcoming' => 'Prossimi eventi',
+        'upcoming_description' => 'Le prossime date in cartellone, con la locandina. Si apre la scheda dell\'evento.',
+        'no_upcoming' => 'Nessun evento in programma.',
+        'members' => 'Chi gestisce il locale',
+        'no_members' => 'Nessun account collegato a questo locale.',
+    ],
+
+    'community_page' => [
+        'subheading' => 'Ogni decisione chiede una motivazione, che resta nel registro della moderazione.',
+        'sections_label' => 'Che cosa moderare',
+        'sections' => [
+            'profiles' => 'Profili',
+            'posts' => 'Pubblicazioni',
+            'comments' => 'Commenti',
+            'restrictions' => 'Serate bloccate',
+        ],
+        'search' => [
+            'name' => 'Cerca per nome',
+            'text' => 'Cerca nel testo',
+        ],
+        'empty' => [
+            'profiles' => 'Nessun profilo',
+            'posts' => 'Nessuna pubblicazione',
+            'comments' => 'Nessun commento',
+            'restrictions' => 'Nessuna serata bloccata',
+        ],
+        'empty_search' => 'Nessun risultato per questa ricerca: prova con un\'altra parola.',
+        'reason_help' => 'Almeno cinque caratteri. La legge solo lo staff.',
+        'confirm' => 'Conferma',
+        'done' => 'Fatto: la decisione è registrata.',
+        'feature_description' => 'Il profilo entra o esce dalla selezione mostrata nella community.',
+        'unsuspend_description' => 'La persona torna nella community con profilo, post e commenti.',
+        'restore_description' => 'Il contenuto torna visibile a chi poteva vederlo prima.',
+        'suspended' => 'Sospeso',
+        'hidden' => 'Nascosto',
+    ],
+
+    'carpool_page' => [
+        'subheading' => 'Ogni azione chiede una motivazione nella sua finestra; le risposte vanno solo alla persona scelta, le note restano interne.',
+        'reason_help' => 'Almeno cinque caratteri. Resta nel registro del caso.',
+        'confirm' => 'Conferma',
+        'done' => 'Fatto: l\'operazione è registrata.',
+        'failed' => 'L\'operazione non è riuscita: ricarica la pagina e riprova.',
+        'empty' => 'Niente da mostrare in questa sezione',
+        'close_case' => 'Chiudi il caso',
+        'recipient' => 'A chi rispondere',
+        'message' => 'Messaggio',
+        'reply_description' => 'Il messaggio arriva soltanto alla persona scelta e il caso passa in attesa di risposta.',
+        'hold_description' => 'Conservazione eccezionale delle evidenze di questo caso per 90 giorni. Va motivata e riesaminata alla scadenza; serve la password del tuo account.',
+        'case_ops' => [
+            'assign' => 'Il caso passa a te e chi l\'ha segnalato vede che è in lavorazione.',
+            'note' => 'La nota resta interna: la legge solo lo staff.',
+            'resolve' => 'Il caso si chiude come risolto. Si può riaprire.',
+            'reopen' => 'Il caso torna aperto.',
+        ],
+    ],
+
+    'seo_page' => [
+        'steps_heading' => 'Come si collega',
+        'tools_heading' => 'Strumenti esterni',
+        'tools_description' => 'Si aprono in una scheda nuova: la validazione vera la fanno loro.',
+        'tools' => [
+            'sitemap' => 'Sitemap XML',
+            'search_console' => 'Google Search Console',
+            'rich_results' => 'Rich Results Test',
+            'schema' => 'Schema.org Validator',
+            'pagespeed' => 'PageSpeed Insights',
+        ],
+        'audit_heading' => 'Controllo del catalogo',
+        'filters' => [
+            'issues' => 'Da sistemare',
+            'all' => 'Tutti',
+        ],
+        'empty' => 'Nessun evento da sistemare',
+    ],
+
+    'scheduler_page' => [
+        'intro' => 'Tutte le attività programmate passano dallo scheduler Laravel. Installa una sola volta i due cron qui sotto: lo scheduler decide cosa eseguire, il worker completa i lavori in coda. Non aggiungere un cron separato per ogni riga dell’elenco.',
+        'cron_heading' => 'Cron del server',
+        'scheduler' => 'Scheduler',
+        'worker' => 'Worker',
+        'in_crontab' => 'presente nel crontab',
+        'not_in_crontab' => 'non trovato nel crontab',
+        'unreadable_before' => 'Il processo web non può leggere il crontab. Verifica queste righe in cPanel → Cron Jobs o con',
+        'unreadable_after' => 'Questo non indica da solo che il cron sia fermo.',
+        'every_minute_before' => 'Esecuzione ogni minuto.',
+        'every_minute_after' => 'impedisce che due copie dello stesso processo si sovrappongano; i log sono separati. Sostituisci eventuali righe precedenti dello stesso progetto, senza duplicarle.',
+        'cron' => [
+            'scheduler' => '1. Scheduler',
+            'worker' => '2. Worker della coda',
+        ],
+        'queue' => 'Il worker richiede una coda persistente: configurazione attuale «:queue». Per controllare manualmente usa',
+        'queue_after' => 'In produzione usa il percorso PHP mostrato sopra.',
+        'social_heading' => 'Instagram, Facebook e Telegram',
+        'social_before' => 'In',
+        'social_link' => 'Social → Impostazioni',
+        'social_after' => 'collega e verifica l’account Meta. Per il riepilogo quotidiano abilita la pubblicazione automatica e scegli l’ora. Per un singolo contenuto prepara l’anteprima in Social, scegli data e ora e premi Programma.',
+        'social_timing' => 'La data social segue il fuso della città. L’invio parte dopo l’orario scelto, con un controllo ogni minuto e i tempi di elaborazione di Meta. Gli eventi modificati fermano il post; gli esiti incerti richiedono verifica su Instagram prima di un nuovo tentativo. Le storie si scaricano e si pubblicano manualmente.',
+        'telegram' => 'Telegram :state.',
+        'connection' => 'Collegamento :city: :state.',
+        'verified' => 'verificato',
+        'to_verify' => 'da configurare o verificare',
+        'verified_at' => 'verificato il :date',
+        'instagram_on' => 'Instagram abilitato.',
+        'instagram_off' => 'Instagram disabilitato.',
+        'autopost_on' => 'Autopost attivo alle :time.',
+        'autopost_off' => 'Autopost disattivato.',
+        'no_social' => 'Nessun collegamento social configurato: autopost non operativo.',
+        'tasks_heading' => 'Attività registrate',
+        'tasks_description' => 'Elenco letto dallo scheduler reale. Espressioni cron, prossime esecuzioni e storico sono in UTC. La prossima esecuzione è un controllo: le condizioni della singola attività possono rinviare il lavoro. Nessun comando viene eseguito aprendo questa pagina.',
+        'expression' => 'Espressione cron',
+        'next' => 'Prossimo controllo (UTC)',
+        'last' => 'Ultimo completamento (UTC)',
+        'failed' => 'Ultimo errore (UTC)',
+        'never_finished' => 'Nessun completamento registrato',
+        'never_failed' => 'Nessun errore registrato',
+        'error' => 'Errore',
+        'consecutive_failures' => '{1} fallito l’ultimo giro|[2,*] fallito negli ultimi :count giri di fila',
+        'unmonitored' => 'Fuori dal registro del monitor: battito/worker dedicato oppure sincronizzazione da eseguire.',
     ],
 
 ];

@@ -48,16 +48,21 @@
 @endphp
 
 @unless ($consent->decided())
+    {{-- Sul telefono la fascia sta sopra la barra in basso quando la barra si
+         vede (`--visible-navigation-height`, misurata da `app.js`), e scende
+         al bordo quando la barra si nasconde scorrendo. Finché lo script non
+         ha misurato vale lo spazio dichiarato dal tema. Il chiaro, dove la
+         barra galleggia, la sposta in `light.css`. --}}
     <aside
         data-consent-banner
         role="region"
         aria-labelledby="consenso-titolo"
-        class="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface"
+        class="fixed inset-x-0 bottom-[var(--visible-navigation-height,var(--navigation-space))] lg:bottom-0 z-[9001] max-h-[70dvh] overflow-y-auto border-t border-line bg-surface"
     >
         <form
             method="POST"
             action="{{ route('consent.store') }}"
-            @if (! \App\Models\ConsentScript::query()->where('enabled', true)->exists()) data-consent-form @endif
+            @if (\App\Models\ConsentScript::enabledScripts()->isEmpty()) data-consent-form @endif
             class="mx-auto flex w-full max-w-content flex-col gap-3 px-gutter py-4"
         >
             @csrf
@@ -98,7 +103,7 @@
                     <li class="flex flex-col gap-0.5">
                         <span class="flex items-center gap-2 text-sm font-semibold text-ink">
                             {{ \App\Enums\ConsentCategory::Necessary->label() }}
-                            <span class="bg-muted-badge px-2 py-0.5 text-eyebrow text-on-muted-badge uppercase">
+                            <span class="ui-tag bg-muted-badge px-2 py-0.5 text-eyebrow text-on-muted-badge uppercase">
                                 {{ __('consent.always_active') }}
                             </span>
                         </span>

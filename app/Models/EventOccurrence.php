@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\OccurrenceStatus;
+use App\Models\Concerns\HasSafeEditorContent;
 use Database\Factories\EventOccurrenceFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,8 +20,13 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * Nessuno scope temporale vive qui: ogni finestra ("oggi", "stasera",
  * "in corso", "inizia tra poco") sta in App\Queries\EventOccurrenceQuery.
  */
+/** @property int|null $venue_id */
 class EventOccurrence extends Model
 {
+    use HasSafeEditorContent;
+
+    protected $with = ['venue'];
+
     /** @use HasFactory<EventOccurrenceFactory> */
     use HasFactory;
 
@@ -31,6 +37,7 @@ class EventOccurrence extends Model
     /** @var list<string> */
     protected $fillable = [
         'event_id',
+        'venue_id',
         'recurrence_id',
         'starts_at',
         'ends_at',
@@ -41,6 +48,8 @@ class EventOccurrence extends Model
         'status',
         'status_note',
         'price_override',
+        'practical_details',
+        'cost_breakdown',
         'capacity',
         'capacity_left',
         'booking_enabled',
@@ -52,14 +61,53 @@ class EventOccurrence extends Model
         'cancellation_closes_at',
         'booking_instructions',
         'booking_fields',
+        'booking_questions',
         'highlight',
         'is_exception',
     ];
+
+    /** @return BelongsToMany<User, $this> */
+    public function checkinStaff(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'occurrence_checkin_staff', 'occurrence_id', 'user_id');
+    }
+
+    /** @return HasMany<CheckinStaffInvitation, $this> */
+    public function staffInvitations(): HasMany
+    {
+        return $this->hasMany(CheckinStaffInvitation::class, 'occurrence_id');
+    }
 
     /** @return BelongsTo<Event, $this> */
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
+    }
+
+    /** @return BelongsTo<Venue, $this> */
+    public function venue(): BelongsTo
+    {
+        return $this->belongsTo(Venue::class);
+    }
+
+    public function effectiveVenue(): ?Venue
+    {
+        return $this->venue_id !== null ? $this->venue : $this->event?->venue;
+    }
+
+    public function locationVenue(): ?Venue
+    {
+        return $this->venue_id !== null ? $this->venue : $this->event?->locationVenue();
+    }
+
+    public function locationLabel(): string
+    {
+        $venue = $this->locationVenue();
+        $custom = $this->event->custom_location ?? [];
+
+        return implode(', ', array_filter($venue !== null
+            ? [$venue->name, $venue->address, $venue->municipality]
+            : [$custom['name'] ?? null, $custom['address'] ?? null]));
     }
 
     /** @return BelongsTo<EventRecurrence, $this> */
@@ -85,10 +133,52 @@ class EventOccurrence extends Model
         return $this->hasMany(Lineup::class, 'occurrence_id');
     }
 
+    /** @return HasMany<Booking, $this> */
+    public function bookings(): HasMany
+    {
+        return $this->hasMany(Booking::class, 'occurrence_id');
+    }
+
+    /** @return HasMany<AvailabilityAlert, $this> */
+    public function availabilityAlerts(): HasMany
+    {
+        return $this->hasMany(AvailabilityAlert::class, 'occurrence_id');
+    }
+
+    /** @return HasMany<BookingMessage, $this> */
+    public function bookingMessages(): HasMany
+    {
+        return $this->hasMany(BookingMessage::class, 'occurrence_id');
+    }
+
     /** @return HasMany<SavedEvent, $this> */
     public function savedEvents(): HasMany
     {
         return $this->hasMany(SavedEvent::class, 'occurrence_id');
+    }
+
+    public function interestedCount(): int
+    {
+        $count = $this->getAttribute('interested_count');
+
+        if ($count !== null) {
+            return (int) $count;
+        }
+
+        if (! app()->isProduction()) {
+            throw new \RuntimeException(
+                'interested_count is missing from occurrence '.$this->getKey()
+                .': load it with withCount(\'interestedUsers as interested_count\') instead of counting once per card.'
+            );
+        }
+
+        return 0;
+    }
+
+    /** @return BelongsToMany<User, $this> */
+    public function interestedUsers(): BelongsToMany
+    {
+        return $this->savedByUsers();
     }
 
     /** @return BelongsToMany<User, $this> */
@@ -109,6 +199,27 @@ class EventOccurrence extends Model
     public function reports(): MorphMany
     {
         return $this->morphMany(Report::class, 'reportable');
+    }
+
+    /** La data si terrà: non è annullata né rinviata. */
+    public function isHappening(): bool
+    {
+        return ! $this->status->isCalledOff();
+    }
+
+    /**
+     * La data si terrà e non è ancora finita: ci si può ancora organizzare
+     * per andarci (passaggi, «ci vado», biglietti, calendario).
+     *
+     * Conta la fine, non il giorno: una serata di oggi già conclusa non è
+     * più davanti a nessuno, anche se `upcoming()` la tiene in elenco fino
+     * a mezzanotte.
+     */
+    public function isAhead(): bool
+    {
+        $end = $this->effective_ends_at ?? $this->ends_at ?? $this->starts_at;
+
+        return $this->isHappening() && $end->isFuture();
     }
 
     /**
@@ -150,10 +261,14 @@ class EventOccurrence extends Model
             'is_all_day' => 'boolean',
             'status' => OccurrenceStatus::class,
             'price_override' => 'array',
+            'practical_details' => 'array',
+            'cost_breakdown' => 'array',
             'capacity' => 'integer',
             'capacity_left' => 'integer',
+            'url_number' => 'integer',
             'booking_enabled' => 'boolean',
             'booking_fields' => 'array',
+            'booking_questions' => 'array',
             'booking_capacity' => 'integer',
             'booking_limit' => 'integer',
             'booking_waitlist' => 'boolean',

@@ -96,6 +96,7 @@ return [
         'tomorrow' => 'Domani',
         'weekend' => 'Weekend',
         'week' => 'Questa settimana',
+        'last_hours' => 'Nelle prossime ore',
         'starting_soon' => 'Inizia tra poco',
         'ongoing' => 'In corso adesso',
     ],
@@ -106,6 +107,7 @@ return [
         'tomorrow' => 'domani',
         'weekend' => 'questo weekend',
         'week' => 'questa settimana',
+        'last_hours' => 'Nelle prossime ore',
         'starting_soon' => 'che iniziano tra poco',
         'ongoing' => 'in corso adesso',
     ],
@@ -160,6 +162,7 @@ return [
 
     'import_source_type' => [
         'ics' => 'Calendario ICS',
+        'csv' => 'Foglio CSV',
         'json' => 'JSON',
         'rss' => 'Feed RSS',
         'api' => 'API',
@@ -183,6 +186,7 @@ return [
     ],
 
     'notification_channel' => [
+        'both' => 'Email e push',
         'mail' => 'Email',
         'push' => 'Notifica push',
         'database' => 'Archivio in app',
@@ -192,13 +196,47 @@ return [
         'event_reminder' => 'Promemoria evento salvato',
         'event_cancelled' => 'Evento annullato',
         'event_moved' => 'Evento spostato',
+        'event_almost_full' => 'Quasi esaurito',
         'event_sold_out' => 'Biglietti esauriti',
+        'venue_new_event' => 'Nuovo evento da un locale seguito',
         'venue_digest' => 'Riepilogo settimanale da chi segui',
         'daily_digest' => 'Riepilogo giornaliero',
+        'tonight_nearby' => 'Proposta della sera',
+        'venue_monthly_report' => 'Rapporto mensile del locale',
         'weekend_newsletter' => 'Newsletter del weekend',
         'event_published' => 'Evento pubblicato',
         'event_rejected' => 'Evento rifiutato',
         'venue_inactive' => 'Locale inattivo',
+        'comment_reply' => 'Risposta a un tuo commento',
+        'comment_reaction' => 'Reazione a un tuo commento',
+        'comment_moderated' => 'Tuo commento nascosto',
+        'event_new_comment' => 'Nuovo commento su un tuo evento',
+        'venue_notice' => 'Avviso da un locale seguito',
+        'saved_search_match' => 'Nuove date per una ricerca salvata',
+        'saved_weekly' => 'Le tue date della settimana',
+        'tickets_available' => 'Posti di nuovo disponibili',
+        'bookings_open' => 'Prenotazioni aperte',
+        'next_edition' => 'Prossima edizione di un evento',
+        'sponsorship_order_decided' => 'Esito di un ordine di sponsorizzazione',
+        'sponsorship_weekly_report' => 'Riepilogo settimanale di una sponsorizzazione',
+        'venue_application_approved' => 'Richiesta accolta',
+        'venue_application_rejected' => 'Richiesta non accolta',
+        'venue_access_granted' => 'Invito a gestire un locale',
+        'organizer_access_granted' => 'Accesso a un\'organizzazione',
+        'venue_moderated' => 'Decisione della redazione su un locale',
+    ],
+
+    'application_kind' => [
+        'venue' => 'Locale nuovo',
+        'claim' => 'Rivendicazione di un locale',
+        'organizer' => 'Organizzatore',
+    ],
+
+    'venue_notice_kind' => [
+        'pause' => 'Pausa',
+        'closure' => 'Chiusura',
+        'reopening' => 'Riapertura',
+        'info' => 'Comunicazione',
     ],
 
     'notification_skip_reason' => [
@@ -211,6 +249,7 @@ return [
         'not_saved' => 'Data non più salvata',
         'nothing_to_send' => 'Niente da riepilogare',
         'missing_subject' => 'Contenuto non più disponibile',
+        'out_of_band' => 'Tipologia non prevista in coda',
     ],
 
     'notification_status' => [
@@ -228,6 +267,7 @@ return [
     ],
 
     'followable_type' => [
+        'organizer' => 'Organizzatore',
         'venue' => 'Locale',
         'tag' => 'Tag',
         'category' => 'Categoria',
@@ -346,7 +386,7 @@ return [
 
     'consent_category_description' => [
         'necessary' => 'Il cookie di sessione, la protezione dei moduli, il cookie che ricorda questa scelta e le date che metti in agenda senza account, conservate nel tuo browser. Senza, il sito non fa quello che gli chiedi: per questo non si possono disattivare.',
-        'statistics' => 'Il conteggio anonimo delle pagine viste, per capire cosa serve davvero. Nessun cookie, nessun identificativo, nessun profilo: solo quante volte una pagina è stata aperta.',
+        'statistics' => 'Il conteggio aggregato delle pagine viste e dei click su indicazioni, biglietti, contatti, calendario e condivisioni. Nessun cookie aggiuntivo, nessun identificativo del visitatore e nessun profilo personale.',
         'marketing' => 'Ci permette di scegliere gli annunci in base agli eventi che hai salvato, invece di mostrarteli a caso. Senza il tuo consenso restano, ma uguali per tutti.',
     ],
 
@@ -362,6 +402,25 @@ return [
     'analytics_provider' => [
         'plausible' => 'Plausible',
         'umami' => 'Umami',
+    ],
+
+    /* Come una sponsorizzazione a visualizzazioni spende il suo obiettivo nel
+       periodo (D70). */
+    'sponsorship_pacing' => [
+        'even' => 'Distribuita nel periodo',
+        'asap' => 'Il prima possibile',
+    ],
+
+    /* A che punto è una sponsorizzazione a visualizzazioni rispetto a quelle
+       attese a questo punto del periodo (D70). */
+    'sponsorship_pacing_state' => [
+        'on_track' => 'In linea',
+        'slightly_behind' => 'In leggero ritardo',
+        'behind' => 'In ritardo',
+        'ahead' => 'In anticipo',
+        'at_risk' => 'A rischio',
+        'completed' => 'Obiettivo raggiunto',
+        'missed' => 'Chiusa sotto l\'obiettivo',
     ],
 
 ];

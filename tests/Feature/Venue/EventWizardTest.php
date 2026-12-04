@@ -13,13 +13,16 @@ use App\Filament\Venue\Resources\Events\Pages\CreateEvent;
 use App\Filament\Venue\Support\EventFields;
 use App\Models\Category;
 use App\Models\Event;
+use App\Models\EventFeature;
+use App\Services\Seo\EditorialContent;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\Support\VenueIsolationScenario;
 
 /**
- * §10.2 — il wizard che deve costare **90 secondi**.
+ * §10.2 — il modulo rapido che deve costare **90 secondi** (una pagina sola:
+ * l'essenziale aperto, il resto facoltativo; vedi anche EventQuickFlowTest).
  *
  * Il percorso è quello vero: lo stesso componente Livewire che disegna il
  * pannello, con le stesse Policy, lo stesso observer che calcola
@@ -45,6 +48,24 @@ function wizardData(array $overrides = []): array
         ...$overrides,
     ];
 }
+
+it('valida anche le chiamate dirette al salvataggio automatico', function (string $field, mixed $value): void {
+    Livewire::test(CreateEvent::class)
+        ->fillForm(wizardData())
+        ->set('data.'.$field, $value)
+        ->call('saveDraft')
+        ->assertHasErrors(['data.'.$field]);
+
+    expect(Event::query()->where('venue_id', $this->venue->id)->where('title', 'Serata swing')->exists())->toBeFalse();
+})->with([
+    'titolo troppo lungo' => ['title', str_repeat('x', 256)],
+    'categoria inesistente' => ['category_id', 99999999],
+    'tipo prezzo arbitrario' => ['price_type', 'evil'],
+    'prezzo negativo' => ['price_min', -1],
+    'prezzo enorme' => ['price_max', 1000000],
+    'URL eseguibile' => ['ticket_url', 'javascript:alert(1)'],
+    'descrizione troppo lunga' => ['description', str_repeat('x', 50001)],
+]);
 
 it('crea e pubblica un evento con una sola data', function (): void {
     $this->venue->update(['auto_publish' => true]);
@@ -191,4 +212,35 @@ it('non usa categorie disattivate', function (): void {
     $options = EventFields::categories();
 
     expect($options)->not->toHaveKey($this->scenario->category->getKey());
+});
+
+it('prefills venue practical defaults and saves only event additions', function (): void {
+    $feature = EventFeature::create(['name' => 'Guardaroba disponibile', 'icon' => 'check-circle']);
+    $this->venue->update(['content_details' => ['age_groups' => ['3-5'], 'stroller' => 'yes', 'accessibility' => 'no', 'feature_ids' => [$feature->id], 'practical_custom' => [
+        ['label' => 'Ingresso laterale', 'icon' => 'map-pin', 'text' => 'Da via Roma'],
+        ['label' => 'Scala interna', 'icon' => 'map-pin'],
+    ]]]);
+    $page = Livewire::test(CreateEvent::class)
+        ->assertFormSet(['content_details.age_groups' => ['3-5'], 'content_details.stroller' => 'yes', 'content_details.accessibility' => 'no', 'content_details.feature_ids' => [$feature->id]])
+        ->fillForm(wizardData())
+        ->call('create')->assertHasNoFormErrors();
+    $event = Event::where('title', 'Serata swing')->sole();
+    expect($event->content_details['age_groups'] ?? null)->toBeNull()
+        ->and($event->content_details['stroller'] ?? null)->toBeNull()
+        ->and(app(EditorialContent::class)->details($event)['age_groups'])->toBe(['3-5'])
+        ->and($event->content_details['accessibility'] ?? null)->toBeNull()
+        ->and($event->content_details['feature_ids'] ?? [])->toBe([]);
+    $items = collect(app(EditorialContent::class)->details($event)['practical_items']);
+    expect($items->where('label', 'Scala interna'))->toHaveCount(1)
+        ->and($items->where('label', 'Ingresso laterale'))->toHaveCount(1)
+        ->and($items->where('label', 'Guardaroba disponibile'))->toHaveCount(1);
+});
+
+it('saves explicit family suitability in the venue event wizard', function (): void {
+    Livewire::test(CreateEvent::class)
+        ->fillForm(array_merge(wizardData(), ['content_details.age_groups' => ['6-10'], 'content_details.stroller' => 'no', 'content_details.changing_table' => 'yes', 'content_details.kids_area' => 'yes']))
+        ->call('create')->assertHasNoFormErrors();
+    expect(Event::where('title', 'Serata swing')->sole()->content_details)->toMatchArray([
+        'age_groups' => ['6-10'], 'stroller' => 'no', 'changing_table' => 'yes', 'kids_area' => 'yes',
+    ]);
 });

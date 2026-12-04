@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Filament\Support\PanelNavigation;
 use App\Filament\Venue\Pages\Dashboard;
+use App\Http\Middleware\AuthenticatePanel;
+use App\Http\Middleware\AuthenticatePanelSession;
+use App\Http\Middleware\RevalidateImpersonation;
 use App\Models\User;
 use App\Models\Venue;
-use Filament\Http\Middleware\Authenticate;
-use Filament\Http\Middleware\AuthenticateSession;
+use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationBuilder;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -21,7 +25,6 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
-use Illuminate\Support\Facades\Vite;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /**
@@ -29,8 +32,8 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
  *
  * **Chi lo usa non è seduto a una scrivania.** È in piedi dietro al bancone,
  * con il telefono in una mano: ogni scelta qui dentro è subordinata a questo.
- * Nessun gruppo di navigazione (le voci sono cinque, un gruppo sarebbe un
- * livello in più da aprire), nessuna colonna che non si legga su 390 pixel,
+ * Il menu ha gli stessi gruppi degli altri due pannelli, tutti aperti
+ * (`PanelNavigation`); nessuna colonna che non si legga su 390 pixel,
  * nessuna azione che non si possa premere con il pollice.
  *
  * **Tenancy su `Venue`.** Il locale sta nell'indirizzo
@@ -43,8 +46,9 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
  *
  * **Nessuna registrazione libera.** Chi entra qui è stato invitato — dalla
  * redazione come referente, o da un referente come collaboratore
- * (`InviteVenueMemberAction`). Il recupero della password è invece attivo:
- * è il collegamento che l'invito stesso porta con sé.
+ * (`InviteVenueMemberAction`). Si entra dal login unico del sito (`/accedi`),
+ * e il recupero della password è quello del sito: è il collegamento che
+ * l'invito stesso porta con sé.
  */
 class VenuePanelProvider extends PanelProvider
 {
@@ -53,11 +57,24 @@ class VenuePanelProvider extends PanelProvider
         return $panel
             ->id('venue')
             ->path('gestione')
-            ->login()
-            ->passwordReset()
+            /*
+             * Menu laterale e menu della persona come negli altri due
+             * pannelli (`PanelNavigation`): «Biglietti e partecipanti» e
+             * «Il tuo accesso» ora sono voci del menu laterale.
+             */
+            ->navigation(fn (NavigationBuilder $builder): NavigationBuilder => PanelNavigation::venue($builder))
+            ->userMenuItems(PanelNavigation::userMenu())
+            ->renderHook(PanelsRenderHook::USER_MENU_PROFILE_BEFORE, fn () => view('filament.partials.user-menu-identity'))
+            // Accesso e recupero della password sono quelli del sito; il tema pure: vedi `AdminPanelProvider`.
+            ->darkMode(true)
+            ->themeSwitcher(false)
+            ->renderHook(PanelsRenderHook::HEAD_START, fn () => view('filament.partials.theme-bootstrap'))
+            ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.partials.topbar-actions'))
+            ->font('Manrope Variable', provider: LocalFontProvider::class)
+            ->viteTheme('resources/css/filament/admin/theme.css')
             ->brandName(fn (): string => (string) config('app.name'))
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => Color::hex('#b54d23'),
             ])
             ->tenant(Venue::class, ownershipRelationship: 'venue')
             // Lo switcher ha senso solo per chi gestisce più di un locale:
@@ -99,7 +116,8 @@ class VenuePanelProvider extends PanelProvider
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
-                AuthenticateSession::class,
+                AuthenticatePanelSession::class,
+                RevalidateImpersonation::class,
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
                 SubstituteBindings::class,
@@ -107,7 +125,7 @@ class VenuePanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->authMiddleware([
-                Authenticate::class,
+                AuthenticatePanel::class,
             ]);
     }
 
@@ -115,6 +133,6 @@ class VenuePanelProvider extends PanelProvider
     {
         $user = auth()->user();
 
-        return $user instanceof User && $user->venues()->count() > 1;
+        return $user instanceof User && $user->managesSeveralVenues();
     }
 }

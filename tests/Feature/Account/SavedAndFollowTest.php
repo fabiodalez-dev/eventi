@@ -15,6 +15,7 @@ use App\Models\Tag;
 use App\Models\User;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Laravel\Sanctum\Sanctum;
 
 /**
  * Che cosa si salva e che cosa si segue (§15.3).
@@ -34,6 +35,19 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     Carbon::setTestNow();
+});
+
+it('synchronizes independent dates across web and authenticated API without sharing another account saves', function (): void {
+    $first = occurrenceAt($this->city, $this->category, '2026-09-12 19:00:00');
+    $second = EventOccurrence::factory()->create(['event_id' => $first->event_id, 'starts_at' => '2026-09-13 19:00:00']);
+    $this->actingAs($this->user)->post('/salvataggi', ['occurrence_ids' => [$first->id, $second->id]])->assertRedirect();
+    $this->getJson('/salvataggi/stato')->assertOk()->assertJsonCount(2, 'ids')->assertHeader('Cache-Control', 'no-store, private');
+    Sanctum::actingAs($this->user);
+    $response = $this->getJson('/api/v1/me/saved?upcoming=0')->assertOk()->assertJsonCount(2, 'data');
+    expect(collect($response->json('data'))->pluck('occurrence_id')->all())->toContain($first->id, $second->id);
+    $this->deleteJson('/api/v1/me/saved/'.$first->id)->assertSuccessful();
+    $this->getJson('/salvataggi/stato')->assertJson(['ids' => [$second->id]]);
+    $this->actingAs(User::factory()->create())->getJson('/salvataggi/stato')->assertJson(['ids' => []]);
 });
 
 it('salva una data futura e la mostra fra i salvataggi', function (): void {
@@ -72,7 +86,7 @@ it('mostra i salvati anche come calendario con il collegamento a Google Calendar
         ->assertSee('calendar.google.com', false);
 });
 
-it('il calendario dei salvati naviga i mesi e include anche le date passate', function (): void {
+it('il calendario dei salvati naviga i mesi e lascia le date passate nella tab archivio', function (): void {
     $past = occurrenceAt($this->city, $this->category, '2026-08-20 19:00:00', event: ['title' => 'Ricordo di agosto']);
     $future = occurrenceAt($this->city, $this->category, '2026-09-12 19:00:00', event: ['title' => 'Appuntamento di settembre']);
 
@@ -82,9 +96,10 @@ it('il calendario dei salvati naviga i mesi e include anche le date passate', fu
     $this->actingAs($this->user)
         ->get('/i-miei-salvataggi?vista=calendario&mese=2026-08')
         ->assertOk()
-        ->assertSee('Ricordo di agosto')
+        ->assertDontSee('Ricordo di agosto')
         ->assertDontSee('Appuntamento di settembre')
         ->assertSee('mese=2026-09', false);
+    $this->get('/i-miei-salvataggi?passate=1')->assertOk()->assertSee('Ricordo di agosto');
 });
 
 it('non salva una data già passata né una che non è pubblica', function (): void {
@@ -249,7 +264,7 @@ it('smettere di seguire una serie non toglie dall agenda le date già salvate', 
 it('segue locali, tag e categorie e rifiuta un soggetto che non esiste', function (): void {
     $occurrence = occurrenceAt($this->city, $this->category, '2026-09-12 19:00:00');
     $venue = $occurrence->event->venue;
-    $tag = Tag::factory()->create();
+    $tag = Tag::factory()->approved()->create();
 
     $this->actingAs($this->user)->post('/segui', ['type' => 'venue', 'id' => $venue?->getKey()])->assertRedirect();
     $this->actingAs($this->user)->post('/segui', ['type' => 'category', 'id' => $this->category->getKey()])->assertRedirect();
@@ -296,4 +311,13 @@ it('non lascia salvare né seguire a chi non è collegato, ma la pagina resta pu
 
     $this->post('/salvataggi', ['occurrence_id' => $occurrence->getKey()])->assertRedirect(route('login'));
     $this->post('/segui', ['type' => 'venue', 'id' => 1])->assertRedirect(route('login'));
+});
+
+it('nel pannello dei salvati tiene il pulsante in vista e parla del segnalibro, l’icona che si vede davvero', function (): void {
+    $html = $this->get(route('account.saved.panel'))->assertOk()->getContent();
+
+    expect($html)->toContain(e(__('account.saved.empty_body')))
+        ->and(__('account.saved.empty_body'))->toContain('segnalibro')->not->toContain('cuore')
+        ->and($html)->toMatch('~class="sticky -bottom-4[^"]*"\s+data-saved-panel-footer~')
+        ->and($html)->toContain(e(__('account.saved.panel_guest_action')));
 });

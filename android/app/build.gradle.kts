@@ -5,6 +5,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+if (file("google-services.json").exists() || file("src/release/google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 kotlin {
     jvmToolchain(21)
     compilerOptions {
@@ -13,6 +17,13 @@ kotlin {
 }
 
 android {
+    val sideloadDebug = providers.gradleProperty("sideloadDebug").orNull == "true"
+    val playStore = providers.gradleProperty("playStore").orNull == "true"
+    // Exercise the registered Firebase package on an emulator without creating
+    // a second Firebase app. Production release builds remain optimized.
+    val deviceTests = providers.gradleProperty("deviceTests").orNull == "true"
+    check(!playStore || !deviceTests) { "Play publishing cannot use instrumentation-test packaging" }
+    testBuildType = if (deviceTests) "release" else "debug"
     namespace = "it.fabiodalez.incitta"
     compileSdk = 36
 
@@ -20,8 +31,8 @@ android {
         applicationId = "it.fabiodalez.incitta"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 60
+        versionName = "1.33.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -32,18 +43,29 @@ android {
         )
     }
 
+    if (playStore) {
+        fun signingVariable(name: String): String = providers.environmentVariable(name).orNull
+            ?.takeIf { it.isNotBlank() }
+            ?: error("Missing Play signing environment variable: $name")
+        signingConfigs.create("playUpload") {
+            storeFile = file(signingVariable("INCITTA_UPLOAD_KEYSTORE"))
+            storePassword = signingVariable("INCITTA_UPLOAD_PASSWORD")
+            keyAlias = signingVariable("INCITTA_UPLOAD_ALIAS")
+            keyPassword = signingVariable("INCITTA_UPLOAD_PASSWORD")
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (sideloadDebug) "" else ".debug"
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            // Installable local artifact. The Play Store build must replace this
-            // with the owner's private upload key, which is intentionally absent.
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = !deviceTests
+            isShrinkResources = !deviceTests
+            // Preserve sideload updates; Play bundles use a separate private key.
+            signingConfig = signingConfigs.getByName(if (playStore) "playUpload" else "debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -51,9 +73,31 @@ android {
         }
     }
 
+    tasks.matching { it.name == "bundleRelease" }.configureEach {
+        doFirst {
+            check(playStore) { "Play bundle requires -PplayStore=true and private upload credentials" }
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    /*
+     * Il lint gira nelle PR (`lintDebug` nel job Android della CI).
+     * - Un ERRORE ferma la build: è così che un `NewApi` (una chiamata che su
+     *   Android 8–12 non esiste) non arriva più a un rilascio.
+     * - Gli avvisi non la fermano (`warningsAsErrors = false`), ma quelli che
+     *   c'erano il 2 dicembre 2026 stanno in `lint-baseline.xml`: nel referto
+     *   compaiono solo gli avvisi NUOVI, invece di perdersi fra duecento.
+     * La baseline si rigenera con `./gradlew updateLintBaseline`, e solo per
+     * toglierne voci corrette: un avviso nuovo si corregge, non si aggiunge.
+     */
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        baseline = file("lint-baseline.xml")
     }
 
     compileOptions {
@@ -77,6 +121,9 @@ android.sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("gener
 tasks.named("preBuild").configure { dependsOn(generateArchivoFont) }
 
 dependencies {
+    implementation("com.whatsapp.otp:whatsapp-otp-android-sdk:1.0.0")
+    implementation(platform("com.google.firebase:firebase-bom:34.18.0"))
+    implementation("com.google.firebase:firebase-messaging")
     val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
@@ -90,14 +137,26 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.navigation:navigation-compose:2.9.5")
+    /* Lo sblocco della redazione con il blocco del telefono (biometria o PIN,
+       decisione 2 del piano della redazione). Chiede una FragmentActivity:
+       per questo MainActivity lo è. */
+    implementation("androidx.biometric:biometric:1.1.0")
+    // Il widget della schermata iniziale: Compose per RemoteViews, niente XML a mano.
+    implementation("androidx.glance:glance-appwidget:1.2.0")
+    /* Dichiarato e non lasciato arrivare da Glance: il widget ci pianifica
+       sopra il proprio giro di rete, e una dipendenza usata di proposito non
+       deve sparire il giorno in cui Glance cambia le sue. */
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.glance:glance-material3:1.2.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:5.2.1")
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
-    implementation("org.maplibre.gl:android-sdk-opengl:13.6.0")
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("org.maplibre.gl:android-sdk-opengl:13.7.1")
+    implementation("com.google.zxing:core:3.5.4")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")

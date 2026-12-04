@@ -31,6 +31,16 @@ return [
 
     'connections' => [
 
+        // A Calendar sync may exceed the normal queue's 180-second reservation.
+        'google_calendar' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => 'google-calendar',
+            'retry_after' => 660,
+            'after_commit' => true,
+        ],
+
         'sync' => [
             'driver' => 'sync',
         ],
@@ -40,7 +50,14 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
+            /*
+             * Sopra il lavoro più lungo di questa coda, l'import di una
+             * sorgente (`import.job.timeout`, 120 secondi): con i 90 di prima
+             * un import lento veniva riconsegnato mentre era ancora in corso
+             * e girava due volte. In produzione la variabile non è impostata,
+             * quindi vale questo.
+             */
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 180),
             'after_commit' => false,
         ],
 

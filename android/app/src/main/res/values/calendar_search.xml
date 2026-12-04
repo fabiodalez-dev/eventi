@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calendar_banner_title">LA CITTÀ NEL TUO CALENDARIO</string>
+    <string name="calendar_banner_help">Scegli categorie e locali, oppure includi tutti gli eventi. Collega il calendario o scarica un file ICS.</string>
+    <string name="calendar_saved_title">I miei eventi salvati</string>
+    <string name="calendar_export_saved">Esporta i salvati in ICS</string>
+    <string name="calendar_export_help">Esporta tutte le date salvate, non solo il mese visibile. Il file è una copia e non si aggiorna automaticamente.</string>
+    <string name="calendar_export_loading">Preparo il calendario…</string>
+    <string name="calendar_export_done">Calendario salvato nella cartella scelta.</string>
+    <string name="calendar_export_error">Non riesco a esportare tutte le date. Aggiorna i salvati e riprova con una connessione attiva.</string>
+    <string name="search_live_help">Scrivi almeno 3 caratteri. Risultati in diretta tra titoli, descrizioni, locali e tag.</string>
+    <string name="calendar_customize">Crea un calendario personalizzato</string>
+    <string name="calendar_sync_help">Un calendario dedicato sul telefono, visibile nella tua app Calendario. Si aggiorna tramite inCittà, senza link pubblici. Non viene caricato sul tuo account Google.</string>
+    <string name="calendar_all_categories">Nessuna selezione include tutte le categorie, anche quelle aggiunte in futuro.</string>
+    <string name="calendar_days">%1$d giorni</string>
+    <string name="calendar_venue_search">Cerca un locale e selezionalo</string>
+    <string name="calendar_all_venues">Rimuovi: tutti i locali</string>
+    <string name="calendar_free">Solo eventi gratuiti</string>
+    <string name="calendar_subscribe_google">Collega a Google Calendar</string>
+    <string name="calendar_copy_link">Copia il link di abbonamento</string>
+    <string name="calendar_link_copied">Link copiato</string>
+    <string name="calendar_download">Scarica ICS (copia senza aggiornamenti)</string>
+</resources>

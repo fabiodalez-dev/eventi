@@ -10,14 +10,36 @@ motore temporale in §8). Le deviazioni approvate sono in `docs/DECISIONS.md`.
 
 ### Preferenze operative del proprietario (2026-09-05)
 
+- Aggiornamento 2026-09-14: mantenere solo un backup remoto e una copia di rollback del rilascio; non trasferire backup sul computer del proprietario. Ripulire i residui temporanei abbandonati durante la manutenzione. Git conserva il codice, non il database né i caricamenti.
+
 - Il deploy pubblico su `eventi.fabiodalez.it` è autorizzato nel normale flusso
   di implementazione, dopo test e backup. Il proprietario ha autorizzato anche
   gli account e gli eventi demo del ticketing per presentare il sito: usare
   `ticketing:demo --force`, mai il seeding generale o il reset del database.
   I contenuti sono verosimili e ambientati a Padova, in continuità con il
   catalogo esistente: evitare titoli «Demo» e nomi di locali da banco di prova.
-- Prima di generare un nuovo APK chiedere conferma. Modificare e verificare
-  il codice Android non autorizza il packaging o la consegna di un APK.
+- Import Facebook / trasferimento server (aggiornato 2026-09-14): il modulo usa
+  HTTP in PHP e il parser Node, senza Chromium. Sul nuovo server verificare
+  PHP cURL/DOM, `FACEBOOK_IMPORT_NODE_BINARY`, accesso HTTPS a Facebook/CDN e
+  `php artisan facebook:check`, quindi una prova reale dal modulo.
+  `deploy:verify` verifica il runtime HTTP. Chromium resta una diagnostica
+  separata: `facebook:check --browser` deve fallire se il browser non parte o
+  non esegue JS, ma il suo esito non blocca il percorso HTTP. Il vecchio hosting
+  condiviso ha mostrato errori `pthread_create` nei limiti LVE, anche dopo aver
+  completato importazioni reali. Se si riutilizzano gli strumenti browser,
+  reinstallare Playwright, Chromium e librerie native, riconfigurando
+  `FACEBOOK_IMPORT_CHROMIUM_BINARY`, `FACEBOOK_IMPORT_LIBRARY_PATH` e
+  `FACEBOOK_IMPORT_SINGLE_PROCESS`. Il binario sta nella cache dell’utente,
+  non in Git; non copiare alla cieca i percorsi della vecchia macchina.
+- Packaging Android: una richiesta esplicita di APK/bundle autorizza generazione e consegna per il lavoro richiesto; non chiedere nuovamente conferma se l’autorizzazione è già presente nella sessione. La sola modifica del codice non implica pubblicazione su Play. Nella sessione del 10 settembre sono stati richiesti test, deploy, APK e bundle, poi il caricamento in Console.
+- Le password degli amministratori remoti non vanno cambiate da test, seeder,
+  smoke test o deploy. Il riferimento privato indicato dal proprietario è
+  `/Users/fabio/Desktop/inCittà/Accessi-amministratori-inCitta.md`: non copiarlo
+  nel repository, nei log o negli artefatti. Cambiare credenziali solo su
+  richiesta esplicita, senza introdurre reset automatici a ogni rilascio.
+- La suite PHP rifiuta database privi del segmento `test` nel nome e ambienti
+  diversi da `testing`, prima dei trait che eseguono `migrate:fresh`.
+  Non rimuovere questo blocco per eseguire test contro il sito pubblico.
 
 | Voce | Valore |
 |---|---|
@@ -56,6 +78,10 @@ Sito, API, notifiche e futura app devono condividere una sola definizione (§2.5
 
 Verifica: `grep -rn "business_date\|starts_at" app/` non deve mostrare logica di
 finestra temporale fuori da `app/Queries/`.
+
+### L'elenco delle funzionalità si aggiorna con la PR
+
+`docs/FUNZIONALITA.md` è l'elenco per ruoli che si manda a operatori e investitori. Ogni PR che aggiunge, cambia o toglie qualcosa che un utente o un operatore può fare lo aggiorna **nella stessa PR**, con le regole scritte in testa al file. Il documento Word si rigenera con `php scripts/funzionalita-docx.php`.
 
 ## 4. Coordinate geografiche — trappola nota
 
@@ -153,3 +179,11 @@ Chi esegue i test mentre un altro processo lavora deve usare un database proprio
 mysql -h 127.0.0.1 -P 3307 -u root --skip-password -e "CREATE DATABASE IF NOT EXISTS eventi_test_<nome>"
 DB_DATABASE=eventi_test_<nome> ./vendor/bin/pest
 ```
+
+## Dominio definitivo e integrazioni (decisione del proprietario, 18 settembre 2026)
+
+`eventi.fabiodalez.it` e il portfolio Meta con dominio `fabiodalez.it` sono provvisori. Al passaggio al dominio definitivo aggiornare **tutte** le integrazioni legate all'origine, non soltanto `APP_URL`: seguire [DOMINIO-DEFINITIVO.md](DOMINIO-DEFINITIVO.md). Conservare il vecchio dominio per redirect e scadenza dei link firmati. Non rigenerare APP_KEY o WHATSAPP_PHONE_HASH_KEY durante il cambio di dominio.
+
+Il proprietario ha ribadito che questo controllo riguarda **tutto il sistema**, comprese le API già configurate e quelle aggiunte in futuro: verificare per ciascun provider domini consentiti, restrizioni delle chiavi API, callback, webhook, link e applicazioni client. Il cambio dominio non è completato finché ogni integrazione attiva non è stata aggiornata o verificata come indipendente dal dominio.
+
+Ulteriore decisione del proprietario (18 settembre 2026): il trasferimento del sito avverrà anche su **un nuovo account**. Ricollegare tutte le integrazioni al nuovo account e verificare, per ogni provider, titolarità delle risorse, autorizzazioni, credenziali, fatturazione, firme e webhook. Non presumere che gli account o i collegamenti attuali si trasferiscano automaticamente. Questa è memoria per la migrazione futura, non un'autorizzazione a scollegare ora i servizi attivi. Le chiavi di cifratura dei dati esistenti restano da conservare.

@@ -6,11 +6,14 @@ namespace App\Services\Notifications;
 
 use App\Enums\EventStatus;
 use App\Enums\FollowableType;
+use App\Enums\FollowNotificationMode;
 use App\Enums\NotificationType;
 use App\Models\Follow;
 use App\Models\NotificationLog;
+use App\Models\SavedEvent;
 use App\Models\User;
 use App\Models\Venue;
+use App\Settings\NewsletterSettings;
 use App\Support\Features;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -45,25 +48,72 @@ final class DigestPlanner
         $planned = [
             NotificationType::VenueDigest->value => 0,
             NotificationType::DailyDigest->value => 0,
+            NotificationType::TonightNearby->value => 0,
             NotificationType::WeekendNewsletter->value => 0,
             NotificationType::VenueInactive->value => 0,
+            NotificationType::SavedWeekly->value => 0,
         ];
 
         $followers = $this->followerIds();
+        $savers = $this->upcomingSaverIds($now);
 
         User::query()
             ->whereNotNull('email_verified_at')
             ->orderBy('id')
-            ->chunkById(500, function (Collection $users) use (&$planned, $now, $horizon, $followers): void {
+            ->chunkById(500, function (Collection $users) use (&$planned, $now, $horizon, $followers, $savers): void {
                 /** @var User $user */
                 foreach ($users as $user) {
                     $this->planForUser($user, $now, $horizon, $followers, $planned);
+                    $this->planSavedWeekly($user, $now, $horizon, $savers, $planned);
                 }
             });
 
         $planned[NotificationType::VenueInactive->value] = $this->planVenueInactivity($now);
 
         return $planned;
+    }
+
+    /**
+     * Il riepilogo del lunedì: per chi ha i promemoria accesi e almeno una
+     * data salvata nei giorni a venire. Se al momento dell'invio la
+     * settimana è vuota, la fabbrica dei messaggi lo salta.
+     *
+     * @param  array<int, bool>  $savers
+     * @param  array<string, int>  $planned
+     */
+    private function planSavedWeekly(User $user, CarbonImmutable $now, CarbonImmutable $horizon, array $savers, array &$planned): void
+    {
+        $userId = (int) $user->getKey();
+        if (! isset($savers[$userId]) || ! $user->notificationPreferences()->reminders) {
+            return;
+        }
+        $timezone = $this->timezone($user);
+        $sendAt = $this->nextWeekday($now, $timezone, config()->integer('notifications.digests.saved.weekday'), config()->string('notifications.digests.saved.time'));
+        if ($sendAt->greaterThan($horizon)) {
+            return;
+        }
+        $planned[NotificationType::SavedWeekly->value] += (int) $this->scheduler->queue(
+            userId: $userId,
+            type: NotificationType::SavedWeekly,
+            dedupeKey: sprintf('saved_weekly:user_%d:%s', $userId, $sendAt->setTimezone($timezone)->format('o-\WW')),
+            sendAt: $sendAt,
+        );
+    }
+
+    /**
+     * Chi ha almeno una data salvata da qui a due settimane: l'unica cerchia
+     * a cui ha senso programmare il riepilogo.
+     *
+     * @return array<int, bool>
+     */
+    private function upcomingSaverIds(CarbonImmutable $now): array
+    {
+        return SavedEvent::query()
+            ->join('event_occurrences', 'event_occurrences.id', '=', 'saved_events.occurrence_id')
+            ->where('event_occurrences.starts_at', '>', $now)
+            ->where('event_occurrences.starts_at', '<', $now->addDays(14))
+            ->distinct()->pluck('saved_events.user_id')
+            ->mapWithKeys(static fn (mixed $id): array => [(int) $id => true])->all();
     }
 
     /**
@@ -130,6 +180,25 @@ final class DigestPlanner
         }
 
         /*
+         * La spinta della sera parte solo nei giorni scelti, all'ora scelta, e
+         * solo per chi l'ha accesa. Il contenuto — quante date, e dove — lo
+         * decide `MessageFactory` al momento dell'invio: qui si fissa soltanto
+         * il momento, come per gli altri riepiloghi.
+         */
+        if ($preferences->tonight) {
+            $sendAt = $this->nextTonight($now, $timezone, $preferences->tonightDays, $preferences->tonightTime);
+
+            if ($sendAt !== null && $sendAt->lessThanOrEqualTo($horizon)) {
+                $planned[NotificationType::TonightNearby->value] += (int) $this->scheduler->queue(
+                    userId: $userId,
+                    type: NotificationType::TonightNearby,
+                    dedupeKey: sprintf('tonight_nearby:user_%d:%s', $userId, $sendAt->setTimezone($timezone)->format('Y-m-d')),
+                    sendAt: $sendAt,
+                );
+            }
+        }
+
+        /*
          * La newsletter del weekend è marketing (§15.9): non basta una
          * preferenza, serve il consenso esplicito e datato di
          * `marketing_opt_in_at`. E serve che la newsletter sia accesa: è
@@ -140,8 +209,8 @@ final class DigestPlanner
             $sendAt = $this->nextWeekday(
                 $now,
                 $timezone,
-                config()->integer('notifications.digests.weekend.weekday'),
-                config()->string('notifications.digests.weekend.time'),
+                app(NewsletterSettings::class)->weekday,
+                app(NewsletterSettings::class)->time,
             );
 
             if ($sendAt->lessThanOrEqualTo($horizon)) {
@@ -210,7 +279,7 @@ final class DigestPlanner
             FollowableType::feedSources(),
         );
 
-        foreach (Follow::query()->whereIn('followable_type', $sources)->distinct()->pluck('user_id') as $id) {
+        foreach (Follow::query()->notifying()->where('notification_mode', FollowNotificationMode::All)->whereIn('followable_type', $sources)->distinct()->pluck('user_id') as $id) {
             $ids[(int) $id] = true;
         }
 
@@ -257,6 +326,33 @@ final class DigestPlanner
         }
 
         return $target->utc();
+    }
+
+    /**
+     * Il prossimo giorno utile fra quelli scelti, all'ora scelta, nel fuso di
+     * chi riceve. Guarda una settimana avanti: oltre, il pianificatore
+     * ripasserà comunque prima che il momento arrivi.
+     *
+     * @param  list<int>  $days  giorni ISO (1 = lunedì)
+     */
+    private function nextTonight(CarbonImmutable $now, string $timezone, array $days, string $time): ?CarbonImmutable
+    {
+        if ($days === []) {
+            return null;
+        }
+
+        [$hour, $minute] = $this->clock($time);
+        $local = $now->setTimezone($timezone);
+
+        for ($offset = 0; $offset <= 7; $offset++) {
+            $candidate = $local->addDays($offset)->setTime($hour, $minute);
+
+            if (in_array((int) $candidate->isoWeekday(), $days, true) && $candidate->greaterThan($local)) {
+                return $candidate->utc();
+            }
+        }
+
+        return null;
     }
 
     /**

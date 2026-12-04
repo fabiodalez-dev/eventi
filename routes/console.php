@@ -4,9 +4,19 @@
 
 declare(strict_types=1);
 
+use App\Jobs\SyncGoogleCalendar;
+use App\Models\CheckinStaffInvitation;
+use App\Models\GoogleCalendarConnection;
 use App\Models\MobileAuthChallenge;
-use App\Models\SponsorshipGrant;
+use App\Models\SearchMiss;
+use App\Models\SocialBatch;
+use App\Models\User;
+use App\Models\WhatsappChallenge;
+use App\Services\Calendar\GoogleCalendarClient;
+use App\Services\Events\EditionAlerts;
+use App\Services\Search\SavedSearchMatcher;
 use App\Services\Sponsorship\GrantCampaigns;
+use App\Services\Ticketing\BookingOpeningAlerts;
 use App\Services\Ticketing\TicketingService;
 use App\Support\Backup\SpazioSufficiente;
 use App\Support\OncePerHour;
@@ -15,14 +25,92 @@ use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use Laravel\Telescope\Telescope;
+use Spatie\Health\Models\HealthCheckResultHistoryItem;
 use Spatie\ScheduleMonitor\Models\MonitoredScheduledTaskLogItem;
 
 Artisan::command('ticketing:promote', function (): void {
+    // Prima si liberano i posti promossi e mai confermati, poi si promuove:
+    // nell'ordine inverso la coda avanzerebbe un minuto dopo, e per niente.
+    app(TicketingService::class)->expirePromotions();
     app(TicketingService::class)->promoteWaitingLists();
 })->purpose('Promote waiting bookings when their reservation window is open');
 
-Schedule::command('ticketing:promote')->everyMinute()->withoutOverlapping();
-Schedule::command('social:daily')->everyMinute()->withoutOverlapping(30);
+/*
+ * I lavori al minuto che stanno in un processo solo: lista d'attesa
+ * (`ticketing:promote`), post social programmati (`social:publish-due`),
+ * abilitazioni appena cominciate ed eventi programmati
+ * (`events:publish-due`). Prima erano tre avvii di Laravel al minuto; ognuno
+ * conserva il proprio `withoutOverlapping` e il proprio errore dentro
+ * `MinuteTick`, e per questo qui il comando non ne ha uno suo.
+ *
+ * Fuori dalla sorveglianza come ogni lavoro al minuto: vale il ragionamento
+ * scritto più sotto per i due battiti, due righe di storico a esecuzione per
+ * dire che lo scheduler gira. L'esito di ogni lavoro lo tiene
+ * `MinuteTickOutcomes` (una voce di cache per lavoro): lo mostra la pagina dei
+ * cron e lo controlla `MinuteJobsCheck`; l'errore intero va nel log
+ * (`report()`).
+ */
+Schedule::command('scheduler:tick')->everyMinute()->doNotMonitor();
+
+Artisan::command('ticketing:no-shows', function (): void {
+    $this->info((string) app(TicketingService::class)->markNoShows());
+})->purpose('Mark valid tickets as no-show once a checked-in date has ended');
+
+Schedule::command('ticketing:no-shows')->hourly()->withoutOverlapping();
+
+Artisan::command('ticketing:announce-openings', function (): void {
+    $this->info((string) app(BookingOpeningAlerts::class)->announce());
+})->purpose('Tell people who asked when the bookings of a date open');
+
+Schedule::command('ticketing:announce-openings')->everyFiveMinutes()->withoutOverlapping();
+
+Artisan::command('editions:notify', function (): void {
+    $this->info((string) app(EditionAlerts::class)->announce());
+})->purpose('Tell people who asked when a past event comes back with a new edition');
+
+Schedule::command('editions:notify')->hourly()->withoutOverlapping();
+
+Artisan::command('ticketing:prune-answers', function (): void {
+    $this->info((string) app(TicketingService::class)->pruneAnswers());
+})->purpose('Erase the answers to booking questions thirty days after the date');
+
+Schedule::command('ticketing:prune-answers')->dailyAt('04:20')->withoutOverlapping();
+
+Artisan::command('searches:notify', function (): void {
+    $this->info((string) app(SavedSearchMatcher::class)->run());
+})->purpose('Queue a notification for saved searches that match newly published dates');
+
+Schedule::command('searches:notify')->hourly()->withoutOverlapping();
+
+Schedule::call(function (): void {
+    if (! app(GoogleCalendarClient::class)->configured()) {
+        return;
+    }
+    GoogleCalendarConnection::where('enabled', true)->chunkById(100, function ($connections): void {
+        foreach ($connections as $connection) {
+            SyncGoogleCalendar::dispatch($connection->user_id);
+        }
+    });
+})->name('google-calendar:sync')->everyFifteenMinutes()->withoutOverlapping();
+
+Schedule::command('queue:work google_calendar --queue=google-calendar --stop-when-empty --max-time=50 --timeout=540')
+    ->everyMinute()->withoutOverlapping(12)->runInBackground()->doNotMonitor();
+// `social:publish-due` gira dentro `scheduler:tick`. Questo resta a parte: una volta al giorno disegna immagini.
+Schedule::command('social:daily')->everyMinute()->withoutOverlapping(30)->doNotMonitor();
+
+/*
+ * I pacchetti del Social Studio oltre i dodici più recenti di ogni locale (e
+ * della redazione di ogni città), con le loro immagini: la regola, e quali
+ * pacchetti una pubblicazione tiene in vita, sta in `SocialBatch::prunable()`.
+ */
+Schedule::command('model:prune', ['--model' => SocialBatch::class])
+    ->dailyAt('04:40')->doNotMonitor();
+
+/* Rinnova le pagine calde ben prima del TTL minimo di trenta minuti. */
+Schedule::command('page-cache:warm')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10)
+    ->runInBackground();
 
 Artisan::command('ticketing:demo {--force : Explicitly permit demonstration accounts on the public site}', function (): int {
     if (! app()->environment(['local', 'testing']) && ! $this->option('force')) {
@@ -30,8 +118,13 @@ Artisan::command('ticketing:demo {--force : Explicitly permit demonstration acco
 
         return 1;
     }
-    app(TicketingDemoSeeder::class)->run((bool) $this->option('force'));
+    $seeder = app(TicketingDemoSeeder::class);
+    $seeder->run((bool) $this->option('force'));
     $this->info('Ticketing demo ready. No existing accounts or real events were reset.');
+    // Le password nuove si vedono solo qui, una volta; gli account esistenti tengono la loro.
+    foreach ($seeder->credentials as $email => $password) {
+        $this->warn($email.' · '.$password);
+    }
 
     return 0;
 })->purpose('Create clearly labelled demonstration tickets without running the general seeder');
@@ -96,6 +189,15 @@ Schedule::command('events:archive')
     ->withoutOverlapping();
 
 /*
+ * La cache su file non si pulisce da sola: le chiavi scadute che nessuno
+ * rilegge restano sul disco, e su hosting condiviso il tetto sul numero di
+ * file arriva prima di quello sullo spazio.
+ */
+Schedule::command('cache:prune-file-store')
+    ->dailyAt('04:25')
+    ->withoutOverlapping();
+
+/*
  * ─────────────────────────────────────────────────────────────────────────
  * Esercizio (§16)
  * ─────────────────────────────────────────────────────────────────────────
@@ -130,17 +232,25 @@ Schedule::command('backup:run')
      * Che un backup fallisca e' previsto e `backup:monitor` se ne accorge.
      * Che si porti dietro l'applicazione no.
      */
+    /*
+     * L'interruttore generale, spento il 15 settembre 2026 (vedi
+     * `config/backup.php`). Sta PRIMA della prova di spazio perche' quando il
+     * backup e' spento non ha senso nemmeno provare a scrivere un file di
+     * prova da centinaia di megabyte per poi non usarlo.
+     */
+    ->when(fn (): bool => config()->boolean('backup.scheduled'))
     ->when(SpazioSufficiente::perIlBackup())
     ->withoutOverlapping(120)
     ->graceTimeInMinutes(120);
 
 /*
- * La pulizia applica la conservazione di 30 giorni (`config/backup.php`).
+ * La pulizia conserva solo il backup più recente (`config/backup.php`).
  * Gira **dopo** il backup del giorno: al contrario, la copia più recente
  * sarebbe quella di ieri e la politica scivolerebbe di un giorno.
  */
 Schedule::command('backup:clean')
     ->dailyAt('04:40')
+    ->when(fn (): bool => config()->boolean('backup.scheduled'))
     ->withoutOverlapping()
     ->graceTimeInMinutes(60);
 
@@ -150,8 +260,15 @@ Schedule::command('backup:clean')
  * nello spazio dichiarato. Un comando che non parte affatto non fallisce, e
  * senza questo controllo non avviserebbe nessuno.
  */
+/*
+ * Con il backup programmato spento, questo controllo avviserebbe ogni mattina
+ * che l'ultimo archivio e' vecchio — cioe' esattamente cio' che sappiamo gia'
+ * e abbiamo deciso noi. Un allarme che segnala una scelta consapevole insegna
+ * a ignorare gli allarmi.
+ */
 Schedule::command('backup:monitor')
     ->dailyAt('09:00')
+    ->when(fn (): bool => config()->boolean('backup.scheduled'))
     ->graceTimeInMinutes(60);
 
 /*
@@ -164,6 +281,23 @@ Schedule::command('backup:monitor')
  */
 Schedule::command('health:check')
     ->everyFiveMinutes()
+    ->withoutOverlapping()
+    /*
+     * Anche a sito chiuso: un rilascio che si ferma dopo le migrazioni lascia
+     * il sito in manutenzione, e in manutenzione lo scheduler salta tutto ciò
+     * che non lo chiede esplicitamente. Senza questa riga il guasto che tiene
+     * il sito in 503 era anche l'unico di cui nessuno veniva avvisato
+     * (`App\Support\Health\MaintenanceModeCheck`).
+     */
+    ->evenInMaintenanceMode();
+
+/*
+ * `storage/logs` non cresce più da sola: di notte si accorciano i due file su
+ * cui il cron accoda con `>>` e si cancellano i log giornalieri scaduti. Le
+ * soglie stanno in `config/operations.php`.
+ */
+Schedule::command('logs:prune')
+    ->dailyAt('04:35')
     ->withoutOverlapping();
 
 /*
@@ -184,13 +318,17 @@ Schedule::command('health:queue-check-heartbeat')
  * suo orologio si è fermato, perché ogni altro controllo dipende dallo stesso
  * cron e tacerebbe insieme a lui.
  *
- * I due battiti sono gli unici comandi **fuori** dalla sorveglianza di
- * `schedule-monitor`: girano ogni minuto e scriverebbero da soli due terzi
- * dello storico, per dire una cosa che `ScheduleCheck` e `QueueCheck` già
+ * I due battiti sono **fuori** dalla sorveglianza di `schedule-monitor`, come
+ * ogni altro lavoro al minuto: da soli scriverebbero quasi tremila righe di
+ * storico al giorno, per dire una cosa che `ScheduleCheck` e `QueueCheck` già
  * dicono meglio. Sorvegliare il sorvegliante costa e non aggiunge nulla.
  */
 Schedule::command('health:schedule-check-heartbeat')
     ->everyMinute()
+    /* Il cron è vivo anche a sito chiuso, e ora che `health:check` gira in
+       manutenzione il battito deve continuare: fermo, farebbe dire al
+       controllo «lo scheduler si è fermato» tre minuti dopo ogni `down`. */
+    ->evenInMaintenanceMode()
     ->doNotMonitor();
 
 /*
@@ -218,6 +356,46 @@ Schedule::command('model:prune', [
 Schedule::command('model:prune', [
     '--model' => MobileAuthChallenge::class,
 ])->daily()->doNotMonitor();
+
+// Gli inviti al personale di ingresso rimasti senza risposta (D67).
+Schedule::command('model:prune', [
+    '--model' => CheckinStaffInvitation::class,
+])->daily()->doNotMonitor();
+
+/*
+ * Lo storico dei controlli di salute dichiara cinque giorni
+ * (`config/health.php`, `keep_history_for_days`), ma la conservazione la
+ * applica solo `model:prune`: senza questa riga la tabella è cresciuta di un
+ * milione e mezzo di byte al giorno dal 31 agosto 2026, sulla quota già piena.
+ */
+Schedule::command('model:prune', [
+    '--model' => HealthCheckResultHistoryItem::class,
+])->daily()->doNotMonitor();
+
+// I job falliti servono per capire un guasto, non come archivio: dopo trenta giorni non dicono più niente.
+Schedule::command('queue:prune-failed', ['--hours' => 24 * 30])->daily()->doNotMonitor();
+
+Schedule::command('model:prune', ['--model' => WhatsappChallenge::class])
+    ->daily()->doNotMonitor();
+
+// Le ricerche senza risultati cercate una volta o due e poi dimenticate: la soglia sta in `SearchMiss::prunable()`.
+Schedule::command('model:prune', ['--model' => SearchMiss::class])
+    ->daily()->doNotMonitor();
+
+// Le impronte trattenute per i sospesi cancellati scadono dopo il periodo dell'informativa (issue #104).
+Schedule::command('community:prune-fingerprints')->daily();
+
+/*
+ * Il registro attività (`activity_log`) riceve una riga per ogni modifica della
+ * redazione e per ogni accesso riuscito o fallito, con indirizzo IP e
+ * user-agent: l'informativa sulla privacy dichiara novanta giorni, e la durata
+ * sta in `config/activitylog.php`. `--force` perché in produzione il comando
+ * chiede conferma.
+ */
+Schedule::command('activitylog:clean --force')->daily();
+
+// I token dell'app scaduti da più di un giorno non aprono più niente: restano solo come righe.
+Schedule::command('sanctum:prune-expired --hours=24')->daily();
 
 if (class_exists(Telescope::class)) {
     Schedule::command('telescope:prune --hours=48')->daily()->doNotMonitor();
@@ -261,8 +439,62 @@ Schedule::command('sponsorships:report')
     ->withoutOverlapping()
     ->graceTimeInMinutes(120);
 
+/*
+ * Le campagne delle abilitazioni automatiche nascono quando succede qualcosa:
+ * si salva l'abilitazione, si pubblica o si sposta un evento, arriva la data
+ * di inizio (quest'ultima ogni minuto, dentro `scheduler:tick`). Questa è la
+ * riconciliazione che raccoglie il resto — un locale tornato approvato, un
+ * giro saltato — con due query quando è tutto in ordine. Prima girava ogni
+ * minuto e riscriveva tutto ogni volta.
+ */
 Schedule::call(function (): void {
-    SponsorshipGrant::active()->each(function ($grant): void {
-        app(GrantCampaigns::class)->sync($grant);
-    });
-})->name('sponsorship-grants:sync')->everyMinute()->withoutOverlapping(10);
+    app(GrantCampaigns::class)->reconcile();
+})->name('sponsorship-grants:sync')->hourly()->withoutOverlapping(10);
+
+/*
+ * Il piano di consegna delle sponsorizzazioni, dopo le abilitazioni appena
+ * cominciate (che `scheduler:tick` ha già sincronizzato, in testa al file):
+ * chi può comparire adesso e con quale quota, per città e collocazione. Le
+ * pagine lo leggono dalla cache; se il cron salta, un piano più vecchio di due
+ * minuti lo ricostruisce chi serve la pagina.
+ */
+Schedule::command('sponsorships:plan')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->doNotMonitor();
+
+/* I numeri casuali dei gettoni oltre sei ore e gli aggregati orari oltre
+   settanta giorni (D70): servono solo alla deduplica e alla previsione. */
+Schedule::command('sponsorships:prune')
+    ->hourly()
+    ->withoutOverlapping(30);
+
+/* Ogni mattina alle 7 ora di Roma la redazione vede nel pannello le unità in
+   ritardo o a rischio (D70), una volta al giorno e non di più: il comando
+   controlla da sé se l'avviso di oggi è già partito. */
+Schedule::command('sponsorships:pacing-check')
+    ->dailyAt('07:00')
+    ->timezone('Europe/Rome')
+    ->withoutOverlapping(30);
+
+/*
+ * Il rapporto del mese arriva il primo del mese, di mattina: chi gestisce un
+ * locale legge la posta prima di aprire, e un rapporto che arriva la sera di
+ * domenica viene letto lunedì comunque, ma con un giorno di ritardo.
+ */
+Schedule::command('venues:monthly-report')
+    ->monthlyOn(1, '08:00')
+    ->withoutOverlapping()
+    ->graceTimeInMinutes(120);
+
+// `events:publish-due` gira ogni minuto dentro `scheduler:tick`.
+
+Schedule::call(function (): void {
+    User::withTrashed()->where('location_expires_at', '<=', now())
+        ->update(['remembered_location' => null, 'location_expires_at' => null, 'location_lat' => null, 'location_lng' => null]);
+})->name('locations:expire')->daily()->withoutOverlapping();
+
+// A parte e non in `scheduler:tick`: consegna notifiche in rete, e i suoi tempi non devono pesare sugli altri.
+Schedule::command('carpool:maintain')->everyMinute()->withoutOverlapping(5)->doNotMonitor();
+
+Schedule::command('carpool:purge')->dailyAt('03:40')->withoutOverlapping(60);

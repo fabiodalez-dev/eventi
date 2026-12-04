@@ -7,6 +7,8 @@ namespace App\Http\Resources\V1;
 use App\Enums\PriceType;
 use App\Models\Event;
 use App\Models\EventOccurrence;
+use App\Support\DeclaredCosts;
+use App\Support\TicketTiers;
 
 /**
  * Il prezzo di una data.
@@ -24,6 +26,16 @@ final class PriceResource
      */
     public static function toArray(Event $event, ?EventOccurrence $occurrence = null): array
     {
+        $costs = DeclaredCosts::for($occurrence);
+        if ($costs !== null) {
+            return [
+                'type' => $costs['complete'] && $costs['total_cents'] === 0 ? PriceType::Free->value : PriceType::Ticket->value,
+                'min' => $costs['total_cents'] / 100, 'max' => $costs['complete'] ? $costs['total_cents'] / 100 : null,
+                'is_partial' => ! $costs['complete'],
+                'currency' => $costs['currency'], 'notes' => $costs['complete'] ? __('decision.subtotal') : __('decision.partial'),
+                'ticket_url' => $event->ticket_url,
+            ];
+        }
         $override = is_array($occurrence?->price_override) ? $occurrence->price_override : [];
 
         $type = isset($override['price_type']) && is_string($override['price_type'])
@@ -32,6 +44,20 @@ final class PriceResource
 
         $min = $override['price_min'] ?? $event->price_min;
         $max = $override['price_max'] ?? $event->price_max;
+
+        /* Una data con un listino tutto suo ha quel prezzo, non quello
+           dell'evento: il listino della data **sostituisce** quello
+           dell'evento (`App\Support\TicketTiers`), e senza questo la scheda
+           della data diceva «10–20 €» sopra a «Prezzi di questa data: 25 €».
+           Un prezzo scritto a mano sulla data (`price_override`) vale ancora
+           di più, e resta com'è. */
+        $range = $occurrence !== null && ! isset($override['price_min']) && ! isset($override['price_max'])
+            ? TicketTiers::occurrenceRange($occurrence)
+            : null;
+        if ($range !== null) {
+            [$min, $max] = $range;
+            $type = PriceType::Ticket;
+        }
 
         return [
             'type' => $type->value,

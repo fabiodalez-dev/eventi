@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Spatie\Health\Models\HealthCheckResultHistoryItem;
 use Spatie\ScheduleMonitor\Models\MonitoredScheduledTask;
 use Spatie\ScheduleMonitor\Support\ScheduledTasks\ScheduledTasks;
 use Spatie\ScheduleMonitor\Support\ScheduledTasks\Tasks\Task;
@@ -121,4 +124,31 @@ it('concede al backup un margine più lungo degli altri comandi', function (): v
 
     expect($backup->graceTimeInMinutes())->toBe(120)
         ->and($notifiche->graceTimeInMinutes())->toBe(5);
+});
+
+it('applica davvero la conservazione dello storico di salute e dei job falliti', function (): void {
+    $comandi = comandiSchedulati();
+    expect($comandi)->toHaveKey('queue:prune-failed --hours=720')
+        ->and(collect(array_keys($comandi))->contains(fn (string $c): bool => str_contains($c, 'model:prune') && str_contains($c, 'HealthCheckResultHistoryItem')))->toBeTrue();
+
+    $riga = fn (string $quando): array => ['check_name' => 'Database', 'check_label' => 'Database', 'status' => 'ok', 'meta' => '[]',
+        'ended_at' => $quando, 'batch' => (string) Str::uuid(), 'created_at' => $quando, 'updated_at' => $quando];
+    DB::table('health_check_result_history_items')->insert([$riga(now()->subDays(10)->toDateTimeString()), $riga(now()->subDay()->toDateTimeString())]);
+    $this->artisan('model:prune', ['--model' => HealthCheckResultHistoryItem::class])->assertSuccessful();
+    expect(DB::table('health_check_result_history_items')->count())->toBe(1);
+});
+
+/*
+ * La consegna delle sponsorizzazioni (D70): il piano ogni minuto, la potatura
+ * dei gettoni ogni ora, l'avviso del mattino alle 7 ora di Roma.
+ */
+it('mette in calendario piano, potatura e avviso delle sponsorizzazioni', function (): void {
+    $eventi = collect(app(Schedule::class)->events())->keyBy(fn (Event $event): string => comandoDi($event));
+
+    expect($eventi)->toHaveKeys(['sponsorships:plan', 'sponsorships:prune', 'sponsorships:pacing-check'])
+        ->and($eventi['sponsorships:plan']->getExpression())->toBe('* * * * *')
+        ->and($eventi['sponsorships:plan']->withoutOverlapping)->toBeTrue()
+        ->and($eventi['sponsorships:prune']->getExpression())->toBe('0 * * * *')
+        ->and($eventi['sponsorships:pacing-check']->getExpression())->toBe('0 7 * * *')
+        ->and((string) $eventi['sponsorships:pacing-check']->timezone)->toBe('Europe/Rome');
 });

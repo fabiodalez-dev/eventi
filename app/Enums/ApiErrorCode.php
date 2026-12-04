@@ -17,6 +17,9 @@ enum ApiErrorCode: string
     case Unauthenticated = 'UNAUTHENTICATED';
     case InvalidCredentials = 'INVALID_CREDENTIALS';
     case Forbidden = 'FORBIDDEN';
+    /* Password giusta su un account la cui casella non è ancora dimostrata:
+       è ripartito il collegamento che conferma ed entra (D64). */
+    case EmailConfirmationPending = 'EMAIL_CONFIRMATION_PENDING';
     case NotFound = 'NOT_FOUND';
     case CityNotFound = 'CITY_NOT_FOUND';
     case Conflict = 'CONFLICT';
@@ -26,6 +29,11 @@ enum ApiErrorCode: string
     case InvalidRequest = 'INVALID_REQUEST';
     case RateLimited = 'RATE_LIMITED';
     case ServerError = 'SERVER_ERROR';
+    /* La redazione nell'app: il token non è stato sbloccato con la password
+       nelle ultime 12 ore, oppure l'azione pericolosa chiede la password
+       confermata negli ultimi 15 minuti. L'app chiede la password e ripete. */
+    case EditorialLocked = 'EDITORIAL_LOCKED';
+    case PasswordRequired = 'PASSWORD_REQUIRED';
 
     /**
      * Lo stato HTTP che accompagna il codice: la corrispondenza è fissa,
@@ -37,11 +45,12 @@ enum ApiErrorCode: string
         return match ($this) {
             self::ValidationFailed => 422,
             self::Unauthenticated, self::InvalidCredentials => 401,
-            self::Forbidden => 403,
+            self::Forbidden, self::EmailConfirmationPending => 403,
             self::NotFound, self::CityNotFound => 404,
             self::Conflict, self::ReportAlreadyPending => 409,
             self::InvalidCursor, self::InvalidRequest, self::InvalidToken => 400,
             self::RateLimited => 429,
+            self::EditorialLocked, self::PasswordRequired => 423,
             self::ServerError => 500,
         };
     }

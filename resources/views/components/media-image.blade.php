@@ -47,12 +47,22 @@
     'sizes' => null,
     /* La prima riga di card è sopra la piega: quelle locandine non si rinviano */
     'eager' => false,
+    /* La priorità di rete, separata dal rinvio.
+
+       `null` segue `eager`, com'è sempre stato: l'immagine di apertura di una
+       pagina non si rinvia **e** passa davanti alle altre. In un elenco le due
+       cose si separano: le prime card non si rinviano, ma `fetchpriority="high"`
+       spetta a una sola — se tutte sono urgenti non lo è nessuna, e il browser
+       torna a decidere da sé come se l'attributo non ci fosse. */
+    'priority' => null,
+    // Contained logos and posters need a clean margin around the image.
+    'showPlaceholder' => true,
 ])
 
 @php
     $misure = $sizes ?? $set->sizes ?? '100vw';
 
-    $placeholder = $set->placeholder;
+    $placeholder = $showPlaceholder ? $set->placeholder : null;
     $style = $placeholder === null
         ? null
         : 'background-image:url('.$placeholder.');background-size:cover;background-position:center';
@@ -69,7 +79,7 @@
         width="{{ $width }}"
         height="{{ $height }}"
         loading="{{ $eager ? 'eager' : 'lazy' }}"
-        fetchpriority="{{ $eager ? 'high' : 'auto' }}"
+        fetchpriority="{{ ($priority ?? $eager) ? 'high' : 'auto' }}"
         decoding="async"
         @if ($style !== null) style="{{ $style }}" @endif
         {{-- Le fotografie stampano in bianco e nero (D47): la regola vale per

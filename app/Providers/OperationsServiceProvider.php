@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Support\Features;
+use App\Support\Health\AccountQuotaCheck;
 use App\Support\Health\BackupFreshnessCheck;
 use App\Support\Health\CalendarCoverageCheck;
 use App\Support\Health\ImportSourcesCheck;
+use App\Support\Health\MaintenanceModeCheck;
 use App\Support\Health\MediaWeightCheck;
+use App\Support\Health\MinuteJobsCheck;
 use App\Support\Health\ProductionSecretsCheck;
 use App\Support\Health\ScheduledTasksCheck;
 use Illuminate\Support\Facades\Blade;
@@ -93,6 +96,21 @@ final class OperationsServiceProvider extends ServiceProvider
                 ->failWhenUsedSpaceIsAbovePercentage(98),
 
             /*
+             * La quota dell'account, che è il tetto vero: il controllo qui
+             * sopra guarda il volume di tutti e resta, perché un volume pieno
+             * è un guasto diverso (e dell'hosting). Dove `uapi` non esiste
+             * risulta saltato.
+             */
+            AccountQuotaCheck::new()->label(__('health.labels.account_quota')),
+
+            /*
+             * Il sito chiuso da più di dieci minuti: un rilascio che si è
+             * fermato dopo le migrazioni. È il motivo per cui `health:check`
+             * gira anche in manutenzione.
+             */
+            MaintenanceModeCheck::new()->label(__('health.labels.maintenance')),
+
+            /*
              * «Queue bloccata» (§16). Il controllo non conta le righe in
              * attesa: mette in coda un lavoro che scrive un battito, e verifica
              * che qualcuno lo abbia raccolto. È l'unico modo di distinguere una
@@ -105,7 +123,19 @@ final class OperationsServiceProvider extends ServiceProvider
              */
             QueueCheck::new()
                 ->label(__('health.labels.queue'))
-                ->failWhenHealthJobTakesLongerThanMinutes(5),
+                ->failWhenHealthJobTakesLongerThanMinutes(5)
+                /* A sito chiuso il worker non raccoglie lavori per
+                   costruzione: il battito invecchierebbe e questo controllo
+                   andrebbe in rosso prima di quello sulla manutenzione,
+                   prendendosi l'unico avviso dell'ora per dire una cosa che
+                   non è il guasto. Lo stesso vale per i comandi schedulati,
+                   più sotto.
+                   `if()` con la nostra closure e non `unless()`:
+                   `HealthQueueJob` mette in coda il controllo intero, e la
+                   closure che `unless()` di Spatie costruisce attorno alla
+                   nostra (dentro un ternario) non si deserializza più: in
+                   produzione il lavoro falliva a ogni minuto. */
+                ->if(static fn (): bool => ! app()->isDownForMaintenance()),
 
             /*
              * «Ultima esecuzione dello scheduler». Il battito lo scrive un
@@ -121,6 +151,16 @@ final class OperationsServiceProvider extends ServiceProvider
                 ->heartbeatMaxAgeInMinutes(3),
 
             /*
+             * I lavori al minuto di `scheduler:tick` (lista d'attesa, eventi e
+             * post programmati): fuori dal monitor, quindi controllati qui
+             * sul loro ultimo esito. A sito chiuso il giro non gira per
+             * costruzione, come la coda qui sopra.
+             */
+            MinuteJobsCheck::new()
+                ->label(__('health.labels.minute_jobs'))
+                ->if(static fn (): bool => ! app()->isDownForMaintenance()),
+
+            /*
              * «Import fallito» (§16), nella forma che il piano descrive: le
              * sorgenti attive non sono tutte in errore.
              */
@@ -133,7 +173,9 @@ final class OperationsServiceProvider extends ServiceProvider
              * notifiche è critico: se muore in silenzio nessuno riceve più
              * promemoria».
              */
-            ScheduledTasksCheck::new()->label(__('health.labels.scheduled_tasks')),
+            ScheduledTasksCheck::new()
+                ->label(__('health.labels.scheduled_tasks'))
+                ->if(static fn (): bool => ! app()->isDownForMaintenance()),
 
             /*
              * **La manutenzione ordinaria**, cioe' i tre guasti che sono

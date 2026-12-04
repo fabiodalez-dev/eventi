@@ -6,12 +6,13 @@ namespace App\Services\Search;
 
 use App\DTOs\EventFilters;
 use App\Enums\AccessibilityFeature;
+use App\Enums\DatePreset;
 use App\Enums\EventSort;
 use App\Models\City;
 use App\Models\EventOccurrence;
 use App\Queries\EventOccurrenceQuery;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 /**
  * Traduce i filtri di una lista pubblica in chiamate al motore temporale.
@@ -34,7 +35,15 @@ final class EventFinder
         $this->applyTaxonomy($query, $filters);
         $this->applyPlace($query, $filters);
         $this->applyFeatures($query, $filters);
-        $this->applyOrdering($query, $filters);
+        if ($filters->preset !== DatePreset::LastHours) {
+            $this->applyOrdering($query, $filters);
+        }
+        if ($filters->budget !== null) {
+            $query->discoveryBudget($filters->budget);
+        }
+        if ($filters->discovery) {
+            $query->upcoming()->ended(false)->availableForDiscovery();
+        }
 
         if ($filters->q !== '') {
             $query->search($filters->q);
@@ -125,7 +134,19 @@ final class EventFinder
             $query->inCategories(config()->array('eventi.family_categories'));
         }
 
+        foreach (['stroller' => $filters->stroller, 'changing_table' => $filters->changingTable, 'kids_area' => $filters->kidsArea] as $facility => $enabled) {
+            if ($enabled) {
+                $query->familyFacility($facility);
+            }
+        }
+        if ($filters->age !== null) {
+            $query->suitableForAge($filters->age);
+        }
+
         $filters->price?->applyTo($query);
+        if ($filters->membership !== null) {
+            $query->membership($filters->membership);
+        }
 
         if ($filters->time !== null) {
             $query->timeOfDay($filters->time);

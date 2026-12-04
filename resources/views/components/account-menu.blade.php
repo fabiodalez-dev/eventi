@@ -25,7 +25,7 @@
 @guest
     <a
         href="{{ route('login') }}"
-        class="ml-auto hidden h-[38px] shrink-0 items-center gap-2 border-2 border-line px-3 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] uppercase transition-colors hover:border-accent hover:text-accent sm:flex"
+        class="ui-action ml-auto hidden h-[38px] shrink-0 items-center gap-2 border-2 border-line px-3 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] uppercase transition-colors hover:border-accent hover:text-accent sm:flex"
     >
         <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square">
             <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><path d="M10 17l5-5-5-5"></path><path d="M15 12H3"></path>
@@ -66,6 +66,25 @@
                 {{ __('account.nav.feed') }}
             </a>
 
+            <a role="menuitem" href="{{ route('account.collections.index') }}" class="border-b-2 border-line px-3.5 py-2.5 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] uppercase transition-colors hover:bg-accent hover:text-on-accent">
+                {{ __('collections.title') }}
+            </a>
+
+            <a role="menuitem" href="{{ route('account.attended') }}" class="border-b-2 border-line px-3.5 py-2.5 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] uppercase transition-colors hover:bg-accent hover:text-on-accent">
+                {{ __('account.attended.menu') }}
+            </a>
+
+            @if(config('carpool.enabled'))
+            @foreach(['carpool.index' => 'mine', 'carpool.chats' => 'messages'] as $destination => $label)
+                <a role="menuitem" href="{{ route($destination) }}" class="flex items-center justify-between gap-3 border-b-2 border-line px-3.5 py-2.5 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] uppercase transition-colors hover:bg-accent hover:text-on-accent">{{ __('carpool.'.$label) }}<span data-community-count="{{ $label === 'mine' ? 'pending' : 'conversations' }}" hidden></span></a>
+            @endforeach
+            @endif
+            @if(config('community.enabled'))
+                @foreach(['community.feed' => 'nav', 'community.inbox' => 'inbox'] as $destination => $label)
+                    <a role="menuitem" href="{{ route($destination) }}" class="border-b-2 border-line px-3.5 py-2.5 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] uppercase transition-colors hover:bg-accent hover:text-on-accent">{{ __('community.'.$label) }}</a>
+                @endforeach
+            @endif
+
             {{-- Le preferenze delle email vivevano solo dietro un collegamento
                  firmato dentro le email: chi non ne riceveva non poteva
                  iscriversi, perche' per riceverne serviva iscriversi. --}}
@@ -101,7 +120,7 @@
             {{-- L'uscita è un modulo e non un collegamento: una richiesta che
                  cambia lo stato non deve poter partire da un `href` che
                  qualcuno può far seguire a tua insaputa. --}}
-            <form method="POST" action="{{ route('account.logout') }}" class="border-t-2 border-line">
+            <form method="POST" action="{{ route('account.logout') }}" class="border-t-2 border-line" data-logout>
                 @csrf
                 <button role="menuitem" type="submit" class="w-full px-3.5 py-2.5 text-left font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] text-ink-muted uppercase transition-colors hover:bg-line-strong hover:text-ink">
                     {{ __('account.nav.logout') }}

@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Resources\Venues\RelationManagers;
 
-use App\Actions\InviteVenueMemberAction;
 use App\Enums\VenueRole;
+use App\Models\User;
 use App\Models\Venue;
+use App\Services\Editorial\EditorialVenueMembers;
 use Filament\Actions\Action;
 use Filament\Actions\AttachAction;
 use Filament\Actions\DetachAction;
@@ -20,6 +21,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -36,7 +38,13 @@ use Illuminate\Database\Eloquent\Model;
  */
 class MembersRelationManager extends RelationManager
 {
-    protected static string $relationship = 'members';
+    /* Anche gli inviti in sospeso (D64): la redazione li vede, li ritira e,
+       se serve, li conferma dalla modifica della riga. */
+    protected static string $relationship = 'membersIncludingInvited';
+
+    /* Senza, Filament cercherebbe l'inverso in `venues`, che ignora gli
+       inviti: chi ne ha uno comparirebbe fra gli account da aggiungere. */
+    protected static ?string $inverseRelationship = 'venuesIncludingInvited';
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string
     {
@@ -57,9 +65,13 @@ class MembersRelationManager extends RelationManager
                 ->required()
                 ->default(VenueRole::Editor->value),
 
+            /* In sola lettura: la data dell'invito sta nel link firmato
+               spedito, e riscriverla (anche solo perdendo i secondi) lo
+               invaliderebbe. */
             DateTimePicker::make('invited_at')
                 ->label(__('admin.fields.invited_at'))
-                ->seconds(false),
+                ->disabled()
+                ->dehydrated(false),
 
             DateTimePicker::make('accepted_at')
                 ->label(__('admin.fields.accepted_at'))
@@ -87,8 +99,8 @@ class MembersRelationManager extends RelationManager
 
                 TextColumn::make('pivot.accepted_at')
                     ->label(__('admin.fields.accepted_at'))
-                    ->dateTime('d/m/Y H:i')
-                    ->placeholder(__('admin.placeholders.never')),
+                    ->panelMoment()
+                    ->placeholder(__('admin.placeholders.pending_invite')),
             ])
             ->headerActions([
                 // Accreditare il referente di un locale appena approvato
@@ -124,7 +136,26 @@ class MembersRelationManager extends RelationManager
                             return;
                         }
 
-                        app(InviteVenueMemberAction::class)->execute(
+                        // L'invito non declassa e non rimanda il messaggio a
+                        // chi ha già quel ruolo: dirlo, invece di «Invito
+                        // inviato» quando non parte niente.
+                        $members = app(EditorialVenueMembers::class);
+                        $already = $members->alreadyThere($venue, (string) $data['email'], VenueRole::from((string) $data['role']));
+                        if ($already !== null) {
+                            Notification::make()
+                                ->title($already)
+                                ->warning()
+                                ->send();
+
+                            return;
+                        }
+
+                        /* Un account che esiste già riceve un invito da
+                           accettare (D64); per chi ha chiesto lui l'accesso
+                           c'è «Aggiungi» qui accanto, o l'approvazione della
+                           sua richiesta. */
+
+                        $members->invite(
                             $venue,
                             (string) $data['email'],
                             (string) $data['name'],
@@ -140,6 +171,11 @@ class MembersRelationManager extends RelationManager
                 AttachAction::make()
                     ->label(__('admin.actions.invite_collaborator'))
                     ->preloadRecordSelect()
+                    /* Solo account con l'email confermata: uno mai confermato
+                       può averlo registrato chiunque con quell'indirizzo, e va
+                       invitato per email (azione sopra), che azzera le
+                       credenziali e manda il collegamento alla casella vera. */
+                    ->recordSelectOptionsQuery(fn (Builder $query): Builder => $query->whereNotNull('email_verified_at'))
                     ->schema(fn (AttachAction $action): array => [
                         $action->getRecordSelect(),
                         Select::make('role')
@@ -148,17 +184,46 @@ class MembersRelationManager extends RelationManager
                             ->required()
                             ->default(VenueRole::Editor->value),
                     ])
-                    ->mutateDataUsing(function (array $data): array {
-                        $data['invited_at'] = now();
-
-                        return $data;
-                    })
+                    /* Aggiungere qui un account confermato è la strada della
+                       redazione per chi ha chiesto l'accesso: entra subito,
+                       senza invito da accettare (D64). */
+                    ->mutateDataUsing(fn (array $data): array => app(EditorialVenueMembers::class)->attachPivot($data))
+                    ->after(fn (Model $record, array $data) => $this->logAccess('accesso_locale_concesso', $record, (string) ($data['role'] ?? '')))
                     ->authorize(fn (): bool => $this->canManage()),
             ])
             ->recordActions([
-                EditAction::make()->authorize(fn (): bool => $this->canManage()),
-                DetachAction::make()->authorize(fn (): bool => $this->canManage()),
+                EditAction::make()->authorize(fn (): bool => $this->canManage())
+                    ->after(function (Model $record, array $data): void {
+                        /* Un invito confermato a mano dalla redazione diventa
+                           un'appartenenza vera: serve anche il ruolo globale,
+                           che l'invito da accettare non assegna più. */
+                        $venue = $this->getOwnerRecord();
+                        if ($record instanceof User && $venue instanceof Venue) {
+                            app(EditorialVenueMembers::class)->afterUpdate($venue, $record, isset($data['role']) ? (string) $data['role'] : null, $data['accepted_at'] ?? null, $this->actor());
+                        }
+                    }),
+                DetachAction::make()->authorize(fn (): bool => $this->canManage())
+                    ->after(fn (Model $record) => $this->logAccess('accesso_locale_revocato', $record, null)),
             ]);
+    }
+
+    /**
+     * Chi entra in un locale, con quale ruolo, e chi lo ha deciso: la riga
+     * del registro la scrive `EditorialVenueMembers`, come dall'app.
+     */
+    private function logAccess(string $evento, Model $record, ?string $ruolo): void
+    {
+        $venue = $this->getOwnerRecord();
+        if (! $record instanceof User || ! $venue instanceof Venue) {
+            return;
+        }
+
+        app(EditorialVenueMembers::class)->log($evento, $venue, $record, $ruolo, $this->actor());
+    }
+
+    private function actor(): ?User
+    {
+        return auth()->user() instanceof User ? auth()->user() : null;
     }
 
     private function canManage(): bool

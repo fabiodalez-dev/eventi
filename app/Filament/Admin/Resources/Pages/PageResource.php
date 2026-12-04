@@ -7,11 +7,11 @@ namespace App\Filament\Admin\Resources\Pages;
 use App\Filament\Admin\Resources\Pages\Pages\CreatePage;
 use App\Filament\Admin\Resources\Pages\Pages\EditPage;
 use App\Filament\Admin\Resources\Pages\Pages\ListPages;
+use App\Filament\Concerns\HasSentenceCaseNavigationLabel;
+use App\Filament\Support\BulkActions;
 use App\Filament\Support\EditorialFields;
 use App\Models\Page;
 use BackedEnum;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Textarea;
@@ -48,11 +48,13 @@ use Filament\Tables\Table;
  */
 class PageResource extends Resource
 {
+    use HasSentenceCaseNavigationLabel;
+
     protected static ?string $model = Page::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
-    protected static ?int $navigationSort = 9;
+    protected static ?int $navigationSort = 7;
 
     public static function getNavigationGroup(): ?string
     {
@@ -101,6 +103,7 @@ class PageResource extends Resource
                             ->label(__('admin.fields.body'))
                             ->helperText(__('admin.hints.page_body'))
                             ->required()
+                            ->maxLength(Page::BODY_MAX)
                             ->columnSpanFull(),
                     ]),
 
@@ -173,9 +176,7 @@ class PageResource extends Resource
                 EditAction::make(),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                BulkActions::make(),
             ]);
     }
 

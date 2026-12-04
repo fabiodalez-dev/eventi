@@ -20,16 +20,25 @@
 
 @php
     $formatter = app(\App\Support\DateFormatter::class);
-    $isSeries = $event->recurrences()->exists();
+    $isSeries = $event->relationLoaded('recurrences') ? $event->recurrences->isNotEmpty() : $event->recurrences()->exists();
     $single = $occurrences->count() === 1 ? $occurrences->first() : null;
 @endphp
 
 @if ($occurrences->isNotEmpty())
-    <section aria-labelledby="salva-evento" class="flex flex-col gap-3 bg-surface p-card">
+    <section aria-labelledby="salva-evento" {{-- Niente `pt-1`: quel margine serviva quando questo blocco stava dentro
+         l'elenco delle date. Ora e' una voce della riga accanto all'attribuzione,
+         e quei quattro pixel bastano a disallineare il pulsante dal testo che
+         gli sta di fianco. --}}
+    {{-- `items-center`: il conteggio degli interessati si centra sul pulsante,
+         che e' piu' largo. Allineati a sinistra come prima, il conteggio
+         risultava spostato di una decina di pixel rispetto al comando a cui si
+         riferisce. --}}
+    class="flex flex-col items-center gap-2">
         <h2 id="salva-evento" class="sr-only">{{ __('account.save.action') }}</h2>
 
         @if ($single !== null)
             <x-save-heart :occurrence="$single" :saved="isset($saved[$single->getKey()])" variant="label" />
+            <x-interested-badge :occurrence="$single" />
         @else
             <details class="group">
                 <summary class="inline-flex cursor-pointer items-center gap-1.5 bg-surface px-3.5 py-2 text-sm font-semibold text-ink border-2 border-line transition hover:border-accent">
@@ -49,6 +58,7 @@
                                 @endunless
                             </time>
 
+                            <x-interested-badge :occurrence="$occurrence" />
                             <x-save-heart :occurrence="$occurrence" :saved="isset($saved[$occurrence->getKey()])" />
                         </li>
                     @endforeach

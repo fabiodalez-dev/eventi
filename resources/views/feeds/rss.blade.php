@@ -27,8 +27,9 @@
         <lastBuildDate>{{ now()->toRfc2822String() }}</lastBuildDate>
         @foreach ($occurrences as $occurrence)
             @php
-                $event = $occurrence->event;
-                $url = route('events.show', $event);
+                $event = clone $occurrence->event;
+                $event->setRelation('venue', $occurrence->effectiveVenue());
+                $url = \App\Support\EventUrl::occurrence($occurrence);
                 $poster = \App\Support\Poster::absoluteUrl($event);
 
                 /* In un feed la data va scritta per esteso: "oggi" è vero solo

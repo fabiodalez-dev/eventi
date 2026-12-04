@@ -1,13 +1,86 @@
 @import 'tailwindcss';
+@import './appearance.css';
 
-@import 'maplibre-gl/dist/maplibre-gl.css';
+/* Il secondo strato del tema chiaro. Sta DOPO `appearance.css` perché molte
+   regole hanno la stessa specificità e in quel caso decide l'ordine: questo
+   file ridisegna, l'altro resta la base. Ogni sua riga è prefissata
+   `:root[data-theme="light"]` — il tema scuro non lo vede. */
+@import './light.css';
 
 /* Font self-hosted (@fontsource): nessuna richiesta a Google Fonts o ad altri
    CDN, che sarebbe un trasferimento di dati verso terzi senza consenso.
    Il file è variabile (peso 100-900) e suddiviso per unicode-range: il browser
-   scarica il solo sottoinsieme che gli serve. Tutto il sistema — titoli e
-   corpo — è in Archivo, come prescrive il design system Modernist. */
-@import '@fontsource-variable/archivo/wght.css';
+   scarica il solo sottoinsieme che gli serve. Archivo serve il tema scuro;
+   nel chiaro Bricolage distingue i titoli e Manrope serve testo e comandi. */
+@import './fonts.css';
+
+/* Il sistema delle pagine di servizio (card, righe, avvisi, pulsanti
+   distruttivi) e i fogli delle singole pagine. Stanno dopo i due temi perché
+   le loro regole per il chiaro devono vincere a parità di specificità. */
+@import './service.css';
+@import './pages/home.css';
+@import './pages/comments.css';
+@import './pages/tonight.css';
+
+/* A missing home cover is a short notice, not an empty portrait poster.
+   Leave room for the category and the interested-count overlay in both themes. */
+:root [data-home-page] .event-card .event-poster-frame:has(> [data-event-hero-placeholder]) {
+    aspect-ratio: auto;
+    height: auto;
+}
+:root [data-home-page] .event-card .event-poster-frame > [data-event-hero-placeholder] {
+    height: auto;
+    min-height: 128px;
+    padding: 48px 16px 60px;
+}
+
+.home-recommendation {
+    display: grid;
+    gap: 24px;
+    padding: 32px var(--spacing-gutter, 24px);
+}
+.home-recommendation > h2 { max-width: 12ch; }
+:root [data-home-page] .home-recommendation .event-card {
+    display: grid;
+    grid-template-columns: minmax(0, 100px) minmax(0, 1fr);
+    grid-template-rows: repeat(5, auto) 1fr;
+    gap: 12px 16px;
+    height: auto;
+    min-height: 0;
+    padding: 16px 0 0;
+    background: transparent;
+}
+:root [data-home-page] .home-recommendation .event-card > [data-catalog-poster] {
+    grid-column: 1;
+    grid-row: 1 / 6;
+    align-self: start;
+    margin: 0;
+}
+:root [data-home-page] .home-recommendation .event-card > :not([data-catalog-poster]):not([aria-hidden]) {
+    grid-column: 2;
+    margin: 0;
+    min-width: 0;
+}
+:root [data-home-page] .home-recommendation .event-card > .event-card__category {
+    position: static;
+}
+:root [data-home-page] .home-recommendation .event-card > .event-card__footer {
+    grid-column: 1 / -1;
+}
+:root [data-home-page] .home-recommendation .event-poster-frame > [data-event-hero-placeholder] {
+    min-height: 100px;
+    padding: 16px 8px 48px;
+    font-size: 12px;
+}
+@media (min-width: 768px) {
+    .home-recommendation { grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr); gap: 40px; }
+    :root [data-home-page] .home-recommendation .event-card {
+        grid-template-columns: minmax(0, 210px) minmax(0, 1fr);
+        column-gap: 24px;
+    }
+    :root [data-home-page] .home-recommendation .event-card > [data-catalog-poster] { grid-row: 1 / 7; }
+    :root [data-home-page] .home-recommendation .event-card > .event-card__footer { grid-column: 2; align-self: end; }
+}
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
@@ -49,6 +122,7 @@
     color-scheme: dark;
 
     /* Superfici */
+    --header-surface: rgba(11,11,11,.94);
     --canvas: #0b0b0b;
     --canvas-deep: #060606;
     --surface: #141413;
@@ -108,6 +182,29 @@
     --on-muted-badge: #b0b0a9;
 
     --focus: #ccff00;
+
+    /* L'unico rosso del sistema, e serve a una cosa sola: dire che il gesto
+       appena fatto non è andato a buon fine. Non è uno stato di un evento —
+       quelli sono inchiostro — ed è per questo che non entra in concorrenza
+       con l'accento: compare solo in righe di testo brevi, mai su superfici.
+
+       Prima di questa variabile la classe `text-alert` era usata in quattro
+       viste e non esisteva: i messaggi di errore prendevano il colore del
+       testo circostante, quindi si leggevano come una nota qualsiasi. */
+    --alert: #ff8080;
+
+    /* Il gesto distruttivo (eliminare, annullare una prenotazione, uscire da
+       un locale): un pulsante pieno, quindi una coppia fondo/testo e non solo
+       un colore di testo come `--alert`. Il nero sopra regge 8:1. */
+    --danger: #ff8080;
+    --on-danger: #0b0b0b;
+
+    /* Lo spazio che la barra in basso del telefono si prende dal fondo della
+       finestra: 3.5rem (le voci, solo icone) più il filo da 2px. Il corpo
+       della pagina lo lascia libero, così l'ultima riga del piè di pagina non
+       finisce sotto la barra. Il tema chiaro, dove la barra galleggia, lo
+       ridefinisce. */
+    --navigation-space: calc(3.5rem + 2px + env(safe-area-inset-bottom));
 
     /* Elevazione: sul nero non si alza niente con un'ombra sfocata — si alza
        con un filo di luce sul bordo. */
@@ -180,6 +277,9 @@
     --color-on-muted-badge: var(--on-muted-badge);
 
     --color-focus: var(--focus);
+    --color-alert: var(--alert);
+    --color-danger: var(--danger);
+    --color-on-danger: var(--on-danger);
 
     --shadow-card: var(--elev-card);
     --shadow-lift: var(--elev-lift);
@@ -265,6 +365,11 @@
     --spacing-card: 0.875rem;
 
     --container-content: 76rem;
+
+    /* La colonna delle pagine di servizio (area personale, moduli, biglietti,
+       community, passaggi): una sola larghezza, così passando da una pagina
+       all'altra il titolo non cambia posto. */
+    --container-service: 48rem;
 
     /* Raggio zero ovunque: nessun angolo si arrotonda, di proposito. I token
        restano perché le classi `rounded-card` e `rounded-pill` li usano. */
@@ -384,7 +489,7 @@
 
 @keyframes marquee {
     from { transform: translateX(0); }
-    to { transform: translateX(-50%); }
+    to { transform: translateX(calc(-1 * var(--ticker-distance, 50%))); }
 }
 
 @keyframes blink {
@@ -501,6 +606,13 @@
     top: 102px;
 }
 
+/* Lo stacco che un'ancora deve lasciarsi sopra per non finire sotto la testata
+   fissa. Senza, `#filtri` porta il titolo del pannello esattamente dietro la
+   barra, e sembra che il collegamento non abbia fatto niente. */
+@utility scroll-mt-header {
+    scroll-margin-top: 110px;
+}
+
 @utility h-below-header {
     height: calc(100vh - 102px);
 }
@@ -517,6 +629,276 @@
     height: 2px;
     border: 0;
     background-color: var(--line);
+}
+
+/* ---------------------------------------------------------------------------
+   La colonna dei filtri scorre, e si vede che scorre
+
+   Vale per ENTRAMBI i temi: il difetto non è di uno dei due.
+
+   La colonna è incollata sotto la testata con un'altezza massima pari alla
+   finestra meno la testata, e quando i filtri avanzati sono aperti il contenuto
+   è più alto — 1445px dentro 798px nel chiaro, 2801px nello scuro. Si raggiunge
+   tutto scorrendo dentro la colonna, ma nessuno lo direbbe, per due motivi che
+   si sommano:
+
+   1. su macOS la barra di scorrimento interna compare solo mentre si trascina,
+      quindi non c'è alcun segno che sotto continui;
+   2. il fondo della colonna finisce DIETRO alla fascia del consenso, che è
+      fissa in basso — e lì sotto sta anche la barra di scorrimento, cioè
+      proprio l'unico indizio.
+
+   Il risultato è una colonna che sembra tagliata a metà. Qui la barra si vede
+   sempre, l'altezza utile toglie anche quello che la fascia copre
+   (`--consent-space`, misurata da `app.js` e pari a zero appena la fascia
+   sparisce), e sotto all'ultimo comando resta un po' di respiro invece del
+   bordo netto che fa pensare al taglio.
+
+   I colori vengono dalle variabili di tema: la stessa regola è chiara nel
+   chiaro e scura nello scuro.
+--------------------------------------------------------------------------- */
+
+/*
+ * LA CAUSA VERA: i figli venivano schiacciati, non traboccavano.
+ *
+ * La colonna è `flex flex-col` con un'altezza massima. In una colonna
+ * flessibile ogni figlio ha `flex-shrink: 1` di default: davanti a un'altezza
+ * insufficiente il browser NON fa traboccare il contenuto — lo comprime. Il
+ * `<details>` dei filtri, alto 1282px, veniva ridotto a 483px.
+ *
+ * Da lì i due sintomi insieme: il contenuto appariva tagliato, e non scorreva.
+ * Non scorreva perché non c'era nulla da scorrere: `scrollHeight` era uguale a
+ * `clientHeight` al pixel — la firma di un contenuto compresso, non di un
+ * contenuto che eccede. `overflow-y: auto` c'era ed era corretto; non aveva
+ * niente da fare.
+ *
+ * `flex-shrink: 0` sui figli restituisce loro l'altezza naturale, il contenuto
+ * eccede davvero e lo scorrimento interno entra in funzione: verificato, da
+ * 533px compressi a 1332px scorrevoli.
+ */
+#filtri > * {
+    flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Il pannello delle date salvate
+
+   La miniatura è quadrata, mentre la locandina ha il suo 3/4: senza questa
+   riga il riquadro resterebbe alto quanto la proporzione chiede e verrebbe
+   tagliato in cima, mostrando il bordo superiore della locandina invece del
+   soggetto.
+--------------------------------------------------------------------------- */
+
+.saved-row__thumb .event-poster-frame {
+    height: 100%;
+    aspect-ratio: auto;
+}
+
+/* ---------------------------------------------------------------------------
+   Scheda evento: un ordine pensato per lo schermo stretto
+
+   Vale per entrambi i temi. Sotto i 1024px le due colonne si impilano, e
+   impilandosi portano con sé l'ordine che avevano: prima tutta la colonna
+   laterale — locandina, prezzo, dove, condividi — e poi tutto il resto. Chi
+   legge da telefono si trova il prezzo prima ancora di sapere quando è
+   l'evento, e la descrizione dopo il pulsante «condividi».
+
+   L'ordine qui sotto è quello in cui si legge una scheda: cosa vedi, chi lo
+   organizza, salvala, quando, cos'è; poi quanto costa, dove, condividila; e
+   infine le informazioni di servizio.
+
+   **Perché `display: contents`.** Gli elementi da ordinare stanno in DUE
+   contenitori diversi (`article` e `aside`), e `order` funziona solo fra
+   fratelli. `display: contents` toglie i due contenitori dal disegno e
+   promuove i loro figli a fratelli diretti, che è la sola cosa che permette di
+   intercalarli senza duplicare il markup o riscrivere la pagina per il
+   telefono.
+
+   **Il costo da conoscere**: `display: contents` toglie l'elemento dall'albero
+   di accessibilità, e qui si applica a un `article` e a un `aside`, che sono
+   punti di riferimento per chi naviga con uno screen reader. Le sezioni
+   interne conservano ognuna il proprio `aria-labelledby`, che è ciò su cui si
+   naviga davvero in questa pagina; i due contenitori non avevano un nome
+   proprio. Sopra i 1024px tutto torna com'è.
+--------------------------------------------------------------------------- */
+
+/* Il contenitore dei contenuti editoriali esiste sempre: vuoto, non deve
+   costare una fessura nella colonna. */
+.event-detail-editorial:not(:has(*)) {
+    display: none;
+}
+
+@media (max-width: 1023px) {
+    .event-detail-body {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .event-detail-body > article,
+    .event-detail-body > aside {
+        display: contents;
+    }
+
+    /* Il valore di riserva sta PRIMA e si applica ai figli promossi, non ai
+       due contenitori: dopo `display: contents` i figli diretti di
+       `.event-detail-body` restano `article` e `aside`, che non disegnano
+       nulla. Senza questa riga un elemento non nominato resterebbe a `order:
+       0`, cioe' PRIMO — esattamente il contrario di «in coda». */
+    .event-detail-body > article > *,
+    .event-detail-body > aside > * { order: 20; }
+
+    /* Lo stesso filo del desktop, che si legge in due colonne:
+        1  locandina
+        2  avvisi di stato (data passata, evento finito, nuova edizione) e
+           chi organizza con il salvataggio — sopra le date, come su desktop
+        4  «Quando», le raccolte e «Tutte le date»
+        5  descrizione e video
+        6  prezzo: il riassunto, prima del listino che lo dettaglia
+        7  scheda tecnica e listino dell'evento
+        8  dove: indirizzo libero, locale, come arrivare, informazioni
+        9  meteo
+       10  «Prima di andare» e il resto dei contenuti editoriali
+       11  formazione, galleria, link
+       12  tag
+       20  la comunità: sondaggio, chi ci va, «sono qui», commenti (i blocchi
+           senza nome restano qui per la regola sopra)
+       21  azioni che non riguardano la serata: condividere, gestire il locale
+       Prezzo e listino avevano lo stesso numero, e a pari numero vince
+       l'ordine nel documento: il listino sta nella colonna principale,
+       prima della colonna laterale, e scavalcava il prezzo. */
+    .event-detail-body .event-poster-original { order: 1; }
+    .event-detail-body .event-detail-notice { order: 2; }
+    .event-detail-body .event-detail-loose { order: 2; }
+    .event-detail-body [data-edition-alert] { order: 2; }
+    .event-detail-body section[aria-labelledby="date-evento"] { order: 4; }
+    .event-detail-body .event-detail-collections { order: 4; }
+    .event-detail-body .event-detail-all-dates { order: 4; }
+    .event-detail-body section[aria-labelledby="descrizione-evento"] { order: 5; }
+    .event-detail-body section[aria-labelledby="video-evento"] { order: 5; }
+    .event-detail-body section[aria-labelledby="prezzo-evento"] { order: 6; }
+    .event-detail-body section[aria-labelledby="scheda-evento"] { order: 7; }
+    .event-detail-body section[aria-labelledby="fasce-evento"] { order: 7; }
+    .event-detail-body section[data-event-location] { order: 8; }
+    .event-detail-body section[aria-labelledby="luogo-evento"] { order: 8; }
+    .event-detail-body section[aria-labelledby="come-arrivare-evento"] { order: 8; }
+    .event-detail-body section[aria-labelledby="info-locale-evento"] { order: 8; }
+    .event-detail-body section[data-event-weather] { order: 9; }
+    .event-detail-body .event-detail-editorial { order: 10; }
+    .event-detail-body section[aria-labelledby="lineup-evento"] { order: 11; }
+    .event-detail-body section[aria-labelledby="galleria-evento"] { order: 11; }
+    .event-detail-body section[aria-labelledby="link-evento"] { order: 11; }
+    .event-detail-body section[aria-labelledby="tag-evento"] { order: 12; }
+    .event-detail-body section[aria-labelledby="condividi-evento"] { order: 21; }
+    .event-detail-body .event-detail-claim { order: 21; }
+
+}
+
+/* ---------------------------------------------------------------------------
+   La mappa compare quando è pronta
+
+   Vale per entrambi i temi: non è una scelta di stile, è come si comporta un
+   riquadro che ha bisogno di mezzo secondo per esistere.
+
+   Senza, la sequenza era: il messaggio «mappa non disponibile» — che è il
+   ripiego per chi non ha JavaScript — lampeggiava per centocinquanta
+   millisecondi, poi restava un rettangolo grigio vuoto, poi la mappa scattava
+   dentro di colpo. Tre stati in mezzo secondo, di cui uno diceva il falso.
+
+   Gli stati li mette `map.js` e li toglie quando la mappa smette di disegnare
+   (`idle`), non quando ha finito di leggere lo stile:
+
+   - `loading`  il riquadro è spento: non c'è ancora niente da vedere, e
+                spegnerlo nasconde anche il lampo del ripiego;
+   - `updating` un filtro è cambiato: la mappa c'è già, quindi si attenua
+                invece di sparire — farla sparire a ogni filtro sarebbe peggio
+                del difetto che si voleva togliere.
+
+   Senza JavaScript nessuno dei due attributi compare, il riquadro resta pieno
+   e il messaggio di ripiego fa il suo mestiere.
+--------------------------------------------------------------------------- */
+
+/*
+ * Si attenua il CONTENUTO del riquadro, non il riquadro.
+ *
+ * Spegnere `[data-map]` spegneva anche il suo fondo grigio, e al posto della
+ * mappa restava un buco sulla pagina invece di una superficie in attesa. Qui
+ * il fondo resta, e sopra compaiono canvas e comandi.
+ */
+[data-map] > * {
+    transition: opacity 360ms ease-out;
+}
+
+/*
+ * Entrare in attesa e' istantaneo, uscirne e' una dissolvenza.
+ *
+ * Con la transizione attiva in entrambi i versi, il messaggio di ripiego non
+ * lampeggiava piu': sfumava via in mezzo secondo, cioe' restava a lungo sotto
+ * gli occhi proprio mentre diceva il falso. Peggio del difetto di partenza.
+ */
+[data-map][data-map-state="loading"] > * {
+    opacity: 0;
+    transition: none;
+}
+
+[data-map][data-map-state="updating"] > * {
+    opacity: 0.45;
+}
+
+/*
+ * Il messaggio di ripiego aspetta mezzo secondo prima di farsi vedere.
+ *
+ * E' il messaggio per chi non ha JavaScript, e in quel caso mezzo secondo di
+ * ritardo non toglie niente. Con JavaScript attivo lo script lo rimuove molto
+ * prima, quindi non compare affatto — che e' la cosa giusta, perche' la mappa
+ * sta arrivando e dire «non disponibile» mentre arriva e' semplicemente falso.
+ *
+ * Con `both` il fotogramma iniziale vale anche prima dell'avvio: senza,
+ * comparirebbe per un istante e poi sparirebbe.
+ */
+[data-map-placeholder] {
+    animation: attesa-ripiego-mappa 1ms linear 600ms both;
+}
+
+@keyframes attesa-ripiego-mappa {
+    from { visibility: hidden; }
+    to { visibility: visible; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-map] > * {
+        transition: none;
+    }
+}
+
+#filtri {
+    padding-bottom: 28px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+/* L'altezza massima vale solo dove la colonna è incollata alla testata, come
+   la classe `lg:max-h-below-header` che sostituisce. Sotto quella soglia i
+   filtri sono un pannello che si apre e si chiude, e limitarlo lo
+   trasformerebbe in una finestrella che scorre dentro la pagina. */
+@media (min-width: 1024px) {
+    #filtri {
+        overscroll-behavior: contain;
+        max-height: calc(100dvh - 102px - var(--consent-space, 0px));
+    }
+}
+
+#filtri::-webkit-scrollbar {
+    width: 10px;
+}
+
+#filtri::-webkit-scrollbar-thumb {
+    border: 3px solid var(--canvas);
+    border-radius: 999px;
+    background-color: var(--line-strong);
+}
+
+#filtri::-webkit-scrollbar-track {
+    background: transparent;
 }
 
 /* Le anteprime restano in bianco e nero; hero e locandina nel dettaglio
@@ -723,14 +1105,52 @@
 }
 
 .maplibregl-ctrl-group button {
-    width: 36px;
-    height: 36px;
+    width: 48px;
+    height: 48px;
     border-radius: 0;
     background-color: var(--canvas);
 }
 
 .maplibregl-ctrl-group button + button {
     border-top: 2px solid var(--ink);
+}
+
+/* La mappa di un locale o di un evento a schermo intero (`pinnedMap` in
+   `resources/js/map.js`): un riquadro fisso sopra tutta la pagina, testata e
+   barra in basso comprese, e la pagina sotto ferma. */
+/* Il foglio di MapLibre arriva dopo questo e rimetterebbe i suoi 29px: i
+   comandi restano da 48, la misura minima di un bersaglio da toccare. */
+.maplibregl-ctrl-top-right .maplibregl-ctrl-group button {
+    width: 48px;
+    height: 48px;
+}
+
+.map-fullscreen-toggle {
+    display: grid;
+    place-items: center;
+    color: var(--ink);
+}
+
+.maplibregl-ctrl-group button.map-fullscreen-toggle:hover,
+.maplibregl-ctrl-group button.map-fullscreen-toggle:focus-visible {
+    color: var(--on-accent);
+}
+
+.map-shell--fullscreen {
+    position: fixed !important;
+    inset: 0;
+    z-index: 9500;
+    background: var(--canvas);
+}
+
+.map-shell--fullscreen [data-map] {
+    height: 100dvh !important;
+    aspect-ratio: auto !important;
+}
+
+.map-fullscreen-open,
+.map-fullscreen-open body {
+    overflow: hidden;
 }
 
 .maplibregl-ctrl-group button:hover,
@@ -922,4 +1342,75 @@
     font-size: 0.8125rem;
     letter-spacing: -0.01em;
     box-shadow: 0 0 0 2px var(--canvas);
+}
+
+/* The close control must not make the map fragment wrap around a float. */
+.map-sheet [data-map-sheet-body],
+.map-sheet .event-card { width: 100%; min-width: 0; }
+:root[data-theme="light"] .map-sheet .event-card { padding: 20px 16px; }
+@media (max-width: 1023px) {
+    .map-sheet {
+        bottom: calc(4rem + 2px + env(safe-area-inset-bottom));
+        max-height: min(70dvh, calc(100dvh - 102px - 4rem - 2px - env(safe-area-inset-bottom)));
+    }
+}
+
+/* A definite dynamic viewport bounds the dialog AND its image on mobile. */
+.poster-lightbox {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.poster-lightbox-frame {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: calc(4rem + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.poster-lightbox-image {
+    display: block;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+.poster-lightbox-close {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+}
+html:has(.poster-lightbox[open]) { overflow: hidden; }
+
+/* La lista scorre sopra la mappa sticky: anche le celle vuote e i margini
+   hanno una superficie opaca. Il fade interessa soltanto il contenuto. */
+.map-results { background-color: var(--canvas); }
+
+
+/* Shared sidebar rows keep long labels and their counts aligned on both pages.
+
+   Solo da 1024px, dove la colonna è una barra laterale: sotto, i filtri stanno
+   sotto ai risultati a tutta larghezza, e una riga intera per chip
+   trasformava il pannello in una lista lunghissima. Lì i chip tornano a
+   disporsi uno accanto all'altro e ad andare a capo (`flex-wrap` nei gruppi). */
+@media (min-width: 1024px) {
+    #filtri [data-filter-chip] {
+        width: 100%;
+        min-width: 0;
+        justify-content: flex-start;
+        text-align: left;
+    }
+
+    #filtri [data-filter-chip] > span:first-child {
+        flex: 1;
+        text-align: left;
+    }
 }

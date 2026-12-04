@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
             CitySeeder::class,
             CategorySeeder::class,
             TagSeeder::class,
+            EventFeatureSeeder::class,
             VenueSeeder::class,
             UserSeeder::class,
             EventSeeder::class,
@@ -37,6 +38,7 @@ class DatabaseSeeder extends Seeder
             // in fondo perché il piè di pagina le mostri appena il resto esiste.
             PageSeeder::class,
             CookieDeclarationSeeder::class,
+            SponsorshipPriceSeeder::class,
             TicketingDemoSeeder::class,
         ]);
     }

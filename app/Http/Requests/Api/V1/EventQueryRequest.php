@@ -6,8 +6,11 @@ namespace App\Http\Requests\Api\V1;
 
 use App\DTOs\EventFilters;
 use App\DTOs\PriceConstraint;
+use App\Enums\AccessibilityFeature;
+use App\Enums\AgeGroup;
 use App\Enums\ApiEventSort;
 use App\Enums\DatePreset;
+use App\Enums\MembershipRequirement;
 use App\Enums\TimeOfDay;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -33,6 +36,18 @@ class EventQueryRequest extends ApiRequest
     {
         return [
             ...parent::rules(),
+            'municipality' => ['nullable', 'string', 'max:120'],
+            'budget' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'discovery' => ['nullable', 'boolean'],
+            'outdoor' => ['nullable', 'boolean'],
+            'accessible' => ['nullable', 'boolean'],
+            'access' => ['nullable', 'string', 'max:255'],
+            'family' => ['nullable', 'boolean'],
+            'stroller' => ['nullable', 'boolean'],
+            'changing_table' => ['nullable', 'boolean'],
+            'kids_area' => ['nullable', 'boolean'],
+            'age' => ['nullable', Rule::enum(AgeGroup::class)],
+            'membership' => ['nullable', Rule::enum(MembershipRequirement::class)],
             'preset' => ['nullable', Rule::in(DatePreset::values())],
             'date' => ['nullable', 'date_format:Y-m-d'],
             'from' => ['nullable', 'date_format:Y-m-d'],
@@ -82,6 +97,21 @@ class EventQueryRequest extends ApiRequest
             lng: $lng,
             radius: $this->radius(),
             q: $this->text('q') ?? '',
+            municipality: $this->text('municipality'),
+            budget: $this->validated('budget') !== null ? (int) $this->validated('budget') : null,
+            discovery: $this->boolean('discovery'),
+            outdoor: $this->boolean('outdoor'),
+            accessible: $this->boolean('accessible'),
+            /* Le esigenze di accessibilità, come sul sito: `access=a,b`. L'app
+               le precompila dal profilo; i valori sconosciuti si scartano. */
+            access: array_values(array_filter(array_map('trim', explode(',', (string) ($this->text('access') ?? ''))),
+                static fn (string $feature): bool => AccessibilityFeature::tryFrom($feature) !== null)),
+            family: $this->boolean('family'),
+            stroller: $this->boolean('stroller'),
+            changingTable: $this->boolean('changing_table'),
+            kidsArea: $this->boolean('kids_area'),
+            age: AgeGroup::tryFrom($this->text('age') ?? ''),
+            membership: MembershipRequirement::tryFrom($this->text('membership') ?? ''),
         );
     }
 

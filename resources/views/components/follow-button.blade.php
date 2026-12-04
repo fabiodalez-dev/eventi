@@ -26,7 +26,12 @@
 @php
     $utente = auth()->user();
     $tipo = $type instanceof \App\Enums\FollowableType ? $type : \App\Enums\FollowableType::from((string) $type);
-    $segue = $utente !== null && in_array((int) $id, $utente->followedIds($tipo), strict: true);
+    /* Un elenco di locali e categorie stampa un pulsante per riga: i follow
+       della persona si leggono una volta per richiesta, tutti insieme
+       (`User::followsForRequest()`), non una volta per pulsante. */
+    $segue = $utente !== null && $utente->followsForRequest()->contains(
+        fn ($follow): bool => $follow->followable_type === $tipo->value && (int) $follow->followable_id === (int) $id,
+    );
 
     /* Le etichette del progetto, non due nuove: `account.follow.venue` dice
        «Segui questo locale» e `account.follow.following` dice «Lo segui già».
@@ -35,7 +40,7 @@
     $etichetta = $label ?? __('account.follow.'.$tipo->value);
     $etichettaAttiva = $labelFollowing ?? __('account.follow.following');
 
-    $base = 'px-4 py-2.5 font-display text-[0.688rem] leading-none font-extrabold tracking-[0.14em] uppercase border-2 transition-colors';
+    $base = 'ui-action inline-flex min-h-12 items-center px-4 py-2.5 font-display text-[0.688rem] leading-none font-extrabold tracking-[0.14em] uppercase border-2 transition-colors';
 @endphp
 
 @guest
@@ -57,6 +62,7 @@
         data-follow-store="{{ route('account.follows.store') }}"
         data-follow-destroy="{{ route('account.follows.destroy', ['type' => $tipo->value, 'id' => $id]) }}"
         data-follow-type="{{ $tipo->value }}"
+        data-follow-reload="{{ $tipo === \App\Enums\FollowableType::Organizer ? 'true' : 'false' }}"
         data-follow-id="{{ $id }}"
         data-follow-label="{{ $etichetta }}"
         data-follow-label-following="{{ $etichettaAttiva }}"

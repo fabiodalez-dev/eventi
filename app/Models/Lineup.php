@@ -13,8 +13,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Lineup extends Model
 {
+    use Concerns\HasSafeEditorContent;
+
     /** @use HasFactory<LineupFactory> */
     use HasFactory;
+
+    /** @var list<string> */
+    protected $touches = ['occurrence'];
 
     /** @var list<string> */
     protected $fillable = [

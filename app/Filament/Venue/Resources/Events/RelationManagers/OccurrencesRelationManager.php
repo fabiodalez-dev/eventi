@@ -9,10 +9,15 @@ use App\Enums\LineupRole;
 use App\Enums\OccurrenceScope;
 use App\Enums\OccurrenceStatus;
 use App\Filament\Support\EventStatusPresentation;
+use App\Filament\Support\OccurrenceAnalyticsFields;
+use App\Filament\Support\OccurrenceDecisionFields;
+use App\Filament\Support\SameNightNearbyField;
+use App\Filament\Support\VenueClosureWarning;
 use App\Filament\Venue\Support\CurrentVenue;
 use App\Models\Booking;
 use App\Models\Event;
 use App\Models\EventOccurrence;
+use App\Services\Analytics\OccurrenceAnalytics;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -24,6 +29,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -59,17 +65,23 @@ class OccurrencesRelationManager extends RelationManager
 
         return $schema->columns(1)
             ->components([
+                ...OccurrenceDecisionFields::make(),
                 DateTimePicker::make('starts_at')
                     ->label(__('manage.fields.starts_at'))
                     ->seconds(false)
                     ->required()
+                    ->live(onBlur: true)
                     ->timezone($timezone),
 
                 DateTimePicker::make('ends_at')
                     ->label(__('manage.fields.ends_at'))
                     ->seconds(false)
                     ->after('starts_at')
+                    ->live(onBlur: true)
                     ->timezone($timezone),
+
+                SameNightNearbyField::make(fn (Get $get): ?array => $this->sameNightContext($get)),
+                VenueClosureWarning::make(fn (Get $get): array => ['venue' => filled($this->getOwnerRecord()->getAttribute('custom_location')['address'] ?? null) ? null : CurrentVenue::get(), 'start' => SameNightNearbyField::time($get('starts_at'), 'UTC')]),
 
                 /*
                  * Quanti posti restano, e su quanti. Il totale si chiede solo
@@ -80,14 +92,14 @@ class OccurrencesRelationManager extends RelationManager
                 TextInput::make('capacity')
                     ->label(__('manage.fields.occurrence_capacity'))
                     ->helperText(__('manage.hints.occurrence_capacity'))
-                    ->numeric()
-                    ->minValue(0),
+                    ->integer()
+                    ->minValue(0)->maxValue(1000000),
 
                 TextInput::make('capacity_left')
                     ->label(__('manage.fields.occurrence_capacity_left'))
                     ->helperText(__('manage.hints.occurrence_capacity_left'))
-                    ->numeric()
-                    ->minValue(0),
+                    ->integer()
+                    ->minValue(0)->maxValue(1000000),
 
                 TextInput::make('highlight')
                     ->label(__('manage.fields.occurrence_highlight'))
@@ -96,6 +108,7 @@ class OccurrencesRelationManager extends RelationManager
                     ->columnSpanFull(),
 
                 Repeater::make('lineups')
+                    ->maxItems(100)
                     ->label(__('manage.resources.lineup.plural'))
                     ->relationship()
                     ->columns(2)
@@ -122,6 +135,10 @@ class OccurrencesRelationManager extends RelationManager
         $timezone = CurrentVenue::timezone();
 
         return $table
+            /* Le azioni di ogni riga chiedono la policy, che guarda l'evento e
+               il suo organizzatore: si caricano una volta per tutte le date. */
+            ->modifyQueryUsing(fn ($query) => OccurrenceAnalytics::withTotals($query)->with('event.organizer'))
+            ->description(__('analytics.occurrence_totals'))
             ->recordTitleAttribute('starts_at')
             ->columns([
                 TextColumn::make('starts_at')
@@ -142,6 +159,7 @@ class OccurrencesRelationManager extends RelationManager
                 TextColumn::make('lineups_count')
                     ->label(__('manage.resources.lineup.plural'))
                     ->counts('lineups'),
+                ...OccurrenceAnalyticsFields::columns(),
             ])
             ->defaultSort('starts_at')
             ->headerActions([
@@ -150,6 +168,7 @@ class OccurrencesRelationManager extends RelationManager
                     ->authorize(fn (): bool => $this->canAddDate()),
             ])
             ->recordActions([
+                OccurrenceAnalyticsFields::action(),
                 Action::make('ticketing')
                     ->label(__('ticketing.manage'))
                     ->visible(fn (EventOccurrence $record): bool => auth()->user()?->can('manage', [Booking::class, $record]) ?? false)
@@ -245,8 +264,25 @@ class OccurrencesRelationManager extends RelationManager
         Notification::make()
             ->title($changed === 0
                 ? __('manage.notifications.nothing_to_do')
-                : __('manage.notifications.dates_updated', ['count' => $changed]))
+                : trans_choice('manage.notifications.dates_updated', $changed, ['count' => $changed]))
             ->success()
             ->send();
+    }
+
+    /**
+     * Il luogo della data è quello dell'evento (indirizzo a mano con le sue
+     * coordinate, oppure il locale); l'orario arriva dal selettore in UTC.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function sameNightContext(Get $get): ?array
+    {
+        $event = $this->getOwnerRecord();
+        if (! $event instanceof Event) {
+            return null;
+        }
+        $venue = CurrentVenue::get();
+
+        return SameNightNearbyField::context($event->city, [$event->custom_location ?? [], $venue], $get('starts_at'), $get('ends_at'), 'UTC', (int) $venue->id, $event->category_id, (int) $event->id);
     }
 }

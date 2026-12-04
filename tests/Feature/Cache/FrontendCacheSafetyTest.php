@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Middleware\CachePage;
 use App\Models\Category;
+use App\Models\User;
 use App\Models\Venue;
 use App\Services\Search\FilterFacets;
 use App\Support\CurrentCity;
@@ -26,7 +27,18 @@ it('keeps cached guest HTML private to PHP and never to shared edge caches', fun
     $this->get('/eventi')->assertHeader('X-Page-Cache', 'miss');
     $this->get('/eventi')->assertHeader('X-Page-Cache', 'hit')
         ->assertHeader('X-LiteSpeed-Cache-Control', 'no-cache')
-        ->assertHeader('Cache-Control', 'no-store, private');
+        /*
+         * `private` è la parte che fa il lavoro: nessuna cache condivisa —
+         * LiteSpeed, un CDN, un proxy aziendale — può trattenere un HTML che
+         * porta il token CSRF di una sessione.
+         *
+         * `no-cache` e non `no-store` perché il secondo vieta anche la
+         * back/forward cache del browser, che non è una cache di rete ma il
+         * ripristino della pagina viva: su questo sito il gesto più frequente
+         * è aprire una scheda e tornare indietro, e con `no-store` ogni
+         * ritorno era una richiesta completa. Vedi `PreventSharedResponseCache`.
+         */
+        ->assertHeader('Cache-Control', 'no-cache, private');
 });
 
 it('bypasses personal flash messages and old form input', function (array $session): void {
@@ -106,4 +118,61 @@ it('uses Laravel failover when the primary frontend store is unavailable', funct
     config()->set('page_cache.store', 'frontend-test');
     $this->get('/eventi')->assertOk()->assertHeader('X-Page-Cache', 'miss');
     $this->get('/eventi')->assertOk()->assertHeader('X-Page-Cache', 'hit');
+});
+
+it('caches map pages separately for all dates and price filters', function (): void {
+    $city = app(CurrentCity::class)->get();
+    occurrenceAtLocal($city, testCategory(), '2026-09-13 21:30');
+
+    $this->get('/mappa')->assertOk()->assertHeader('X-Page-Cache', 'miss')->assertSee('data-result-count="1"', false);
+    $this->get('/mappa')->assertHeader('X-Page-Cache', 'hit')->assertSee('data-result-count="1"', false);
+    $this->get('/mappa?all_dates=1')->assertHeader('X-Page-Cache', 'miss')->assertSee('data-result-count="2"', false);
+    $this->get('/mappa?all_dates=1')->assertHeader('X-Page-Cache', 'hit')->assertSee('data-result-count="2"', false);
+    $this->get('/mappa?price=free')->assertHeader('X-Page-Cache', 'miss');
+    $this->get('/mappa?price=free')->assertHeader('X-Page-Cache', 'hit');
+});
+
+it('reduces all_dates to on or absent so spellings and garbage share one entry', function (): void {
+    $city = app(CurrentCity::class)->get();
+    occurrenceAtLocal($city, testCategory(), '2026-09-13 21:30');
+    $middleware = app(CachePage::class);
+    $acceso = $middleware->key(Request::create('/mappa?all_dates=1'));
+    $spento = $middleware->key(Request::create('/mappa'));
+
+    expect($middleware->key(Request::create('/mappa?all_dates=true')))->toBe($acceso)
+        ->and($middleware->key(Request::create('/mappa?all_dates=on')))->toBe($acceso)
+        ->and($middleware->key(Request::create('/mappa?all_dates=zzz')))->toBe($spento)
+        ->and($middleware->key(Request::create('/mappa?all_dates=0')))->toBe($spento)
+        ->and($acceso)->not->toBe($spento);
+
+    /* Le varianti scritte a mano leggono la voce già salvata invece di aprirne una. */
+    $this->get('/mappa?all_dates=1')->assertHeader('X-Page-Cache', 'miss')->assertSee('data-result-count="2"', false);
+    $this->get('/mappa?all_dates=true')->assertOk()->assertHeader('X-Page-Cache', 'hit')->assertSee('data-result-count="2"', false);
+    $this->get('/mappa')->assertHeader('X-Page-Cache', 'miss')->assertSee('data-result-count="1"', false);
+    $this->get('/mappa?all_dates=zzz')->assertOk()->assertHeader('X-Page-Cache', 'hit')->assertSee('data-result-count="1"', false);
+});
+
+it('reads all_dates=on as on, so the first spelling cannot store today under the all-dates entry', function (): void {
+    $city = app(CurrentCity::class)->get();
+    occurrenceAtLocal($city, testCategory(), '2026-09-13 21:30');
+
+    /* Prima `on`: deve mostrare tutte le date, perché la sua voce di cache è quella di `1`. */
+    $this->get('/mappa?all_dates=on')->assertOk()->assertHeader('X-Page-Cache', 'miss')->assertSee('data-result-count="2"', false);
+    $this->get('/mappa?all_dates=1')->assertOk()->assertHeader('X-Page-Cache', 'hit')->assertSee('data-result-count="2"', false);
+});
+
+it('bypasses map page caching for dynamic requests', function (string $url, array $headers) {
+    $this->get('/mappa')->assertHeader('X-Page-Cache', 'miss');
+    $this->get($url, $headers)->assertOk()->assertHeaderMissing('X-Page-Cache');
+})->with([
+    'bounds' => ['/mappa?bbox=11,45,12,46', []],
+    'position' => ['/mappa?lat=45.4&lng=11.8', []],
+    'search' => ['/mappa?q=concerto', []],
+    'ajax' => ['/mappa', ['X-Requested-With' => 'XMLHttpRequest']],
+    'markers' => ['/mappa/marcatori', []],
+]);
+
+it('does not serve cached map pages to authenticated visitors', function () {
+    $this->get('/mappa')->assertHeader('X-Page-Cache', 'miss');
+    $this->actingAs(User::factory()->create())->get('/mappa')->assertOk()->assertHeaderMissing('X-Page-Cache');
 });

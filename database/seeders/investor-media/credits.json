@@ -1,0 +1,167 @@
+{
+  "musica-dal-vivo": {
+    "file": "musica-dal-vivo.jpg",
+    "title": "Concerto dal vivo",
+    "source": "https://images.unsplash.com/photo-1506157786151-b8491531f063",
+    "image": "https://images.unsplash.com/photo-1506157786151-b8491531f063",
+    "author": "Unsplash",
+    "license": "Unsplash License",
+    "license_url": "https://unsplash.com/license",
+    "description": "Concerto dal vivo",
+    "presentation_revision": 2
+  },
+  "dj-set-nightlife": {
+    "file": "dj-set-nightlife.jpg",
+    "title": "File:DJ AnthonyB. at the turntables.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:DJ_AnthonyB._at_the_turntables.jpg",
+    "image": "https://upload.wikimedia.org/wikipedia/commons/f/f9/DJ_AnthonyB._at_the_turntables.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+    "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Kantoterror&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Kantoterror (page does not exist)\">Kantoterror</a>",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "description": "In this photograph, DJ Antz can be seen operating a pair of Audio-Technica LP120x turntables, as well as a Native Instruments Traktor Z2 Mixer."
+  },
+  "teatro-e-danza": {
+    "file": "teatro-e-danza.jpg",
+    "title": "Artisti sul palcoscenico",
+    "source": "https://images.unsplash.com/photo-1503095396549-807759245b35",
+    "image": "https://images.unsplash.com/photo-1503095396549-807759245b35",
+    "author": "Unsplash",
+    "license": "Unsplash License",
+    "license_url": "https://unsplash.com/license",
+    "description": "Artisti sul palcoscenico",
+    "presentation_revision": 2
+  },
+  "arte-e-mostre": {
+    "file": "arte-e-mostre.jpg",
+    "title": "File:Schmucker Art Gallery Interior, Gettysburg College.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Schmucker_Art_Gallery_Interior,_Gettysburg_College.jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Schmucker_Art_Gallery_Interior%2C_Gettysburg_College.jpg/1280px-Schmucker_Art_Gallery_Interior%2C_Gettysburg_College.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:RococoLouise&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:RococoLouise (page does not exist)\">RococoLouise</a>",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0",
+    "description": "Interior of the Schmucker Art Gallery at Gettysburg College during a 2024 exhibition"
+  },
+  "libri-e-presentazioni": {
+    "file": "libri-e-presentazioni.jpg",
+    "title": "File:Books on shelves (121).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Books_on_shelves_(121).jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/Books_on_shelves_%28121%29.jpg/1280px-Books_on_shelves_%28121%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Glossyqueen&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Glossyqueen (page does not exist)\">Glossyqueen</a>",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "description": "Books on shelves at the humanities section, KWARA state library board"
+  },
+  "politica-e-attivismo": {
+    "file": "politica-e-attivismo.jpg",
+    "title": "Partecipanti a un incontro pubblico",
+    "source": "https://images.unsplash.com/photo-1540575467063-178a50c2df87",
+    "image": "https://images.unsplash.com/photo-1540575467063-178a50c2df87",
+    "author": "Unsplash",
+    "license": "Unsplash License",
+    "license_url": "https://unsplash.com/license",
+    "description": "Partecipanti a un incontro pubblico",
+    "presentation_revision": 2
+  },
+  "sport": {
+    "file": "sport.jpg",
+    "title": "File:Public basketball court in Melbourne VIC Australia.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Public_basketball_court_in_Melbourne_VIC_Australia.jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/Public_basketball_court_in_Melbourne_VIC_Australia.jpg/1280px-Public_basketball_court_in_Melbourne_VIC_Australia.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "<a rel=\"nofollow\" class=\"external text\" href=\"https://keepactive.com.au/\">KeepActive Australia</a> from Melbourne, VIC, Australia",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "description": "Public basketball court in Melbourne VIC Australia"
+  },
+  "food-e-sagre": {
+    "file": "food-e-sagre.jpg",
+    "title": "File:(Pasta) by David Adam Kess (pic.2).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:(Pasta)_by_David_Adam_Kess_(pic.2).jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/%28Pasta%29_by_David_Adam_Kess_%28pic.2%29.jpg/1280px-%28Pasta%29_by_David_Adam_Kess_%28pic.2%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "<a href=\"//commons.wikimedia.org/wiki/User:David_Adam_Kess\" title=\"User:David Adam Kess\">David Adam Kess</a>",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "description": "A variety of pastas, including fresh and dry pasta.\nPhotography by David Adam Kess"
+  },
+  "mercatini": {
+    "file": "mercatini.jpg",
+    "title": "File:Capsicum baccatum in Saúde flea market, São Paulo, Brazil.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Capsicum_baccatum_in_Sa%C3%BAde_flea_market,_S%C3%A3o_Paulo,_Brazil.jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/Capsicum_baccatum_in_Sa%C3%BAde_flea_market%2C_S%C3%A3o_Paulo%2C_Brazil.jpg/1280px-Capsicum_baccatum_in_Sa%C3%BAde_flea_market%2C_S%C3%A3o_Paulo%2C_Brazil.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "<a href=\"//commons.wikimedia.org/wiki/User:Wilfredor\" class=\"mw-redirect\" title=\"User:Wilfredor\">Wilfredor</a>",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "description": "<i><a href=\"//commons.wikimedia.org/wiki/Capsicum\" title=\"Capsicum\">Capsicum</a></i> peppers of various types in the Saúde flea market, São Paulo, Brazil."
+  },
+  "corsi-e-workshop": {
+    "file": "corsi-e-workshop.jpg",
+    "title": "File:Grnčarska radionica.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Grn%C4%8Darska_radionica.jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Grn%C4%8Darska_radionica.jpg/1280px-Grn%C4%8Darska_radionica.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "<a href=\"//commons.wikimedia.org/wiki/User:Maja1407\" title=\"User:Maja1407\">Maja1407</a>",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "description": "Pottery workshop in Smederevska Palanka, Serbia <br>\n(p.S. Reuploaded to original size and crop by <a href=\"//commons.wikimedia.org/wiki/User:PetarM\" title=\"User:PetarM\">User:PetarM</a>, previous size was upscaled)"
+  },
+  "bambini-e-famiglie": {
+    "file": "bambini-e-famiglie.jpg",
+    "title": "Materiali per attività educative e creative",
+    "source": "https://images.unsplash.com/photo-1503676260728-1c00da094a0b",
+    "image": "https://images.unsplash.com/photo-1503676260728-1c00da094a0b",
+    "author": "Unsplash",
+    "license": "Unsplash License",
+    "license_url": "https://unsplash.com/license",
+    "description": "Materiali per attività educative e creative",
+    "presentation_revision": 2
+  },
+  "comunita-e-assemblee": {
+    "file": "comunita-e-assemblee.jpg",
+    "title": "Incontro conviviale di comunità",
+    "source": "https://images.unsplash.com/photo-1528605248644-14dd04022da1",
+    "image": "https://images.unsplash.com/photo-1528605248644-14dd04022da1",
+    "author": "Unsplash",
+    "license": "Unsplash License",
+    "license_url": "https://unsplash.com/license",
+    "description": "Incontro conviviale di comunità",
+    "presentation_revision": 2
+  },
+  "altro": {
+    "file": "altro.jpg",
+    "title": "File:Orto botanico padova.JPG",
+    "source": "https://commons.wikimedia.org/wiki/File:Orto_botanico_padova.JPG",
+    "image": "https://upload.wikimedia.org/wikipedia/commons/7/76/Orto_botanico_padova.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+    "author": "Giovanni Iachello (Giac)",
+    "license": "CC BY-SA 2.5",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.5",
+    "description": ""
+  },
+  "cinema": {
+    "file": "cinema.jpg",
+    "title": "File:Cinema Seats I (51830912465).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Cinema_Seats_I_(51830912465).jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Cinema_Seats_I_%2851830912465%29.jpg/1280px-Cinema_Seats_I_%2851830912465%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/people/10485077@N06\">Eden, Janine and Jim</a> from New York City",
+    "license": "CC BY 2.0",
+    "license_url": "https://creativecommons.org/licenses/by/2.0",
+    "description": "Cinema Seats I"
+  },
+  "bambini-laboratorio": {
+    "file": "bambini-laboratorio.jpg",
+    "title": "Colori e pennelli per un laboratorio creativo",
+    "source": "https://images.unsplash.com/photo-1513364776144-60967b0f800f",
+    "image": "https://images.unsplash.com/photo-1513364776144-60967b0f800f",
+    "author": "Unsplash",
+    "license": "Unsplash License",
+    "license_url": "https://unsplash.com/license",
+    "presentation_revision": 2
+  },
+  "musica-acustica": {
+    "file": "musica-acustica.jpg",
+    "title": "File:III MEF Band Spring Jazz Concert (9689795).jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:III_MEF_Band_Spring_Jazz_Concert_(9689795).jpg",
+    "image": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/80/III_MEF_Band_Spring_Jazz_Concert_%289689795%29.jpg/1280px-III_MEF_Band_Spring_Jazz_Concert_%289689795%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "author": "U.S. Marine Corps photo by Lance Cpl. <a rel=\"nofollow\" class=\"external text\" href=\"https://www.dvidshub.net/portfolio/1900821\">Anastasia Dausilio</a>",
+    "license": "Public domain",
+    "license_url": "",
+    "description": "U.S. Marines with the III Marine Expeditionary Force Band stage instruments for a Spring Jazz Concert at Bayview Enlisted Lounge on Camp Courtney, Okinawa, Japan, May 16, 2026. The III MEF Band shares the traditions and spirit of the United States Marine Corps with the world, strengthening international relationships through the universal language of music. (U.S. Marine Corps photo by Lance Cpl. Anastasia Dausilio)"
+  }
+}

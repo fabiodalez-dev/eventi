@@ -1,3 +1,34 @@
+import './community-actions';
+import './carpool';
+import { nativeShare } from './native-share';
+import './page-transitions';
+import './appearance';
+import { rememberedLocation } from './remembered-location';
+if (document.querySelector('[data-rich-input]')) {
+    import('./rich-input').then(({ richInputs }) => richInputs());
+}
+import { sponsorshipBanners } from './sponsorship-banner';
+/* Le misure delle card sponsorizzate: vista a metà per un secondo, gettone usa
+   e getta, nessun identificativo salvato (vedi il modulo). */
+import { sponsorshipMetrics } from './sponsorship-metrics';
+import './calendar-preview';
+import { placeChoices } from './place-choices';
+import { navigationMovement } from './scroll-navigation';
+import { peekTabs } from './peek-tabs';
+import { tonightCounts } from './tonight-counts';
+import { eventFilters } from './event-filters';
+import { savedPanel } from './saved-panel';
+import { contentAnalytics } from './content-analytics';
+import { cardLayout } from './card-layout';
+import { passwordToggles } from './password-toggle';
+
+import { forgetCheckinData } from './checkin-queue';
+
+// Chi esce non lascia sul dispositivo le liste d'ingresso dello scanner.
+document.addEventListener('submit', (event) => {
+    if (event.target instanceof HTMLFormElement && event.target.matches('[data-logout]')) forgetCheckinData();
+});
+
 /*
  * Miglioramenti progressivi del sito pubblico.
  *
@@ -58,6 +89,8 @@ function infiniteScroll() {
             const nextPagination = document_.querySelector("[data-pagination]");
             const grid = results.firstElementChild;
 
+            if (!results.isConnected) return;
+
             if (nextGrid === null || nextPagination === null || grid === null) {
                 return;
             }
@@ -91,54 +124,13 @@ function infiniteScroll() {
     );
 
     observer.observe(pagination);
-}
+    document.addEventListener('event-browser:before-update', () => observer.disconnect(), { once: true });
 
-/**
- * Condivisione con il menu di sistema, dove esiste. Il pulsante è nascosto in
- * partenza e compare solo qui: senza JavaScript restano i link ai singoli
- * servizi, che funzionano ovunque.
- */
-function nativeShare() {
-    for (const button of document.querySelectorAll("[data-share]")) {
-        if (!(button instanceof HTMLElement)) {
-            continue;
-        }
-
-        const payload = {
-            title: button.dataset.shareTitle ?? document.title,
-            text: button.dataset.shareText ?? "",
-            url: button.dataset.shareUrl ?? window.location.href,
-        };
-
-        const canShare = typeof navigator.share === "function";
-        const canCopy = navigator.clipboard !== undefined;
-
-        if (!canShare && !canCopy) {
-            continue;
-        }
-
-        button.classList.remove("hidden");
-
-        button.addEventListener("click", async () => {
-            try {
-                if (canShare) {
-                    await navigator.share(payload);
-
-                    return;
-                }
-
-                await navigator.clipboard.writeText(payload.url);
-
-                const original = button.textContent;
-                button.textContent = button.dataset.shareCopied ?? original;
-                window.setTimeout(() => {
-                    button.textContent = original;
-                }, 2000);
-            } catch {
-                /* L'utente ha annullato: non è un errore da mostrare. */
-            }
-        });
-    }
+    // Pause automatic pagination while the user is choosing filters.
+    // The ordinary next-page link remains available.
+    document.addEventListener('click', event => {
+        if (event.target.closest('[data-filter-jump]')) observer.disconnect();
+    });
 }
 
 /**
@@ -167,6 +159,7 @@ function radius(button) {
  * dice prima perché la si chiede: qui c'è solo il gesto.
  */
 function geolocation() {
+    rememberedLocation();
     for (const button of document.querySelectorAll("[data-geolocate]")) {
         if (
             !(button instanceof HTMLElement) ||
@@ -178,7 +171,10 @@ function geolocation() {
         button.classList.remove("hidden");
 
         button.addEventListener("click", () => {
+            if (button.getAttribute('aria-busy') === 'true') return;
             button.setAttribute("aria-busy", "true");
+            const status = button.closest('section')?.querySelector('[data-geolocate-status]');
+            if (status) status.textContent = button.dataset.geolocateLoading;
 
             navigator.geolocation.getCurrentPosition(
                 (position) => {
@@ -196,14 +192,17 @@ function geolocation() {
                         position.coords.longitude.toFixed(5),
                     );
                     url.searchParams.set("radius", radius(button));
+                    url.searchParams.set("sort", "distance");
                     url.searchParams.delete("page");
 
-                    window.location.assign(url.toString());
+                    if (document.querySelector('[data-event-browser]')) {
+                        document.dispatchEvent(new CustomEvent('event-browser:navigate', { detail: url.toString() }));
+                    } else window.location.assign(url.toString());
+                    button.removeAttribute('aria-busy');
                 },
-                () => {
+                (error) => {
                     button.removeAttribute("aria-busy");
-                    button.textContent =
-                        button.dataset.geolocateDenied ?? button.textContent;
+                    if (status) status.textContent = error.code === 1 ? button.dataset.geolocateDenied : button.dataset.geolocateUnavailable;
                 },
                 {
                     enableHighAccuracy: false,
@@ -293,13 +292,18 @@ function paintHeart(form, saved) {
         return;
     }
 
+    const iconOnly = button.dataset.saveVariant === "icon";
     button.setAttribute("aria-pressed", saved ? "true" : "false");
     button.classList.toggle("bg-brand", saved);
     button.classList.toggle("text-on-brand", saved);
     button.classList.toggle("ring-brand", saved);
-    button.classList.toggle("bg-surface", !saved);
+    button.classList.toggle("bg-transparent", !saved && iconOnly);
+    button.classList.toggle("bg-surface", !saved && !iconOnly);
     button.classList.toggle("text-ink-muted", !saved);
-    button.classList.toggle("ring-line", !saved);
+    button.classList.toggle("ring-line", !saved && !iconOnly);
+    button.classList.toggle("hover:text-accent", !saved && iconOnly);
+    button.classList.toggle("hover:text-ink", !saved && !iconOnly);
+    button.classList.toggle("hover:border-accent", !saved && !iconOnly);
 
     if (icon) {
         icon.style.fill = saved ? "currentColor" : "none";
@@ -430,17 +434,107 @@ async function talkToServer(url, method, token, body) {
             body: method === "DELETE" ? null : JSON.stringify(body),
         });
 
-        return response.ok;
+        if (!response.ok) return false;
+        const result = await response.json();
+        for (const [id, count] of Object.entries(result.interested_counts ?? {})) updateInterestCount(id, count);
+        if (Array.isArray(result.conflicts) && result.conflicts.length > 0 && result.message) announceSaveNotice(result.message);
+        return result;
     } catch {
         return false;
     }
 }
 
-function savedHearts() {
-    const { authenticated, token } = accountSettings();
-    const saves = localSaves();
+/*
+ * L'avviso di sovrapposizione dopo un salvataggio: una striscia in basso,
+ * annunciata anche agli screen reader, che sparisce da sola. Il salvataggio
+ * è già fatto: è un'informazione, non una domanda.
+ */
+function announceSaveNotice(text) {
+    let notice = document.querySelector("[data-save-notice]");
+    if (!notice) {
+        notice = document.createElement("p");
+        notice.dataset.saveNotice = "";
+        notice.setAttribute("role", "status");
+        notice.className = "fixed inset-x-4 bottom-4 z-50 mx-auto max-w-xl border-2 border-line bg-canvas px-4 py-3 text-sm font-semibold text-ink shadow-xl";
+        document.body.append(notice);
+    }
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(announceSaveNotice.timer);
+    announceSaveNotice.timer = setTimeout(() => { notice.hidden = true; }, 7000);
+}
 
+function updateInterestCount(id, count) {
+    const safeCount = Math.max(0, Number.parseInt(count, 10) || 0);
+    document.querySelectorAll('[data-interest-id]').forEach(badge => {
+        if (Number(badge.dataset.interestId) !== Number(id)) return;
+        badge.dataset.interestCount = String(safeCount);
+        badge.hidden = safeCount === 0;
+        const control = badge.closest("[data-interest-control]");
+        if (control) control.hidden = safeCount === 0;
+        const template = safeCount === 1 ? badge.dataset.interestSingular : badge.dataset.interestPlural;
+        const accessibleText = template.replace('__COUNT__', String(safeCount));
+        badge.querySelector('[data-interest-text]').textContent = badge.hasAttribute('data-interest-compact')
+            ? String(safeCount)
+            : accessibleText;
+        const accessible = badge.querySelector('[data-interest-accessible]');
+        if (accessible) accessible.textContent = accessibleText;
+    });
+}
+
+function paintGuestInterests() {
+    const saved = new Set(localSaves());
+    document.querySelectorAll('[data-interest-id]').forEach(badge => {
+        const id = Number(badge.dataset.interestId);
+        const base = Number(badge.dataset.interestBaseCount) || 0;
+        updateInterestCount(id, base + (saved.has(id) ? 1 : 0));
+    });
+}
+
+let savedHeartsInitialized = false;
+function savedHearts() {
+    if (savedHeartsInitialized) return;
+    savedHeartsInitialized = true;
+    const { authenticated, token } = accountSettings();
+    const pending = new Set();
+    let saveRevision = 0;
+    let savedSnapshot = null;
+    const paintAll = (id, saved) => document.querySelectorAll('[data-save]').forEach(form => {
+        if (Number(form.dataset.saveId) === id) paintHeart(form, saved);
+    });
+    let syncing = false;
+    const synchronize = async () => {
+        const url = document.querySelector('meta[name="saved-state-url"]')?.content;
+        if (!authenticated || !url || document.hidden || syncing || pending.size) return;
+        syncing = true;
+        const revision = saveRevision;
+        try {
+            const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            if (!response.ok) return;
+            const { ids } = await response.json();
+            if (!Array.isArray(ids) || pending.size || revision !== saveRevision) return;
+            const saved = new Set(ids.map(Number));
+            const snapshot = [...saved].sort((a, b) => a - b).join(',');
+            if (savedSnapshot !== null && savedSnapshot !== snapshot && document.querySelector('[data-saved-page]')) {
+                window.location.reload();
+                return;
+            }
+            savedSnapshot = snapshot;
+            document.querySelectorAll('[data-save]').forEach(form => paintHeart(form, saved.has(Number(form.dataset.saveId))));
+        } catch { /* Preserve the last confirmed state while offline. */ }
+        finally { syncing = false; }
+    };
+    window.addEventListener('focus', synchronize);
+    document.addEventListener('visibilitychange', synchronize);
+    window.setInterval(synchronize, 30_000);
+    synchronize();
+
+    const attach = () => {
+    const saves = localSaves();
+    if (!authenticated) paintGuestInterests();
     for (const form of document.querySelectorAll("[data-save]")) {
+        if (form.dataset.saveBound) continue;
+        form.dataset.saveBound = '1';
         const id = Number.parseInt(form.dataset.saveId ?? "0", 10);
 
         if (!authenticated) {
@@ -449,6 +543,7 @@ function savedHearts() {
 
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
+            if (pending.has(id)) return;
 
             const wasSaved =
                 form
@@ -463,7 +558,9 @@ function savedHearts() {
                         ? current.filter((saved) => saved !== id)
                         : [...current, id],
                 );
-                paintHeart(form, !wasSaved);
+                paintAll(id, !wasSaved);
+                document.dispatchEvent(new CustomEvent("saved:changed", { detail: { id } }));
+                paintGuestInterests();
 
                 /* Solo quando si aggiunge: proporre un account a chi ha appena
                    tolto una data e' chiedere il contrario di quello che ha
@@ -475,6 +572,8 @@ function savedHearts() {
                 return;
             }
 
+            pending.add(id);
+            saveRevision++;
             const ok = wasSaved
                 ? await talkToServer(
                       form.dataset.saveDestroy,
@@ -486,8 +585,10 @@ function savedHearts() {
                       occurrence_id: id,
                   });
 
-            if (ok) {
-                paintHeart(form, !wasSaved);
+            pending.delete(id);
+            if (ok && (wasSaved || ok.saved?.includes(id))) {
+                paintAll(id, !wasSaved);
+                document.dispatchEvent(new CustomEvent("saved:changed", { detail: { id } }));
 
                 return;
             }
@@ -497,6 +598,10 @@ function savedHearts() {
                che cambia colore senza aver salvato niente. */
             form.submit();
         });
+    } };
+    attach();
+    for (const name of ['event-browser:updated', 'calendar-day:updated']) {
+        document.addEventListener(name, () => { attach(); void synchronize(); });
     }
 }
 
@@ -521,6 +626,8 @@ function saveAllDates() {
                 .filter((id) => Number.isInteger(id) && id > 0);
 
             writeLocalSaves([...localSaves(), ...ids]);
+            document.dispatchEvent(new CustomEvent('saved:changed', { detail: { id: ids[0] } }));
+            paintGuestInterests();
 
             for (const heart of document.querySelectorAll("[data-save]")) {
                 if (
@@ -572,6 +679,7 @@ async function mergeGuestSaves() {
         }
 
         writeLocalSaves([]);
+        document.dispatchEvent(new CustomEvent('saved:changed', { detail: { id: ids[0] } }));
 
         for (const heart of document.querySelectorAll("[data-save]")) {
             paintHeart(heart, true);
@@ -639,7 +747,7 @@ function consentBanner() {
         event.preventDefault();
 
         const scelta = submitter.value;
-        const data = new FormData(form);
+        const data = new URLSearchParams(new FormData(form));
         data.set("action", scelta);
 
         try {
@@ -658,6 +766,8 @@ function consentBanner() {
                 return;
             }
 
+            const result = await response.json();
+            document.dispatchEvent(new CustomEvent('consent:changed', { detail: result.choices }));
             banner.remove();
         } catch {
             /* Nessuna rete: l'invio normale resta l'unica strada, e il banner
@@ -665,82 +775,6 @@ function consentBanner() {
             fallback(scelta);
         }
     });
-}
-
-/**
- * Le misure di una campagna sponsorizzata.
- *
- * **Perché dal browser e non dal server.** Le pagine pubbliche stanno in cache
- * per un minuto: il server disegna la card una volta e poi serve la stessa
- * pagina a tutti fino alla scadenza. Un contatore incrementato mentre si
- * disegna conterebbe una visualizzazione al minuto invece che una per
- * visitatore.
- *
- * **Una visualizzazione è quando la card è stata davvero vista**, non quando è
- * stata mandata: `IntersectionObserver` con soglia a metà elemento, e una sola
- * volta per campagna per pagina. Contare una card che sta a tremila pixel di
- * distanza, in fondo a una pagina che nessuno scorre, significa vendere aria.
- *
- * `keepalive` sulle chiamate: l'apertura porta via dalla pagina, e senza
- * quell'opzione il browser annulla la richiesta a metà.
- *
- * Se questo codice non gira, si perdono le misure — mai la navigazione: il
- * collegamento alla scheda è un `href` normale.
- */
-function sponsorshipMetrics() {
-    const cards = document.querySelectorAll("[data-sponsorship]");
-
-    if (cards.length === 0) {
-        return;
-    }
-
-    const token =
-        document.querySelector('meta[name="csrf-token"]')?.content ?? "";
-
-    const conta = (url) => {
-        if (!url) {
-            return;
-        }
-
-        void fetch(url, {
-            method: "POST",
-            keepalive: true,
-            headers: { "X-CSRF-TOKEN": token, Accept: "application/json" },
-        }).catch(() => {
-            /* Una misura persa non è un problema di chi sta navigando: nessun
-               messaggio, nessun tentativo ripetuto. */
-        });
-    };
-
-    for (const card of cards) {
-        card.addEventListener(
-            "click",
-            () => conta(card.dataset.sponsorshipClick),
-            { once: true },
-        );
-    }
-
-    if (typeof IntersectionObserver !== "function") {
-        return;
-    }
-
-    const osservatore = new IntersectionObserver(
-        (voci) => {
-            for (const voce of voci) {
-                if (!voce.isIntersecting) {
-                    continue;
-                }
-
-                conta(voce.target.dataset.sponsorshipImpression);
-                osservatore.unobserve(voce.target);
-            }
-        },
-        { threshold: 0.5 },
-    );
-
-    for (const card of cards) {
-        osservatore.observe(card);
-    }
 }
 
 /**
@@ -772,7 +806,7 @@ function dialoghi() {
          * il dialogo stesso e non qualcosa dentro di lui.
          */
         dialogo.addEventListener("click", (evento) => {
-            if (evento.target === dialogo) {
+            if (evento.target === dialogo || evento.target.hasAttribute("data-dialog-backdrop")) {
                 dialogo.close();
             }
         });
@@ -783,11 +817,78 @@ function dialoghi() {
     }
 }
 
+/**
+ * Quanto spazio si prendono, in fondo alla finestra, i comandi fissi.
+ *
+ * Serve a una cosa sola: far salire la fascia del consenso sopra di loro. È un
+ * avviso che DEVE restare leggibile e cliccabile, e finiva sotto ai comandi
+ * della procedura «stasera» — dove chi arriva sta scegliendo, quindi nemmeno
+ * si accorge di averlo coperto.
+ *
+ * Si misura invece di sommare altezze note: `innerHeight - top` dice lo spazio
+ * davvero occupato dal bordo inferiore, comprese le traslazioni e i margini di
+ * chi galleggia. Un elenco di altezze si scollerebbe dalla realtà al primo
+ * comando nuovo; questo no.
+ *
+ * Il valore lo consuma il solo tema chiaro: nello scuro la fascia resta dove
+ * il markup la mette, e questa funzione non cambia nulla di quello che si vede.
+ */
+function misuraMobilioInFondo() {
+    const candidati = document.querySelectorAll('[data-mobile-navigation], [data-wizard-actions]');
+    let occupato = 0;
+
+    for (const elemento of candidati) {
+        const stile = getComputedStyle(elemento);
+
+        if (stile.position !== 'fixed' || stile.display === 'none' || stile.visibility === 'hidden' || elemento.inert) {
+            continue;
+        }
+
+        const rettangolo = elemento.getBoundingClientRect();
+
+        /* Un rettangolo azzerato (elemento nascosto) darebbe l'intera finestra:
+           `top` vale zero e la sottrazione restituirebbe `innerHeight`. */
+        if (rettangolo.height <= 0) {
+            continue;
+        }
+
+        occupato = Math.max(occupato, window.innerHeight - rettangolo.top);
+    }
+
+    document.documentElement.style.setProperty(
+        '--bottom-furniture',
+        occupato > 0 ? `${Math.round(occupato) + 12}px` : '0px',
+    );
+
+    /*
+     * Quanto copre la fascia del consenso, misurata a parte.
+     *
+     * Serve alla colonna dei filtri, che è incollata alla testata e alta quanto
+     * la finestra: il suo fondo — dove stanno il conteggio dei risultati e i
+     * filtri avanzati — finiva DIETRO alla fascia. Chi guarda vede una colonna
+     * che si interrompe e non ha modo di sapere che sotto continua, perché
+     * anche la barra di scorrimento interna è là sotto.
+     */
+    const consenso = document.querySelector('[data-consent-banner]');
+    let copertura = 0;
+
+    if (consenso) {
+        const stile = getComputedStyle(consenso);
+        const rettangolo = consenso.getBoundingClientRect();
+
+        if (stile.position === 'fixed' && stile.display !== 'none' && rettangolo.height > 0) {
+            copertura = Math.max(0, window.innerHeight - rettangolo.top);
+        }
+    }
+
+    document.documentElement.style.setProperty('--consent-space', `${Math.round(copertura)}px`);
+}
+
 /** Fa entrare le locandine in bianco e nero e restituisce il colore soltanto
  * quando il file è davvero pronto, evitando che la transizione finisca mentre
  * il browser sta ancora scaricando l'immagine. */
 function rivelaLocandine() {
-    for (const immagine of document.querySelectorAll("[data-poster-reveal]")) {
+    for (const immagine of document.querySelectorAll("[data-poster-reveal]:not(.is-color)")) {
         const rivela = () => {
             requestAnimationFrame(() => requestAnimationFrame(() => immagine.classList.add("is-color")));
         };
@@ -887,6 +988,8 @@ function follows() {
         form.addEventListener("submit", async (evento) => {
             evento.preventDefault();
 
+            if (bottone.disabled) return;
+            bottone.disabled = true;
             const seguiva = bottone.getAttribute("aria-pressed") === "true";
             dipingiFollow(bottone, form, !seguiva);
 
@@ -906,11 +1009,14 @@ function follows() {
                 if (!risposta.ok) {
                     throw new Error(String(risposta.status));
                 }
+                if (form.dataset.followReload === "true") window.location.reload();
             } catch {
                 /* Si rimette com'era: un pulsante che dice «segui gia'» mentre
                    il server non ha registrato niente e' peggio di un gesto
                    fallito, perche' chi lo guarda non ha modo di saperlo. */
                 dipingiFollow(bottone, form, seguiva);
+            } finally {
+                bottone.disabled = false;
             }
         });
     }
@@ -928,7 +1034,130 @@ function dipingiFollow(bottone, form, segue) {
     bottone.classList.toggle("text-ink", !segue);
 }
 
+import { liveSearch, continuousTicker } from './live-search';
+import { venueAutocomplete } from './venue-autocomplete';
+import { venueChips } from './venue-chips';
+import { profileHandle } from './profile-handle';
+import { startMotion } from './motion-loader';
+
 function start() {
+    contentAnalytics();
+    /* Motion enhances an already rendered page, so GSAP is loaded after the
+       initial module instead of competing with content on the critical path.
+       Chi ha chiesto meno movimento non lo scarica affatto (motion-loader.js). */
+    void startMotion();
+    eventFilters();
+    cardLayout();
+    passwordToggles();
+    document.addEventListener('event-browser:updated', () => {
+        cardLayout();
+        infiniteScroll();
+        savedHearts();
+        geolocation();
+        rivelaLocandine();
+        sponsorshipMetrics();
+    });
+    /* La finestra del giorno nel calendario porta locandine nuove dopo
+       l'avvio: senza questo, nel tema scuro restavano in bianco e nero. */
+    document.addEventListener('calendar-day:updated', rivelaLocandine);
+    peekTabs();
+    tonightCounts();
+    /* `localSaves` è la sola lettura del `localStorage` di questo sito: il
+       pannello la riceve invece di rifarne una propria, che al primo cambio di
+       formato direbbe una cosa diversa dal segnalibro. */
+    savedPanel({ dateLocali: localSaves, collegato: accountSettings().authenticated });
+    misuraMobilioInFondo();
+    window.addEventListener('resize', misuraMobilioInFondo, { passive: true });
+    /*
+     * I comandi in fondo si spostano con una transizione da 200ms. Misurarli
+     * nel fotogramma successivo li coglie a metà strada: il valore che ne esce
+     * è di una posizione che non esiste più, e nessuno torna a correggerlo.
+     * Si rimisura quando la transizione è finita davvero, e quando l'elemento
+     * cambia dimensione (l'etichetta del pulsante va a capo su schermo stretto).
+     */
+    for (const mobile of document.querySelectorAll('[data-mobile-navigation], [data-wizard-actions], [data-consent-banner]')) {
+        mobile.addEventListener('transitionend', misuraMobilioInFondo, { passive: true });
+        new ResizeObserver(misuraMobilioInFondo).observe(mobile);
+    }
+    const navigation = document.querySelector('[data-scroll-navigation]');
+    if (navigation) {
+        let previous = Math.max(0, window.scrollY);
+        let movement = previous;
+        const alwaysVisible = navigation.hasAttribute('data-navigation-always') || document.documentElement.scrollHeight <= window.innerHeight + 96;
+        let navigationVisible = false;
+        const updateNavigationSpace = () => {
+            /*
+             * Quanto spazio si prende la barra dal fondo della finestra, non
+             * quanto è alta.
+             *
+             * Sono la stessa cosa finché la barra è incollata al bordo, ed è
+             * per questo che l'altezza bastava. Nel tema chiaro la barra
+             * galleggia a dodici pixel dal fondo: l'altezza dice 68px, lo
+             * spazio occupato è 80px, e tutto ciò che si solleva di quella
+             * misura — la fascia del consenso, i comandi in fondo alla
+             * procedura «stasera» — resta dodici pixel troppo in basso, cioè
+             * sotto ai comandi.
+             *
+             * `innerHeight - top` è la misura giusta in entrambi i casi: con
+             * la barra a filo restituisce esattamente l'altezza di prima.
+             *
+             * L'altezza serve ancora per un controllo: dove la barra è
+             * nascosta (`display: none` da tablet in su) il rettangolo è
+             * azzerato e `top` vale zero, che darebbe l'intera finestra.
+             */
+            const rettangolo = navigation.getBoundingClientRect();
+            const spazio = navigationVisible && rettangolo.height > 0
+                ? Math.max(0, window.innerHeight - rettangolo.top)
+                : 0;
+            document.documentElement.style.setProperty('--visible-navigation-height', `${spazio}px`);
+            requestAnimationFrame(misuraMobilioInFondo);
+        };
+        const show = visible => {
+            navigationVisible = visible;
+            navigation.style.opacity = visible ? '1' : '0';
+            navigation.style.pointerEvents = visible ? '' : 'none';
+            navigation.inert = !visible;
+            updateNavigationSpace();
+        };
+        show(alwaysVisible || previous >= 96);
+        new ResizeObserver(updateNavigationSpace).observe(navigation);
+        navigation.style.transition = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'opacity 200ms ease-out';
+        window.addEventListener('scroll', () => {
+            const current = Math.max(0, window.scrollY);
+            const delta = current - previous;
+            previous = current;
+            const next = navigationMovement(movement, delta);
+            movement = next.movement;
+            if (next.visible !== null && !alwaysVisible && !navigation.contains(document.activeElement)) show(next.visible);
+        }, { passive: true });
+        // Place lists scroll independently of the page in the evening wizard.
+        const listOffsets = new WeakMap();
+        document.addEventListener('scroll', event => {
+            const list = event.target;
+            if (!(list instanceof HTMLElement) || !list.closest('[data-place-choices]')) return;
+            const delta = list.scrollTop - (listOffsets.get(list) ?? 0);
+            listOffsets.set(list, list.scrollTop);
+            const next = navigationMovement(movement, delta);
+            movement = next.movement;
+            if (next.visible !== null && !alwaysVisible && !navigation.contains(document.activeElement)) show(next.visible);
+        }, { capture: true, passive: true });
+        // Keyboard navigation must remain possible without scrolling.
+        window.addEventListener('keydown', event => { if (event.key === 'Tab') show(true); });
+    }
+    placeChoices();
+    for (const button of document.querySelectorAll('[data-copy-calendar]')) {
+        button.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(button.dataset.copyCalendar);
+                button.textContent = button.dataset.copied;
+            } catch { button.previousElementSibling?.querySelector('input')?.select(); }
+        });
+    }
+    liveSearch();
+    venueAutocomplete();
+    venueChips();
+    profileHandle();
+    continuousTicker();
     dialoghi();
     rivelaLocandine();
     filtriLocaliRealtime();
@@ -951,6 +1180,7 @@ function start() {
      */
     consentBanner();
     sponsorshipMetrics();
+    sponsorshipBanners();
     void mergeGuestSaves();
 }
 
@@ -959,4 +1189,19 @@ if (document.readyState === "loading") {
 } else {
     start();
 }
-import './ticketing';
+if (document.querySelector('[data-reservation-form], [data-ticket-search], [data-ticket-scanner], form[data-confirm], [data-ticket-share]')) {
+    void import('./ticketing');
+}
+
+import { eventWeather } from "./event-weather";
+eventWeather();
+
+import { videoEmbed } from "./video-embed";
+videoEmbed();
+
+import { collectionAdd } from "./collection-add";
+collectionAdd();
+
+import { hidePastClosures, openNowBadges } from "./open-now";
+openNowBadges();
+hidePastClosures();

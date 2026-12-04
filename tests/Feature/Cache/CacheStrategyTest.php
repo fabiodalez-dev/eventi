@@ -19,6 +19,22 @@ use Illuminate\Support\Facades\Cookie as CookieJar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Cookie;
+use Tests\Support\TemporaryEnvironment;
+
+it('keeps the page cache alive for at least thirty minutes', function (): void {
+    /* Con `putenv` e `$_ENV` il test leggeva il 30 di `.env` (da `$_SERVER`) e passava senza provare il minimo: vedi `TemporaryEnvironment`. */
+    $configuration = TemporaryEnvironment::with(
+        ['PAGE_CACHE_TTL_MINUTES' => '5'],
+        fn (): array => require base_path('config/page_cache.php'),
+    );
+    $sopraIlMinimo = TemporaryEnvironment::with(
+        ['PAGE_CACHE_TTL_MINUTES' => '45'],
+        fn (): array => require base_path('config/page_cache.php'),
+    );
+
+    expect($configuration['ttl_minutes'])->toBe(30)
+        ->and($sopraIlMinimo['ttl_minutes'])->toBe(45);
+});
 
 /**
  * La tabella di §12.3, riga per riga.
@@ -122,6 +138,42 @@ describe('full-page cache dello scheletro', function (): void {
         $this->get('/eventi')->assertOk()->assertHeader('X-Page-Cache', 'hit');
     });
 
+    it('conserva la pagina compressa e la restituisce identica', function (): void {
+        testCity();
+        Cache::flush();
+
+        $first = $this->get('/')->assertOk()->assertHeader('X-Page-Cache', 'miss')->getContent();
+        $second = $this->get('/')->assertOk()->assertHeader('X-Page-Cache', 'hit')->getContent();
+
+        $key = collect(Cache::get('page-cache-index', []))->first();
+        $cached = Cache::get($key);
+
+        /* Identica salvo i gettoni usa e getta, che sono nuovi a ogni risposta
+           per costruzione (quello dello spazio vuoto della home compreso). */
+        $senzaGettoni = fn (string $html): string => preg_replace('/\b[vo]1\.\d+\.[a-z_]+\.\d+\.[0-9a-f]{16}\.[A-Za-z0-9_-]{43}\b/', '[gettone]', $html) ?? $html;
+
+        expect($senzaGettoni((string) $second))->toBe($senzaGettoni((string) $first))
+            ->and($cached)->toBeString()
+            ->and(str_starts_with((string) $cached, "\x1f\x8b"))->toBeTrue()
+            ->and(strlen((string) $cached))->toBeLessThan((int) (strlen($first) / 4));
+    });
+
+    it('refreshes live homepage windows without expiring the page skeleton', function (): void {
+        $city = testCity();
+        $category = testCategory();
+        occurrenceAtLocal($city, $category, '2026-09-12 21:00', '2026-09-12 23:00');
+
+        freezeLocal($city, '2026-09-12 20:55');
+        $this->get('/')->assertOk()
+            ->assertHeader('X-Page-Cache', 'miss')
+            ->assertSee(__('events.sections.starting_soon'));
+
+        freezeLocal($city, '2026-09-12 21:05');
+        $this->get('/')->assertOk()
+            ->assertHeader('X-Page-Cache', 'hit')
+            ->assertSee(__('events.sections.ongoing'));
+    });
+
     it('smette di servire la copia quando un evento viene pubblicato', function (): void {
         $city = testCity();
         $category = testCategory();
@@ -210,6 +262,52 @@ describe('full-page cache dello scheletro', function (): void {
             ->not->toBe($middleware->key(Request::create('/eventi')))
             ->and($middleware->key(Request::create('/eventi?price=free')))
             ->not->toBe($middleware->key(Request::create('/eventi')));
+    });
+
+    it('separates theme variants without accepting arbitrary cookie values', function (): void {
+        testCity();
+        $middleware = app(CachePage::class);
+
+        $system = $middleware->key(Request::create('/'));
+        $light = $middleware->key(Request::create('/', 'GET', [], ['incitta_appearance' => 'light']));
+        $dark = $middleware->key(Request::create('/', 'GET', [], ['incitta_appearance' => 'dark']));
+        $invalid = $middleware->key(Request::create('/', 'GET', [], ['incitta_appearance' => 'invented']));
+
+        expect($light)->not->toBe($dark)
+            ->and($light)->not->toBe($system)
+            ->and($invalid)->toBe($system);
+    });
+
+    /*
+     * Comporre la chiave non deve interrogare il database.
+     *
+     * Sembra un dettaglio e non lo è: `key()` gira **prima** di andare a
+     * vedere se la pagina è già pronta, quindi il suo costo lo pagano
+     * soprattutto le richieste che la trovano — cioè quelle che questa cache
+     * esiste per rendere veloci. C'era dentro una `whereHas` sulle concessioni
+     * attive che da sola valeva 1,59 ms su 1,81, ed è finita in
+     * `App\Support\Sponsorship\ActiveGrants`.
+     *
+     * La riga qui sotto serve a far fallire il giorno in cui qualcuno la
+     * rimette: una query in più su questo percorso non rompe niente e non si
+     * vede, se non nel conto del server.
+     */
+    it('compone la chiave senza interrogare il database', function (): void {
+        $city = testCity();
+        occurrenceAtLocal($city, testCategory(), '2026-09-12 21:30');
+        freezeLocal($city, '2026-09-12 18:00');
+
+        $middleware = app(CachePage::class);
+        $middleware->key(Request::create('/eventi'));
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        for ($i = 0; $i < 5; $i++) {
+            $middleware->key(Request::create('/eventi'));
+        }
+
+        expect(DB::getQueryLog())->toBeEmpty();
     });
 
     /*

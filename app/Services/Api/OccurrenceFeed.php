@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Api;
 
+use App\DTOs\EventFilters;
 use App\Enums\ApiInclude;
+use App\Enums\DatePreset;
 use App\Http\Requests\Api\V1\ApiRequest;
 use App\Http\Requests\Api\V1\EventQueryRequest;
 use App\Models\City;
 use App\Models\EventOccurrence;
 use App\Models\User;
+use App\Models\Venue;
 use App\Queries\EventOccurrenceQuery;
 use App\Services\Search\EventFinder;
 use App\Support\Api\ApiContext;
@@ -29,9 +32,9 @@ final class OccurrenceFeed
 {
     public function __construct(private readonly EventFinder $finder) {}
 
-    public function query(City $city, EventQueryRequest $request): EventOccurrenceQuery
+    public function query(City $city, EventQueryRequest $request, ?EventFilters $filters = null): EventOccurrenceQuery
     {
-        $query = $this->finder->query($city, $request->filters());
+        $query = $this->finder->query($city, $filters ?? $request->filters());
 
         $request->price()?->applyTo($query);
 
@@ -47,7 +50,9 @@ final class OccurrenceFeed
             $query->updatedSince($since);
         }
 
-        $request->sort()?->applyTo($query);
+        if (($filters ?? $request->filters())->preset !== DatePreset::LastHours) {
+            $request->sort()?->applyTo($query);
+        }
 
         return $query;
     }
@@ -107,6 +112,12 @@ final class OccurrenceFeed
         }
 
         $occurrences->load($relations);
+
+        /* Con il locale intero la risposta dice anche se si può rivendicare:
+           lo stato arriva per tutti i locali della pagina in una query. */
+        if (in_array(ApiInclude::Venue, $includes, true)) {
+            Venue::loadClaimState($occurrences->map(static fn (EventOccurrence $occurrence): ?Venue => $occurrence->locationVenue()));
+        }
     }
 
     /**

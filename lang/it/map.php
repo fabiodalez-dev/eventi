@@ -8,6 +8,7 @@ declare(strict_types=1);
 return [
 
     'title' => 'Mappa degli eventi',
+    'empty_change' => 'Questa scelta non trova eventi con gli altri filtri attivi. Ho mantenuto i risultati precedenti: togli un filtro o scegli una zona più ampia.',
 
     'meta' => [
         'title' => 'Mappa degli eventi a :city',
@@ -21,7 +22,10 @@ return [
        mai salvata da nessuna parte. */
     'pins' => 'Mappa · un locale|Mappa · :count locali',
     'cluster_hint' => 'I numeri indicano quanti locali ci sono in quella zona.',
-    'pin_hint' => 'Tocca il punto per vedere il locale e le date in programma.',
+    'pin_hint' => 'Tocca il punto per vedere il locale. Con + e − (o due dita) cambi lo zoom; il riquadro in alto apre la mappa a schermo intero.',
+    'your_position' => 'La tua posizione',
+    'fullscreen' => 'Mappa a schermo intero',
+    'exit_fullscreen' => 'Chiudi lo schermo intero',
     'locate' => 'Vai alla mia posizione',
     'search_here' => 'Cerca in quest\'area',
     'searching' => 'Cerco…',
@@ -47,7 +51,9 @@ return [
         'allow' => 'Usa la mia posizione',
         'radius' => 'Entro :km km',
         'radius_label' => 'Raggio di ricerca',
-        'denied' => 'Senza posizione restano tutti gli eventi della zona.',
+        'denied' => 'Permesso posizione negato. Puoi abilitarlo nelle impostazioni del browser e riprovare, oppure scegliere una zona.',
+        'loading' => 'Cerco la tua posizione…',
+        'unavailable' => 'Posizione non disponibile. Controlla la localizzazione del dispositivo e riprova, oppure scegli una zona.',
         'active' => 'Risultati entro :km km dalla tua posizione.',
         'clear' => 'Togli la posizione',
     ],

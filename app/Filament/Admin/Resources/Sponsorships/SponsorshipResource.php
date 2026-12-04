@@ -4,19 +4,30 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Resources\Sponsorships;
 
+use App\Actions\Sponsorship\ToggleSponsorship;
 use App\Enums\EventStatus;
+use App\Enums\SponsorshipPacing;
 use App\Enums\SponsorshipPlacement;
 use App\Enums\SponsorshipStatus;
 use App\Filament\Admin\Resources\Sponsorships\Pages\CreateSponsorship;
 use App\Filament\Admin\Resources\Sponsorships\Pages\EditSponsorship;
 use App\Filament\Admin\Resources\Sponsorships\Pages\ListSponsorships;
+use App\Filament\Admin\Resources\Sponsorships\Support\SponsorshipWizard;
+use App\Filament\Concerns\HasSentenceCaseNavigationLabel;
+use App\Filament\Forms\Components\EventPicker;
+use App\Filament\Support\BulkActions;
+use App\Filament\Support\PosterColumn;
 use App\Models\City;
 use App\Models\Event;
 use App\Models\Sponsorship;
+use App\Models\SponsorshipGrant;
+use App\Services\Editorial\Promotion\EditorialSponsorships;
+use App\Services\Sponsorship\Delivery\PacingState;
+use App\Services\Sponsorship\Editorial\ProgressDetail;
+use App\Services\Sponsorship\Editorial\SponsorshipProgress;
+use App\Support\RequestMemo;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -28,9 +39,11 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -46,6 +59,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class SponsorshipResource extends Resource
 {
+    use HasSentenceCaseNavigationLabel;
+
     protected static ?string $model = Sponsorship::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMegaphone;
@@ -54,7 +69,7 @@ class SponsorshipResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return __('sponsorships.admin.navigation');
+        return __('admin.navigation.promotion');
     }
 
     public static function getModelLabel(): string
@@ -70,6 +85,15 @@ class SponsorshipResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->columns(1)->components([
+            Section::make(__('sponsorships.progress.heading'))
+                ->description(__('sponsorships.progress.lead'))
+                ->visibleOn('edit')
+                ->collapsible()
+                ->schema([
+                    View::make('filament.admin.sponsorships.progress-detail')
+                        ->viewData(fn (?Sponsorship $record): array => self::progressData($record)),
+                ]),
+
             /*
              * **Schede, non due colonne.** Le cinque sezioni stavano
              * affiancate, e la griglia allinea le righe all'elemento piu'
@@ -86,61 +110,35 @@ class SponsorshipResource extends Resource
                             Section::make(__('sponsorships.admin.sections.what'))
                                 ->columns(2)
                                 ->schema([
-                                    Select::make('event_id')
-                                        ->label(__('sponsorships.admin.fields.event'))
+                                    /*
+                                     * Il selettore dei pannelli con locandina, data e
+                                     * locale, solo fra gli eventi sponsorizzabili
+                                     * (`EventPicker`). La campagna che si modifica tiene
+                                     * il suo evento anche quando non lo è più: senza,
+                                     * una campagna finita non si potrebbe più salvare.
+                                     */
+                                    EventPicker::make(
+                                        'event_id',
+                                        fn (): Builder => Event::query(),
+                                        fn (?Sponsorship $record): ?int => $record?->event_id === null ? null : (int) $record->event_id,
+                                    )
                                         ->required()
-                                        ->searchable()
-                                        ->preload()
+                                        ->validationMessages(['in' => __('sponsorships.wizard.validation.event_not_sponsorable')])
                                         /*
-                                 * **La tendina deve mostrare qualcosa appena si apre.**
-                                 *
-                                 * C'erano solo `getSearchResultsUsing` e
-                                 * `getOptionLabelUsing`: `preload()` non ha niente da
-                                 * precaricare senza `options()`, quindi l'elenco era
-                                 * vuoto finche' non si digitava. Chi lo apriva leggeva
-                                 * «Seleziona un'opzione» sopra il nulla e concludeva
-                                 * che non ci fossero eventi da sponsorizzare — non che
-                                 * dovesse scrivere per farli comparire.
-                                 *
-                                 * Si mostrano i pubblicati con una data futura, in
-                                 * ordine di data: sono gli unici su cui una campagna
-                                 * abbia senso oggi. Gli altri restano raggiungibili
-                                 * scrivendo, con l'avviso qui sotto a dire perche' non
-                                 * comparirebbero.
-                                 */
-                                        ->options(fn (): array => Event::query()
-                                            ->where('status', EventStatus::Published)
-                                            ->whereHas('occurrences', fn (Builder $futura): Builder => $futura->where('starts_at', '>=', now()))
-                                            ->orderBy('id')
-                                            ->limit(50)
-                                            ->pluck('title', 'id')
-                                            ->all())
-                                        ->getSearchResultsUsing(fn (string $search): array => Event::query()
-                                            ->where('title', 'like', '%'.$search.'%')
-                                            ->orderByDesc('id')
-                                            ->limit(30)
-                                            ->pluck('title', 'id')
-                                            ->all())
-                                        ->getOptionLabelUsing(fn ($value): ?string => Event::query()->whereKey($value)->value('title'))
-                                        /*
-                                 * Una campagna su un evento non pubblicato non compare
-                                 * mai (lo impedisce `Sponsorship::scopeVisible`), e chi
-                                 * la sta creando deve saperlo QUI — non scoprirlo fra
-                                 * tre giorni guardando le visualizzazioni ferme a zero.
-                                 */
+                                         * Una campagna su un evento non pubblicato non compare
+                                         * mai (lo impedisce `Sponsorship::scopeVisible`), e chi
+                                         * la modifica deve saperlo QUI.
+                                         */
                                         ->helperText(function (Get $get): ?string {
-                                            $event = Event::query()->whereKey($get('event_id'))->first();
+                                            $id = $get('event_id');
+                                            $event = RequestMemo::remember('sponsorship-form-event:'.(is_scalar($id) ? $id : ''), fn (): ?Event => Event::query()->whereKey($id)->first());
 
                                             return $event !== null && $event->status !== EventStatus::Published
                                                 ? __('sponsorships.admin.help.event_not_published')
                                                 : null;
                                         })
                                         ->live()
-                                        /* La città non si sceglie: è quella dell'evento. Un
-                                   menu in più sarebbe un modo in più di sbagliare. */
-                                        ->afterStateUpdated(function ($state, callable $set): void {
-                                            $set('city_id', Event::query()->whereKey($state)->value('city_id'));
-                                        })
+                                        ->disabled(fn (?Sponsorship $record): bool => $record?->sponsorship_grant_id !== null)
                                         ->columnSpanFull(),
 
                                     Select::make('placement')
@@ -191,7 +189,10 @@ class SponsorshipResource extends Resource
                                         ->default(0)
                                         ->minValue(0)
                                         ->maxValue(1000)
-                                        ->helperText(__('sponsorships.admin.help.priority')),
+                                        ->helperText(fn (?Sponsorship $record): string => $record?->sponsorship_grant_id !== null
+                                            ? __('sponsorships.admin.help.delivery_on_grant')
+                                            : __('sponsorships.admin.help.priority'))
+                                        ->disabled(fn (?Sponsorship $record): bool => $record?->sponsorship_grant_id !== null),
 
                                     /*
                              * Priorità e peso vendono due cose diverse, e la
@@ -210,7 +211,8 @@ class SponsorshipResource extends Resource
                                         ->default(1)
                                         ->minValue(1)
                                         ->maxValue(100)
-                                        ->helperText(__('sponsorships.admin.help.weight')),
+                                        ->helperText(__('sponsorships.admin.help.weight'))
+                                        ->disabled(fn (?Sponsorship $record): bool => $record?->sponsorship_grant_id !== null),
                                 ]),
 
                             Section::make(__('sponsorships.admin.sections.caps'))
@@ -229,15 +231,46 @@ class SponsorshipResource extends Resource
                              */
                                     TextInput::make('impressions_cap')
                                         ->label(__('sponsorships.admin.fields.impressions_cap'))
-                                        ->numeric()
+                                        ->integer()
                                         ->minValue(1)
+                                        ->maxValue(EditorialSponsorships::CAP_MAX)
                                         ->helperText(__('sponsorships.admin.help.impressions_cap')),
 
                                     TextInput::make('clicks_cap')
                                         ->label(__('sponsorships.admin.fields.clicks_cap'))
-                                        ->numeric()
+                                        ->integer()
                                         ->minValue(1)
+                                        ->maxValue(EditorialSponsorships::CAP_MAX)
                                         ->helperText(__('sponsorships.admin.help.clicks_cap')),
+                                ]),
+                        ]),
+
+                    Tab::make(__('sponsorships.admin.tabs.delivery'))
+                        ->schema([
+                            Section::make(__('sponsorships.admin.sections.delivery'))
+                                ->description(fn (?Sponsorship $record): string => $record?->sponsorship_grant_id !== null
+                                    ? __('sponsorships.admin.help.delivery_on_grant')
+                                    : __('sponsorships.admin.sections.delivery_lead'))
+                                ->columns(['default' => 1, 'lg' => 2])
+                                ->schema([
+                                    TextInput::make('impressions_goal')
+                                        ->label(__('sponsorships.admin.fields.impressions_goal'))
+                                        ->helperText(fn (Get $get): string => SponsorshipWizard::periodOnlyMessage($get('placement'))
+                                            ?? __('sponsorships.admin.help.impressions_goal'))
+                                        ->integer()
+                                        ->minValue(1)
+                                        ->maxValue(10_000_000)
+                                        ->prohibitedIf('placement', SponsorshipPlacement::periodOnlyValues())
+                                        ->validationMessages(['prohibited_if' => __('sponsorships.wizard.help.period_only')])
+                                        ->disabled(fn (?Sponsorship $record): bool => $record?->sponsorship_grant_id !== null),
+
+                                    Select::make('pacing')
+                                        ->label(__('sponsorships.wizard.fields.pacing'))
+                                        ->options(SponsorshipWizard::pacingOptions())
+                                        ->default(SponsorshipPacing::Even->value)
+                                        ->native(false)
+                                        ->required()
+                                        ->disabled(fn (?Sponsorship $record): bool => $record?->sponsorship_grant_id !== null),
                                 ]),
                         ]),
 
@@ -269,7 +302,10 @@ class SponsorshipResource extends Resource
                                     TextInput::make('amount_cents')
                                         ->label(__('sponsorships.admin.fields.amount'))
                                         ->numeric()
+                                        ->step(0.01)
+                                        ->rules(['decimal:0,2'])
                                         ->minValue(0)
+                                        ->maxValue(EditorialSponsorships::AMOUNT_MAX)
                                         /* In centesimi nel database, in euro nel modulo: i
                                    decimali in virgola mobile sommati mille volte non
                                    tornano, e chi compila un modulo non scrive
@@ -299,8 +335,15 @@ class SponsorshipResource extends Resource
 
     public static function table(Table $table): Table
     {
+        /* Una sola istanza per l'elenco: previsioni e unità già calcolate
+           restano in memoria fra una riga e l'altra. */
+        $progress = app(SponsorshipProgress::class);
+
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['event.media', 'event.city', 'city', 'grant.venue', 'grant.organizer']))
             ->columns([
+                PosterColumn::make('event.poster_media'),
+
                 TextColumn::make('event.title')
                     ->label(__('sponsorships.admin.fields.event'))
                     ->searchable()
@@ -340,14 +383,26 @@ class SponsorshipResource extends Resource
                     ->state(fn (Sponsorship $record): string => $record->phase()->label())
                     ->color(fn (Sponsorship $record): string => $record->phase()->color()),
 
+                /* L'avanzamento dell'unità: barra, consegnate su obiettivo e
+                   stato. Lo stato (testo) è anche ciò che va nell'esportazione. */
+                ViewColumn::make('progress')
+                    ->label(__('sponsorships.progress.column'))
+                    ->view('filament.admin.sponsorships.progress-column')
+                    ->state(fn (Sponsorship $record): string => $progress->forSponsorship($record)?->stateLabel() ?? '—')
+                    ->viewData(fn (Sponsorship $record): array => ['progress' => $progress->forSponsorship($record)]),
+
+                /* Nel fuso della citta' della campagna, come nel modulo: in UTC
+                   una fine alle 23:59 si leggeva alle 21:59. */
                 TextColumn::make('starts_at')
                     ->label(__('sponsorships.admin.fields.starts_at'))
                     ->dateTime('d/m/Y H:i')
+                    ->timezone(fn (Sponsorship $record): string => $record->city?->timezone ?: config()->string('app.timezone'))
                     ->sortable(),
 
                 TextColumn::make('ends_at')
                     ->label(__('sponsorships.admin.fields.ends_at'))
                     ->dateTime('d/m/Y H:i')
+                    ->timezone(fn (Sponsorship $record): string => $record->city?->timezone ?: config()->string('app.timezone'))
                     ->sortable(),
 
                 TextColumn::make('advertiser_name')
@@ -385,6 +440,13 @@ class SponsorshipResource extends Resource
                     ->label(__('sponsorships.admin.filters.status'))
                     ->options(SponsorshipStatus::options()),
 
+                SelectFilter::make('pacing_state')
+                    ->label(__('sponsorships.progress.filter'))
+                    ->options(self::pacingStateOptions())
+                    ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
+                        ? $query
+                        : $query->whereKey($progress->sponsorshipIdsInState((string) $data['value']))),
+
                 Filter::make('running')
                     ->label(__('sponsorships.admin.filters.running'))
                     /* `Sponsorship::query()->visible()` e non `$query->visible()`:
@@ -401,9 +463,7 @@ class SponsorshipResource extends Resource
                 self::toggleAction(),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                BulkActions::make(),
             ])
             ->emptyStateHeading(__('sponsorships.admin.empty.title'))
             ->emptyStateDescription(__('sponsorships.admin.empty.body'));
@@ -426,15 +486,36 @@ class SponsorshipResource extends Resource
                 : Heroicon::OutlinedPlay)
             ->requiresConfirmation()
             ->action(function (Sponsorship $record): void {
-                $attiva = $record->status !== SponsorshipStatus::Active;
-
-                $record->update(['status' => $attiva ? SponsorshipStatus::Active : SponsorshipStatus::Paused]);
+                $attiva = app(ToggleSponsorship::class)->handle($record);
 
                 Notification::make()
                     ->title($attiva ? __('sponsorships.admin.actions.activated') : __('sponsorships.admin.actions.paused'))
                     ->success()
                     ->send();
             });
+    }
+
+    /** @return array<string, string> */
+    public static function pacingStateOptions(): array
+    {
+        $options = [];
+
+        foreach ([...array_map(fn (PacingState $state): string => $state->value, PacingState::cases()), 'period'] as $key) {
+            $options[$key] = __('sponsorships.pacing_state.'.$key);
+        }
+
+        return $options;
+    }
+
+    /**
+     * I dati della scheda «Avanzamento»: l'unità a cui appartiene la riga, la
+     * consegna giorno per giorno e, per le abilitazioni, i loro eventi.
+     *
+     * @return array<string, mixed>
+     */
+    public static function progressData(Sponsorship|SponsorshipGrant|null $record): array
+    {
+        return app(ProgressDetail::class)->for($record);
     }
 
     /**

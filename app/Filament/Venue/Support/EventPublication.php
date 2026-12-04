@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Venue\Support;
 
-use App\Actions\PublishEventAction;
 use App\Enums\EventStatus;
 use App\Models\Event;
+use App\Models\User;
+use App\Services\Events\EventSubmission;
 use Filament\Notifications\Notification;
-use Illuminate\Support\Facades\Gate;
 
 /**
  * Che cosa succede quando un gestore preme «pubblica».
@@ -26,22 +26,22 @@ use Illuminate\Support\Facades\Gate;
  */
 final class EventPublication
 {
+    /** La regola sta in `EventSubmission`, la stessa che usa l'API di gestione. */
     public static function submit(Event $event): EventStatus
     {
-        if (Gate::allows('publish', $event) && app(PublishEventAction::class)->canPublish($event)) {
-            app(PublishEventAction::class)->publish($event);
+        $user = auth()->user();
+        abort_unless($user instanceof User, 403);
 
-            return EventStatus::Published;
-        }
-
-        $event->status = EventStatus::Pending;
-        $event->save();
-
-        return EventStatus::Pending;
+        return app(EventSubmission::class)->publish($event, $user);
     }
 
     public static function notify(EventStatus $status): void
     {
+        if ($status === EventStatus::Draft) {
+            Notification::make()->success()->title('Pubblicazione programmata')->send();
+
+            return;
+        }
         Notification::make()
             ->title($status === EventStatus::Published
                 ? __('manage.notifications.published')

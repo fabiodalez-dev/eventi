@@ -1,141 +1,171 @@
 {{--
-    Il profilo (§15.2) con le preferenze di notifica (§15.4) e i due diritti
-    che gli stanno accanto (§15.9): scaricare i propri dati e cancellare
-    l'account.
+    L'area personale: la pagina da cui si raggiunge tutto il resto. Prima le
+    cose che si usano ogni giorno (salvati, biglietti, feed), poi le persone,
+    le impostazioni e le aree di lavoro; in fondo i dati dell'account, che si
+    cambiano di rado, e l'uscita.
 
-    Gli avvisi di annullamento non hanno un interruttore, e la pagina dice
-    perché: §15.4 li dichiara «attivi, non disattivabili». Un interruttore che
-    il server ignora è peggio di nessun interruttore.
+    Ogni gruppo è una card fatta di righe: una riga è un collegamento intero,
+    alto almeno 48px, con l'icona a sinistra e la freccia a destra. I dati che
+    servono a disegnarla li prepara `ProfileController::edit`: qui nessuna
+    query.
 --}}
 @php
-    $preferences = $user->notificationPreferences();
-    /* Le ore che valgono davvero: le proprie, oppure la finestra predefinita
-       di chi non ha ancora scelto (D36). Mostrare i campi vuoti a chi non ha
-       scelto racconterebbe un silenzio che non c'è. */
-    $quiet = \App\DTOs\QuietHours::formFor($user);
     $locales = collect(config('account.locales'))->mapWithKeys(fn (string $code) => [$code => strtoupper($code)])->all();
+    $soloUnaLingua = count($locales) < 2;
+    $linguaScelta = array_key_exists($user->locale, $locales) ? $user->locale : (string) array_key_first($locales);
+
+    $community = (bool) config('community.enabled');
+    $groups = [
+        'activities' => [
+            ['account.saved', __('community.area.saved'), 'bookmark'],
+            ['tickets.index', __('community.area.tickets'), 'ticket'],
+            ['account.feed', __('community.area.feed'), 'rss'],
+            ['account.collections.index', __('collections.title'), 'heart'],
+            ['account.attended', __('account.attended.menu'), 'star'],
+        ],
+        'people_group' => $community ? [
+            ['community.feed', __('community.area.community'), 'users'],
+            ['community.people', __('community.area.people'), 'search'],
+            ['community.followers', __('community.area.relationships'), 'users'],
+            ['community.inbox', __('community.area.inbox'), 'mail'],
+        ] : [],
+        'preferences' => array_values(array_filter([
+            ['account.content-preferences', __('community.area.interests'), 'filter'],
+            ['account.notifications', __('community.area.notifications'), 'mail'],
+            ['google-calendar.index', __('community.area.calendar'), 'calendar'],
+            ['appearance', __('community.appearance'), 'info'],
+            $community ? ['community.whatsapp', __('community.area.verification'), 'phone'] : null,
+        ])),
+    ];
+    $appearanceLabel = __('account.appearance.current.'.($user->appearance ?? 'system'));
 @endphp
 
-<x-layouts.app :narrow="true" :meta="$meta">
-    <div class="mx-auto flex w-full max-w-2xl flex-col gap-8">
-        <header class="flex flex-col gap-2">
-            <h1 class="text-hero text-ink">{{ $meta->heading }}</h1>
-            <p class="text-sm text-ink-muted">{{ __('account.profile.lead') }}</p>
+<x-layouts.app service :meta="$meta">
+    <x-service-page :title="$meta->heading" :subtitle="__('account.profile.lead')">
+        @unless ($user->hasVerifiedEmail())
+            <x-notice tone="alert" :title="__('account.verify.pending')">
+                <p class="m-0">{{ __('account.profile.verify_hint', ['email' => $user->email]) }}</p>
+                <div><x-button size="sm" variant="secondary" :href="route('verification.notice')">{{ __('account.verify.resend') }}</x-button></div>
+            </x-notice>
+        @endunless
 
-            @unless ($user->hasVerifiedEmail())
-                <p class="bg-surface px-4 py-3 text-sm text-ink-muted">
-                    <span class="font-semibold text-ink">{{ __('account.verify.pending') }}</span>
-                    <span aria-hidden="true">{{ __('common.separator') }}</span>
-                    <a class="font-semibold text-brand hover:underline" href="{{ route('verification.notice') }}">{{ __('account.verify.resend') }}</a>
-                </p>
-            @endunless
-        </header>
-
-        <x-button :href="route('tickets.index')">{{ __('ticketing.title') }}</x-button>
-        @if ($user->ownedVenues()->exists() || $user->hasAnyRole(['admin', 'super_admin']))
-            <x-button :href="route('ticketing.manage.index')" variant="secondary">{{ __('ticketing.manage') }}</x-button>
+        @if ($community)
+            <x-card id="profilo-pubblico" :title="__('community.settings')" :description="__('community.account_identity_help')">
+                @if ($publicProfile)
+                    <div class="flex min-w-0 items-center gap-4">
+                        <x-avatar :src="$publicProfile->avatarUrl()" :name="$publicProfile->display_name" size="lg" />
+                        <div class="flex min-w-0 flex-col gap-0.5">
+                            <p class="m-0 font-display text-lg leading-tight font-extrabold break-words text-ink">{{ $publicProfile->display_name }}</p>
+                            <p class="m-0 text-sm break-words text-ink-muted">{{ '@'.$publicProfile->handle }}</p>
+                            <p class="m-0 text-sm text-ink-muted">{{ __('community.profile_visibility.'.$publicProfile->visibility->value) }}</p>
+                        </div>
+                    </div>
+                @endif
+                <x-slot:footer>
+                    <x-button size="sm" :href="route('community.settings')">{{ __($publicProfile ? 'community.edit_profile' : 'community.create_profile') }}</x-button>
+                    @if ($publicProfile)
+                        <x-button size="sm" variant="secondary" :href="route('community.profile', $publicProfile->handle)">{{ __('community.visit_profile') }}</x-button>
+                    @endif
+                </x-slot:footer>
+            </x-card>
         @endif
-        <form method="POST" action="{{ route('account.profile.update') }}" class="flex flex-col gap-6">
+
+        @foreach ($groups as $group => $items)
+            @continue($items === [])
+            <x-card :id="'area-'.$group" :title="__('community.area.'.$group)" padding="none">
+                @foreach ($items as [$destination, $label, $icon])
+                    <x-card.row :href="route($destination)" :title="$label" :icon="$icon" :description="$destination === 'appearance' ? $appearanceLabel : null" />
+                @endforeach
+            </x-card>
+        @endforeach
+
+        @if ($carpool !== null)
+            <x-card id="profilo-passaggi" :title="__('carpool.title')" padding="none">
+                @unless ($carpool['eligible'])
+                    {{-- Chi non ha i requisiti lo scopre qui, prima di arrivare al modulo di un passaggio: il pulsante porta al passo che manca. --}}
+                    <div class="flex flex-col gap-3 px-5 py-4 sm:px-6" data-carpool-requirements-warning="{{ $carpool['reason'] }}">
+                        <x-notice tone="alert" :title="__('carpool.profile_blocked.title')">
+                            <p class="m-0">{{ __('carpool.profile_blocked.'.$carpool['reason']) }}</p>
+                            <div><x-button size="sm" :href="$carpoolStep">{{ __($carpool['reason'] === 'suspended' ? 'carpool.support' : 'carpool.profile_blocked.action') }}</x-button></div>
+                        </x-notice>
+                    </div>
+                @endunless
+                <x-card.row :href="route('carpool.index')" :title="__('carpool.mine')" icon="navigation" />
+                <x-card.row :href="route('carpool.chats')" :title="__('carpool.messages')" icon="mail" />
+                <x-card.row :href="route('carpool.requirements')" :title="__('carpool.requirements')" icon="check" />
+            </x-card>
+        @endif
+
+        @if ($management !== [])
+            <x-card id="profilo-gestione" :title="__('account.profile.manage_title')" padding="none">
+                @foreach ($management as $link)
+                    <x-card.row :href="$link['href']" :title="$link['label']" :description="$link['description']" :icon="$link['icon']" />
+                @endforeach
+                <x-card.row :href="route('account.applications')" :title="__('venue_applications.account.menu')" :description="__('venue_applications.account.menu_hint')" icon="mail" data-profile-applications />
+            </x-card>
+        @else
+            <x-card id="profilo-richieste" :title="__('venue_applications.account.menu_title')" padding="none">
+                <x-card.row :href="route('account.applications')" :title="__('venue_applications.account.menu')" :description="__('venue_applications.account.menu_hint')" icon="mail" data-profile-applications />
+            </x-card>
+        @endif
+
+        <x-card as="form" id="dati-account" method="POST" :action="route('account.profile.update')" :title="__('community.account_details')" :description="__('account.profile.details_hint')">
             @csrf
             @method('PATCH')
+            <input type="hidden" name="profile_only" value="1">
 
-            <section class="flex flex-col gap-4">
-                <x-field name="name" :label="__('account.profile.name')" :value="$user->name" autocomplete="name" />
+            <x-field name="name" :label="__('account.profile.name')" :value="$user->name" autocomplete="name" />
 
-                <div class="flex flex-col gap-1.5">
-                    <span class="text-sm font-semibold text-ink">{{ __('account.profile.email') }}</span>
-                    <p class="text-sm text-ink-muted">{{ $user->email }}</p>
-                </div>
+            <div class="flex flex-col gap-1.5">
+                <span class="text-sm font-semibold text-ink">{{ __('account.profile.email') }}</span>
+                <p class="m-0 text-sm break-words text-ink-muted">{{ $user->email }}</p>
+            </div>
 
-                <x-field name="timezone" :label="__('account.profile.timezone')" :value="$user->timezone" :required="true" />
-                <x-field name="locale" :label="__('account.profile.locale')" :value="$user->locale" :options="$locales" :required="true" />
-            </section>
+            <x-field name="timezone" :label="__('account.profile.timezone')" :value="$user->timezone" :options="array_combine(DateTimeZone::listIdentifiers(), DateTimeZone::listIdentifiers())" :required="true" />
+            @if ($soloUnaLingua)
+                <input type="hidden" name="locale" value="{{ $linguaScelta }}">
+            @else
+                <x-field name="locale" :label="__('account.profile.locale')" :value="$linguaScelta" :options="$locales" :required="true" />
+            @endif
 
-            <section aria-labelledby="preferenze" class="flex flex-col gap-4 bg-surface p-card">
-                <h2 id="preferenze" class="font-display text-[clamp(1.25rem,1.8vw,1.75rem)] leading-none font-extrabold tracking-[-0.03em] uppercase">{{ __('account.profile.notifications_title') }}</h2>
-                <p class="text-sm text-ink-muted">{{ __('account.profile.notifications_lead') }}</p>
+            <x-form-actions>
+                <x-button type="submit">{{ __('account.profile.submit') }}</x-button>
+            </x-form-actions>
+        </x-card>
 
-                <label class="flex items-center gap-2.5 text-sm text-ink">
-                    <input type="checkbox" name="reminders" value="1" class="size-4 rounded border-line" @checked($preferences->reminders)>
-                    {{ __('account.profile.reminders') }}
-                </label>
+        <x-card id="dati" :title="__('account.profile.export')" :description="__('account.profile.export_hint')">
+            <div>
+                <x-button variant="secondary" :href="route('account.profile.export')">
+                    <x-lucide name="download" class="size-4" />
+                    {{ __('account.profile.export') }}
+                </x-button>
+            </div>
+        </x-card>
 
-                <label class="flex items-center gap-2.5 text-sm text-ink">
-                    <input type="checkbox" name="sold_out" value="1" class="size-4 rounded border-line" @checked($preferences->soldOut)>
-                    {{ __('account.profile.sold_out') }}
-                </label>
-
-                <label class="flex items-center gap-2.5 text-sm text-ink">
-                    <input type="checkbox" name="venue_digest" value="1" class="size-4 rounded border-line" @checked($preferences->venueDigest)>
-                    {{ __('account.profile.venue_digest') }}
-                </label>
-
-                <label class="flex items-center gap-2.5 text-sm text-ink">
-                    <input type="checkbox" name="daily_digest" value="1" class="size-4 rounded border-line" @checked($preferences->dailyDigest)>
-                    {{ __('account.profile.daily_digest') }}
-                </label>
-
-                <x-field
-                    name="daily_digest_time"
-                    type="time"
-                    :label="__('account.profile.daily_digest')"
-                    :value="$user->daily_digest_time"
-                />
-
-                <fieldset class="flex flex-col gap-2">
-                    <legend class="text-sm font-semibold text-ink">{{ __('account.profile.quiet_hours') }}</legend>
-                    <p class="text-xs text-ink-subtle">{{ __('account.profile.quiet_hours_hint') }}</p>
-
-                    <div class="flex flex-wrap items-end gap-3">
-                        <x-field name="quiet_from" type="time" :label="__('account.profile.quiet_from')" :value="$quiet['from']" />
-                        <x-field name="quiet_to" type="time" :label="__('account.profile.quiet_to')" :value="$quiet['to']" />
-                    </div>
-
-                    <label class="flex items-center gap-2.5 text-sm text-ink">
-                        <input type="checkbox" name="quiet_off" value="1" class="size-4 rounded border-line" @checked(old('quiet_off', $quiet['off']))>
-                        {{ __('account.profile.quiet_off') }}
-                    </label>
-                </fieldset>
-
-                @newsletter
-                <label class="flex items-center gap-2.5 text-sm text-ink">
-                    <input type="checkbox" name="marketing_opt_in" value="1" class="size-4 rounded border-line" @checked($user->marketing_opt_in_at !== null)>
-                    {{ __('account.profile.marketing') }}
-                </label>
-                @endnewsletter
-            </section>
-
-            <button type="submit" class="self-start bg-brand px-4 py-2.5 text-sm font-semibold text-on-brand transition hover:bg-brand-strong">
-                {{ __('account.profile.submit') }}
-            </button>
-        </form>
-
-        <section aria-labelledby="dati" class="flex flex-col gap-2">
-            <h2 id="dati" class="font-display text-[clamp(1.25rem,1.8vw,1.75rem)] leading-none font-extrabold tracking-[-0.03em] uppercase">{{ __('account.profile.export') }}</h2>
-            <p class="text-sm text-ink-muted">{{ __('account.profile.export_hint') }}</p>
-
-            <a
-                href="{{ route('account.profile.export') }}"
-                class="self-start bg-surface px-4 py-2.5 text-sm font-semibold text-ink border-2 border-line transition hover:border-accent"
-            >
-                {{ __('account.profile.export') }}
-            </a>
-        </section>
-
-        <section aria-labelledby="cancella" class="flex flex-col gap-3 border border-live/40 p-card">
-            <h2 id="cancella" class="font-display text-[clamp(1.25rem,1.8vw,1.75rem)] leading-none font-extrabold tracking-[-0.03em] uppercase">{{ __('account.profile.delete_title') }}</h2>
-            <p class="text-sm text-ink-muted">{{ __('account.profile.delete_body') }}</p>
-
-            <form method="POST" action="{{ route('account.profile.destroy') }}" class="flex flex-wrap items-end gap-3">
+        <x-card id="cancella" tone="alert" :title="__('account.profile.delete_title')" :description="__('account.profile.delete_body')">
+            <details class="group" @if ($errors->hasAny(['conferma', 'password'])) open @endif>
+            <summary class="ui-action inline-flex min-h-12 cursor-pointer list-none items-center gap-2 border-2 border-line px-4 font-display text-sm font-extrabold text-ink [&::-webkit-details-marker]:hidden group-open:hidden">
+                {{ __('account.profile.delete_open') }}
+                <x-lucide name="chevron-down" class="size-4" />
+            </summary>
+            <form method="POST" action="{{ route('account.profile.destroy') }}" class="flex flex-col gap-4">
                 @csrf
                 @method('DELETE')
 
-                <x-field name="conferma" :label="__('account.profile.delete_confirm')" :required="true" class="min-w-56" />
+                <x-field name="conferma" :label="__('account.profile.delete_confirm')" :required="true" />
+                <x-field name="password" type="password" autocomplete="current-password" :label="__('account.profile.delete_password')" :hint="__('account.profile.delete_password_hint')" :required="true" />
 
-                <button type="submit" class="bg-live px-4 py-2.5 text-sm font-semibold text-on-brand transition hover:opacity-90">
-                    {{ __('account.profile.delete_submit') }}
-                </button>
+                <x-form-actions>
+                    <x-button type="submit" variant="danger">{{ __('account.profile.delete_submit') }}</x-button>
+                    <x-button variant="ghost" :href="route('account.password.request')">{{ __('account.profile.delete_password_link') }}</x-button>
+                </x-form-actions>
             </form>
-        </section>
-    </div>
+            </details>
+        </x-card>
+
+        <form method="POST" action="{{ route('account.logout') }}" data-profile-logout data-logout>
+            @csrf
+            <x-button type="submit" variant="secondary" :block="true">{{ __('account.nav.logout') }}</x-button>
+        </form>
+    </x-service-page>
 </x-layouts.app>

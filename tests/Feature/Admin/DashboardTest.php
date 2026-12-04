@@ -11,6 +11,7 @@ use App\Enums\UserRole;
 use App\Enums\VenueStatus;
 use App\Filament\Admin\Widgets\ContentQualityWidget;
 use App\Filament\Admin\Widgets\EditorialQueueWidget;
+use App\Filament\Admin\Widgets\EventsCalendarWidget;
 use App\Filament\Admin\Widgets\PublishingWidget;
 use App\Models\Category;
 use App\Models\City;
@@ -62,6 +63,11 @@ function makeEvent(array $attributes = []): Event
         ...$attributes,
     ]);
 }
+
+it('apre il calendario in vista giorno sui telefoni e in vista mese sugli schermi piu grandi', function (): void {
+    Livewire::test(EventsCalendarWidget::class)
+        ->assertSee("window.matchMedia('(max-width: 639px)').matches ? 'timeGridDay' : 'dayGridMonth'", escape: false);
+});
 
 it('conta le code di lavoro della redazione', function (): void {
     makeEvent(['status' => EventStatus::Pending]);
@@ -226,6 +232,10 @@ it('conta una sorgente fallita anche quando non ha lasciato un messaggio', funct
 });
 
 it('disegna i tre riquadri e dà a ognuno un collegamento alla lista filtrata', function (): void {
+    foreach ([EditorialQueueWidget::class, PublishingWidget::class, ContentQualityWidget::class] as $widget) {
+        expect($widget::isLazy())->toBeFalse();
+    }
+
     makeEvent(['status' => EventStatus::Pending]);
 
     Livewire::test(EditorialQueueWidget::class)
@@ -261,4 +271,19 @@ it('non disegna alcun riquadro finché non esiste una città', function (): void
     expect(EditorialQueueWidget::canView())->toBeFalse()
         ->and(PublishingWidget::canView())->toBeFalse()
         ->and(ContentQualityWidget::canView())->toBeFalse();
+});
+
+it('in ogni riquadro della coda dice in una frase cosa aspetta, e resta grigio quando non aspetta niente', function (): void {
+    makeEvent(['status' => EventStatus::Pending]);
+    makeEvent(['status' => EventStatus::Pending]);
+
+    Livewire::test(EditorialQueueWidget::class)
+        ->assertOk()
+        ->assertSee(trans_choice('pannelli-redazione.riepilogo.pending_events', 2, ['count' => 2]))
+        ->assertSee(trans_choice('pannelli-redazione.riepilogo.open_reports', 0));
+
+    $stats = (fn () => $this->getStats())->call(new EditorialQueueWidget);
+
+    expect($stats[0]->getColor())->toBe('warning')
+        ->and($stats[3]->getColor())->toBe('gray');
 });

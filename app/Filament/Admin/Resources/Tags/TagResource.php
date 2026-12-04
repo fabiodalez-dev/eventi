@@ -8,12 +8,13 @@ use App\Actions\MergeTagsAction;
 use App\Filament\Admin\Resources\Tags\Pages\CreateTag;
 use App\Filament\Admin\Resources\Tags\Pages\EditTag;
 use App\Filament\Admin\Resources\Tags\Pages\ListTags;
+use App\Filament\Concerns\HasSentenceCaseNavigationLabel;
+use App\Filament\Support\BulkActions;
 use App\Filament\Support\EditorialFields;
 use App\Models\Tag;
+use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
@@ -28,6 +29,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Validation\ValidationException;
 
 /**
  * §9.2 — i tag, con l'unione dei doppioni. Il lavoro vero lo fa
@@ -35,11 +37,13 @@ use Filament\Tables\Table;
  */
 class TagResource extends Resource
 {
+    use HasSentenceCaseNavigationLabel;
+
     protected static ?string $model = Tag::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     public static function getNavigationGroup(): ?string
     {
@@ -128,9 +132,7 @@ class TagResource extends Resource
                 self::mergeAction(),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                BulkActions::make(),
             ]);
     }
 
@@ -157,8 +159,23 @@ class TagResource extends Resource
             ->action(function (Tag $record, array $data): void {
                 /** @var Tag $absorbed */
                 $absorbed = Tag::query()->findOrFail($data['absorbed']);
+                $user = auth()->user();
 
-                $moved = app(MergeTagsAction::class)->execute($record, $absorbed);
+                /* Il doppione viene eliminato: serve `delete` anche su di lui, come nell'app. */
+                if (! $user instanceof User || ! MergeTagsAction::allows($user, $record, $absorbed)) {
+                    Notification::make()->title(__('admin.notifications.merge_forbidden'))->danger()->send();
+
+                    return;
+                }
+
+                try {
+                    $moved = app(MergeTagsAction::class)->execute($record, $absorbed);
+                } catch (ValidationException) {
+                    /* Un'altra unione o un'eliminazione è arrivata prima: uno dei due tag non c'è più. */
+                    Notification::make()->title(__('admin.notifications.merge_gone'))->danger()->send();
+
+                    return;
+                }
 
                 Notification::make()
                     ->title(__('admin.notifications.merged', ['count' => $moved]))

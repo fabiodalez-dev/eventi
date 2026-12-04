@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Widgets;
 
-use App\Models\SponsorshipDailyStat;
-use Carbon\CarbonImmutable;
+use App\Models\City;
+use App\Services\Editorial\DeskSummary;
+use App\Support\Sponsorship\DashboardCity;
 use Filament\Widgets\ChartWidget;
-use Flowframe\Trend\Trend;
-use Flowframe\Trend\TrendValue;
 
 /**
  * L'andamento delle campagne negli ultimi trenta giorni.
@@ -26,15 +25,28 @@ use Flowframe\Trend\TrendValue;
  */
 class SponsorshipTrendWidget extends ChartWidget
 {
+    protected static ?int $sort = 8;
+
+    /* Niente aggiornamento automatico ogni cinque secondi: ogni giro era una
+       richiesta completa con tutte le sue query, e i numeri cambiano a ore. */
+    protected ?string $pollingInterval = null;
+
     protected ?string $heading = null;
 
     protected int|string|array $columnSpan = 'full';
 
     protected ?string $maxHeight = '260px';
 
+    public static function canView(): bool
+    {
+        return DashboardCity::resolve() instanceof City;
+    }
+
     public function getHeading(): string
     {
-        return __('sponsorships.widgets.trend');
+        $city = DashboardCity::resolve();
+
+        return $city === null ? __('sponsorships.widgets.trend') : __('sponsorships.widgets.trend_city', ['city' => $city->name]);
     }
 
     public function getDescription(): ?string
@@ -47,22 +59,16 @@ class SponsorshipTrendWidget extends ChartWidget
      */
     protected function getData(): array
     {
-        $da = CarbonImmutable::now()->subDays(29)->startOfDay();
-        $a = CarbonImmutable::now()->endOfDay();
-
-        $serie = static fn (string $colonna): Trend => Trend::query(SponsorshipDailyStat::query())
-            ->dateColumn('day')
-            ->between(start: $da, end: $a)
-            ->perDay();
-
-        $viste = $serie('impressions')->sum('impressions');
-        $aperture = $serie('clicks')->sum('clicks');
+        /* I giorni della citta': i contatori si scrivono nel suo fuso, e un
+           giorno UTC spostava di una casella le visite dopo mezzanotte. La
+           serie la calcola `DeskSummary`, la stessa che riceve l'app. */
+        $trend = app(DeskSummary::class)->sponsorshipTrend(DashboardCity::resolve());
 
         return [
             'datasets' => [
                 [
                     'label' => __('sponsorships.metrics.impressions'),
-                    'data' => $viste->map(static fn (TrendValue $v): int => (int) $v->aggregate)->all(),
+                    'data' => $trend['impressions'],
                     'borderColor' => '#94a3b8',
                     'backgroundColor' => 'rgba(148, 163, 184, 0.12)',
                     'fill' => true,
@@ -70,7 +76,7 @@ class SponsorshipTrendWidget extends ChartWidget
                 ],
                 [
                     'label' => __('sponsorships.metrics.clicks'),
-                    'data' => $aperture->map(static fn (TrendValue $v): int => (int) $v->aggregate)->all(),
+                    'data' => $trend['clicks'],
                     'borderColor' => '#16a34a',
                     'backgroundColor' => 'rgba(22, 163, 74, 0.15)',
                     'fill' => true,
@@ -79,9 +85,7 @@ class SponsorshipTrendWidget extends ChartWidget
             ],
             /* Giorno e mese senza anno: trenta giorni non ne attraversano due
                in modo confuso, e l'anno ruberebbe spazio a ogni etichetta. */
-            'labels' => $viste->map(
-                static fn (TrendValue $v): string => CarbonImmutable::parse($v->date)->translatedFormat('j M'),
-            )->all(),
+            'labels' => $trend['labels'],
         ];
     }
 

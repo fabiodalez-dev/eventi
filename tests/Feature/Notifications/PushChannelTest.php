@@ -209,6 +209,8 @@ it('non sceglie il push senza chiavi VAPID, anche con un browser iscritto', func
 });
 
 it('ignora i dispositivi nativi finche firebase non e configurato', function (): void {
+    config()->set('api.features.push', false);
+    config()->set('firebase.projects.app.credentials', null);
     Notification::fake();
 
     $user = User::factory()->create();
@@ -244,7 +246,10 @@ it('sceglie FCM per un dispositivo Android attivo quando firebase e configurato'
             && $user->routeNotificationForFcm() === [$device->push_token]
             && ($payload['data']['type'] ?? null) === 'event_reminder'
             && str_contains($payload['data']['url'] ?? '', '/eventi/')
-            && ($payload['android']['notification']['channel_id'] ?? null) === 'eventi';
+            && ($payload['data']['user_id'] ?? null) === (string) $user->id
+            && filled($payload['data']['title'] ?? null)
+            && ($payload['android']['priority'] ?? null) === 'high'
+            && empty($payload['notification']);
     });
 
     expect(NotificationLog::query()->first()?->channel)->toBe(NotificationChannel::Push);

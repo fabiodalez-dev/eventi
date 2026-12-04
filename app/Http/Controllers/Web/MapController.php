@@ -12,9 +12,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Concerns\InteractsWithCity;
 use App\Http\Requests\Web\MapBoundsRequest;
 use App\Models\City;
-use App\Models\Sponsorship;
 use App\Models\Venue;
 use App\Services\Map\MapPayload;
+use App\Services\Search\ContextualFacets;
 use App\Services\Search\EventFinder;
 use App\Services\Search\FilterFacets;
 use App\Services\Sponsorship\SponsorshipSelector;
@@ -73,6 +73,8 @@ final class MapController extends Controller
         return view('map.index', [
             'city' => $city,
             'filters' => $filters,
+            'total' => $this->finder->query($city, $filters)->count(),
+            'facetCounts' => app(ContextualFacets::class)->build($city, $filters),
             'payload' => $this->payload->build($city, $filters, $request->bounds()),
             'occurrences' => $this->finder->take($city, $filters, self::FALLBACK_SIZE),
             'categories' => $this->facets->categories(),
@@ -102,7 +104,7 @@ final class MapController extends Controller
 
         return response()
             ->json($this->payload->build($city, $request->filters(), $request->bounds()))
-            ->header('Cache-Control', 'private, max-age=60');
+            ->header('Cache-Control', $request->user() ? 'private, no-store' : 'private, max-age=60');
     }
 
     /**
@@ -126,10 +128,10 @@ final class MapController extends Controller
             'filters' => $filters,
             /* La campagna del foglio compare solo se e' su un evento DI QUESTO
                locale: una pubblicita' che si apre toccando un punto e parla
-               d'altro non e' pubblicita', e' un errore. */
-            'sponsorship' => $this->sponsorships
-                ->forPlacement($city, SponsorshipPlacement::MapSheet)
-                ->first(fn (Sponsorship $campagna): bool => $campagna->event?->venue_id === $model->getKey()),
+               d'altro non e' pubblicita', e' un errore. Il foglio non passa
+               dalla cache di pagina: si estrae a ogni apertura, fra le sole
+               unita' che hanno un evento qui. */
+            'sponsorship' => $this->sponsorships->atVenue($city, SponsorshipPlacement::MapSheet, (int) $model->getKey()),
         ]);
     }
 
@@ -138,7 +140,7 @@ final class MapController extends Controller
         $venue = Venue::query()
             ->inCity($city)
             ->whereKey($id)
-            ->whereIn('status', [VenueStatus::Approved, VenueStatus::Suspended])
+            ->where('status', VenueStatus::Approved)
             ->first();
 
         abort_if($venue === null, 404);

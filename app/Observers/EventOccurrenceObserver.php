@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Actions\Account\SaveOccurrenceForFollowers;
+use App\Enums\EventStatus;
 use App\Enums\OccurrenceStatus;
 use App\Models\Category;
 use App\Models\City;
@@ -12,10 +13,14 @@ use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\Venue;
 use App\Services\Notifications\NotificationScheduler;
+use App\Services\Sponsorship\GrantCampaigns;
+use App\Services\Ticketing\AvailabilityAlerts;
 use App\Support\ContentVersion;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Le due colonne calcolate di `event_occurrences` (§8.2 e §8.3) nascono qui e
@@ -52,7 +57,7 @@ final class EventOccurrenceObserver
      * Gli attributi che una data generata eredita dalla serie: se uno di questi
      * viene modificato a mano, quella data non segue più la regola.
      */
-    private const SERIES_ATTRIBUTES = ['starts_at', 'ends_at', 'doors_at', 'is_all_day', 'status'];
+    private const SERIES_ATTRIBUTES = ['starts_at', 'ends_at', 'doors_at', 'is_all_day', 'status', 'practical_details', 'cost_breakdown'];
 
     /**
      * Una data aggiunta, spostata o annullata cambia i conteggi del calendario
@@ -60,7 +65,35 @@ final class EventOccurrenceObserver
      */
     public function saved(EventOccurrence $occurrence): void
     {
-        $this->forgetCalendar($occurrence);
+        $event = $this->forgetCalendar($occurrence);
+
+        /*
+         * Una data spostata o rimessa in programma può rendere di nuovo
+         * sponsorizzabile un evento pubblicato che aveva solo date passate o
+         * annullate: se un'abilitazione automatica lo copre, la campagna
+         * nasce adesso. Una data **nuova** su un evento già pubblicato la
+         * raccoglie la riconciliazione oraria (`GrantCampaigns::reconcile`).
+         */
+        if ($event instanceof Event && $event->status === EventStatus::Published
+            && $occurrence->wasChanged(['status', 'starts_at', 'ends_at', 'effective_ends_at', 'deleted_at'])) {
+            DB::afterCommit(static fn () => app(GrantCampaigns::class)->syncEvent($event));
+        }
+    }
+
+    public function creating(EventOccurrence $occurrence): void
+    {
+        // Prenota il numero sotto lock, anche per import concorrenti.
+        // Il contatore non dipende dalle date rimaste dopo una cancellazione.
+        $occurrence->url_number = DB::transaction(function () use ($occurrence): int {
+            $event = DB::table('events')->where('id', $occurrence->event_id)->lockForUpdate()->first();
+            if ($event === null) {
+                throw ValidationException::withMessages(['event_id' => 'Evento inesistente.']);
+            }
+            $number = (int) $event->next_occurrence_number;
+            DB::table('events')->where('id', $event->id)->update(['next_occurrence_number' => $number + 1]);
+
+            return $number;
+        });
     }
 
     /**
@@ -89,6 +122,16 @@ final class EventOccurrenceObserver
     public function updated(EventOccurrence $occurrence): void
     {
         $scheduler = app(NotificationScheduler::class);
+        if ($occurrence->wasChanged(['capacity', 'capacity_left', 'booking_capacity'])) {
+            $scheduler->announceAlmostFull($occurrence);
+        }
+        if ($occurrence->wasChanged('venue_id') && ! $occurrence->wasChanged(['starts_at', 'status'])) {
+            $scheduler->announceMove($occurrence, $this->previousStart($occurrence));
+        }
+
+        if ($occurrence->wasChanged('status') && $occurrence->getOriginal('status') === OccurrenceStatus::SoldOut) {
+            app(AvailabilityAlerts::class)->announceIfAvailable($occurrence);
+        }
 
         if ($occurrence->wasChanged('status')) {
             match ($occurrence->status) {
@@ -142,6 +185,13 @@ final class EventOccurrenceObserver
 
         $city = $event->city;
         $category = $event->category;
+        if ($occurrence->venue_id !== null && $occurrence->isDirty('venue_id')) {
+            $occurrence->unsetRelation('venue');
+            $venue = $occurrence->venue;
+            if ($venue === null || (int) $venue->city_id !== (int) $event->city_id) {
+                throw ValidationException::withMessages(['venue_id' => 'Scegli un locale della città dell’evento.']);
+            }
+        }
 
         if (! $city instanceof City || ! $category instanceof Category) {
             return;
@@ -150,7 +200,7 @@ final class EventOccurrenceObserver
         $startsAtLocal = CarbonImmutable::instance($startsAt)->setTimezone($city->timezone);
 
         $occurrence->business_date = Carbon::instance($this->businessDate($startsAtLocal, $city, $category));
-        $occurrence->effective_ends_at = Carbon::instance($this->effectiveEndsAt($occurrence, $startsAtLocal, $category, $event->venue));
+        $occurrence->effective_ends_at = Carbon::instance($this->effectiveEndsAt($occurrence, $startsAtLocal, $category, $occurrence->effectiveVenue()));
     }
 
     /**
@@ -171,9 +221,42 @@ final class EventOccurrenceObserver
         foreach (self::SERIES_ATTRIBUTES as $attribute) {
             if ($occurrence->isDirty($attribute)) {
                 $occurrence->is_exception = true;
+                $this->excludeOriginalSlot($occurrence);
 
                 return;
             }
+        }
+    }
+
+    /**
+     * Una data della serie spostata lascia libero il suo posto nella regola, e
+     * `GenerateOccurrencesAction` — che inserisce le date mancanti, «Ripeti»
+     * dal pannello o il comando mensile — lo avrebbe riempito di nuovo: la
+     * serata del giovedì spostata al sabato ricompariva anche il giovedì. Il
+     * posto originale entra quindi fra le `exdates` della serie (D20), scritto
+     * nell'ora locale della città come le legge il generatore.
+     */
+    private function excludeOriginalSlot(EventOccurrence $occurrence): void
+    {
+        $original = $occurrence->getOriginal('starts_at');
+
+        if (! $occurrence->isDirty('starts_at') || ! $original instanceof DateTimeInterface) {
+            return;
+        }
+
+        $recurrence = $occurrence->recurrence;
+        $timezone = $this->resolveEvent($occurrence)?->city?->timezone;
+
+        if ($recurrence === null || ! is_string($timezone)) {
+            return;
+        }
+
+        $slot = CarbonImmutable::instance($original)->setTimezone($timezone)->format('Y-m-d H:i:s');
+        $exdates = is_array($recurrence->exdates) ? $recurrence->exdates : [];
+
+        if (! in_array($slot, $exdates, true)) {
+            $recurrence->exdates = [...$exdates, $slot];
+            $recurrence->save();
         }
     }
 
@@ -308,12 +391,14 @@ final class EventOccurrenceObserver
      * caricata: una serie generata a blocchi non deve pagare una query in più
      * per ogni data solo per sapere di quale città sia il calendario.
      */
-    private function forgetCalendar(EventOccurrence $occurrence): void
+    private function forgetCalendar(EventOccurrence $occurrence): ?Event
     {
         $event = $this->resolveEvent($occurrence);
 
         if ($event instanceof Event) {
             ContentVersion::bump((int) $event->city_id);
         }
+
+        return $event;
     }
 }

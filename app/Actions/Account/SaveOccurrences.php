@@ -96,6 +96,17 @@ final class SaveOccurrences
             $savable,
         ));
 
+        /*
+         * Qui non c'è `ContentVersion::bump()`. C'era, per rinfrescare il
+         * conteggio degli interessati sulle card: ma quel numero è di tutta la
+         * città, e ogni «salva» di chiunque rendeva irraggiungibile la cache
+         * di home, elenchi e categorie. Chi è collegato non riceve mai una
+         * pagina dalla cache (`CachePage::isCacheable`), quindi vede subito il
+         * proprio salvataggio e il conteggio vero; chi non lo è vede il
+         * conteggio di quando la pagina è stata disegnata, al più per la
+         * durata della cache, e il suo clic lo aggiorna nel browser.
+         */
+
         $saved = SavedEvent::query()
             ->where('user_id', $user->getKey())
             ->whereIn('occurrence_id', $savable)

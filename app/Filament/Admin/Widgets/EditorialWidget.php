@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Filament\Admin\Widgets;
 
 use App\Models\City;
-use App\Queries\EditorialDashboardQuery;
 use App\Support\CurrentCity;
 use Filament\Widgets\StatsOverviewWidget;
 
@@ -27,6 +26,13 @@ use Filament\Widgets\StatsOverviewWidget;
  */
 abstract class EditorialWidget extends StatsOverviewWidget
 {
+    // Small counters render with the page, without a second lazy mount request.
+    protected static bool $isLazy = false;
+
+    /* Niente aggiornamento automatico ogni cinque secondi: ogni giro era una
+       richiesta completa con tutte le sue query, e i numeri cambiano a ore. */
+    protected ?string $pollingInterval = null;
+
     public static function canView(): bool
     {
         return static::resolveCity() instanceof City;
@@ -38,12 +44,13 @@ abstract class EditorialWidget extends StatsOverviewWidget
             ?? City::query()->orderBy('id')->first();
     }
 
-    protected function dashboard(): EditorialDashboardQuery
+    /** La città dei riquadri; senza città il widget non si disegna (`canView`). */
+    protected function city(): City
     {
         $city = static::resolveCity();
 
         abort_if($city === null, 404);
 
-        return EditorialDashboardQuery::for($city);
+        return $city;
     }
 }

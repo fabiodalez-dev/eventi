@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Enums\AccessibilityFeature;
+use App\Enums\ContactMode;
 use App\Enums\TransitMode;
 use App\Filament\Venue\Pages\VenueProfile;
+use App\Models\EventFeature;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\Support\VenueIsolationScenario;
@@ -37,6 +39,24 @@ beforeEach(function (): void {
 
     Filament::setTenant($this->venue);
 });
+
+it('rifiuta dati manipolati nei campi del profilo', function (string $field, mixed $value): void {
+    Livewire::test(VenueProfile::class)
+        ->fillForm(['address' => 'Via Roma 1', 'municipality' => 'Padova', 'zone' => 'Portello'])
+        ->set('data.'.$field, $value)
+        ->call('save')
+        ->assertHasErrors(['data.'.$field]);
+})->with([
+    'latitudine fuori intervallo' => ['lat', 91],
+    'longitudine fuori intervallo' => ['lng', -181],
+    'capienza frazionaria' => ['capacity', 1.5],
+    'capienza eccessiva' => ['capacity', 1000001],
+    'telefono non telefonico' => ['phone', '<script>evil()</script>'],
+    'email non valida' => ['email', 'not-an-email'],
+    'indirizzo troppo lungo' => ['address', str_repeat('x', 256)],
+    'social eseguibile' => ['socials', [['key' => 'instagram', 'value' => 'javascript:alert(1)']]],
+    'chiave social HTML' => ['socials', [['key' => '<script>', 'value' => 'https://example.com']]],
+]);
 
 it('salva indirizzo, quartiere, orari, contatti, come arrivare, accessibilità e scheda informativa', function (): void {
     $this->actingAs($this->scenario->ownerA);
@@ -127,4 +147,29 @@ it('rifiuta le righe di come arrivare senza mezzo o senza testo', function (): v
         ])
         ->call('save')
         ->assertHasFormErrors(['transit']);
+});
+
+it('saves reusable practical catalogue features and free information for the venue', function (): void {
+    $feature = EventFeature::create(['name' => 'Guardaroba', 'icon' => 'check-circle']);
+    Livewire::test(VenueProfile::class)->fillForm([
+        'content_details.accessibility' => 'no',
+        'content_details.feature_ids' => [$feature->id],
+        'content_details.practical_custom' => [['label' => 'Ingresso', 'icon' => 'map-pin', 'text' => 'Porta laterale']],
+    ])->call('save')->assertHasNoFormErrors();
+    $details = $this->venue->fresh()->content_details;
+    expect($details['accessibility'])->toBe('no')->and($details['feature_ids'])->toBe([$feature->id])
+        ->and(array_values($details['practical_custom'])[0]['label'])->toBe('Ingresso');
+});
+
+it('saves family defaults and contact preferences from the venue backend', function (): void {
+    Livewire::test(VenueProfile::class)->fillForm([
+        'address' => 'Via Roma 1', 'municipality' => 'Padova', 'zone' => 'Portello',
+        'content_details.age_groups' => ['3-5', '6-10'],
+        'content_details.stroller' => 'yes', 'content_details.changing_table' => 'yes', 'content_details.kids_area' => 'no',
+        'contact_mode' => 'members', 'contact_email' => 'private-contact@example.test',
+    ])->call('save')->assertHasNoErrors();
+    $venue = $this->venue->fresh();
+    expect($venue->content_details['age_groups'])->toBe(['3-5', '6-10'])
+        ->and($venue->contact_mode)->toBe(ContactMode::Members)
+        ->and($venue->contact_email)->toBe('private-contact@example.test');
 });

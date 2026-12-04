@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 use App\Enums\OccurrenceStatus;
 use App\Enums\PriceType;
+use App\Models\Event;
+use App\Models\EventOccurrence;
+use App\Models\Venue;
+use App\Support\EventUrl;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 afterEach(function (): void {
     Carbon::setTestNow();
@@ -30,7 +35,7 @@ it('non disegna nessuna sezione quando non c\'è niente in programma', function 
 
     $response->assertDontSee(__('events.sections.ongoing'))
         ->assertDontSee(__('events.sections.starting_soon'))
-        ->assertDontSee(__('events.sections.tonight'))
+        ->assertDontSee('id="sezione-tonight"', false)
         ->assertDontSee(__('events.sections.weekend'))
         ->assertDontSee('Nessun evento');
 });
@@ -136,4 +141,82 @@ it('offre il salto al contenuto a chi naviga da tastiera', function (): void {
         ->assertOk()
         ->assertSee(__('ui.skip_to_content'))
         ->assertSee('id="contenuto"', escape: false);
+});
+
+it('limits occurrence hydration in the homepage queries', function (): void {
+    $city = testCity();
+    freezeLocal($city, '2026-09-05 12:00:00');
+
+    EventOccurrence::factory()
+        ->count(60)
+        ->for(Event::factory()->for($city)->published())
+        ->create(['starts_at' => now()->addDays(3), 'status' => OccurrenceStatus::Scheduled]);
+
+    $unbounded = [];
+    DB::listen(function ($query) use (&$unbounded): void {
+        if (str_contains($query->sql, 'select `event_occurrences`.*') && ! str_contains($query->sql, ' limit ')) {
+            $unbounded[] = $query->sql;
+        }
+    });
+
+    $this->get('/')->assertOk();
+
+    expect($unbounded)->toBe([]);
+});
+
+it('does not count interested users once per homepage card', function (): void {
+    $city = testCity();
+    freezeLocal($city, '2026-09-05 12:00:00');
+
+    EventOccurrence::factory()
+        ->count(12)
+        ->for(Event::factory()->for($city)->published())
+        ->create(['starts_at' => now()->addDay(), 'status' => OccurrenceStatus::Scheduled]);
+
+    $counts = 0;
+    DB::listen(function ($query) use (&$counts): void {
+        if (str_contains($query->sql, 'saved_events') && str_contains($query->sql, 'count(*) as `aggregate`')) {
+            $counts++;
+        }
+    });
+
+    $this->get('/')->assertOk();
+
+    expect($counts)->toBe(0);
+});
+
+/*
+ * La scheda evento idrata tutte le sue date — quelle dell'evento, gli eventi
+ * simili e quelli dello stesso locale — in un colpo solo: il numero di query
+ * non cresce con il numero di date mostrate (pacchetto `home`, rilevatore N+1).
+ */
+it('keeps the event page query count flat as related dates grow', function (): void {
+    $city = testCity();
+    freezeLocal($city, '2026-09-05 12:00:00');
+    $category = testCategory();
+    $venue = Venue::factory()->approved()->create(['city_id' => $city->getKey()]);
+    $main = occurrenceAtLocal($city, $category, '2026-09-12 21:00:00', event: ['title' => 'Scheda principale'], venue: $venue);
+
+    $count = function () use ($main): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->get(EventUrl::occurrence($main))->assertOk();
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $queries;
+    };
+
+    occurrenceAtLocal($city, $category, '2026-09-13 21:00:00', venue: $venue);
+    /* La prima apertura scalda le cache (testata, collegamenti brevi di
+       condivisione): si misura dalla seconda. */
+    $count();
+    $few = $count();
+
+    foreach (range(14, 19) as $giorno) {
+        occurrenceAtLocal($city, $category, '2026-09-'.$giorno.' 21:00:00', venue: $venue);
+        occurrenceAtLocal($city, $category, '2026-09-'.$giorno.' 22:00:00');
+    }
+
+    expect($count())->toBe($few);
 });

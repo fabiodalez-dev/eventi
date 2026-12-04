@@ -11,6 +11,13 @@ declare(strict_types=1);
  * quello che si legge qui è il valore in vigore quando la sorgente tace.
  */
 return [
+    'facebook' => [
+        'node_binary' => env('FACEBOOK_IMPORT_NODE_BINARY', 'node'),
+        'browser_channel' => env('FACEBOOK_IMPORT_BROWSER_CHANNEL'),
+        'library_path' => env('FACEBOOK_IMPORT_LIBRARY_PATH'),
+        'single_process' => env('FACEBOOK_IMPORT_SINGLE_PROCESS', false),
+        'chromium_binary' => env('FACEBOOK_IMPORT_CHROMIUM_BINARY'),
+    ],
 
     /*
      * Secondi concessi al calendario remoto. `connect` è il tempo per aprire
@@ -21,6 +28,28 @@ return [
     'timeout' => 30,
 
     'connect_timeout' => 10,
+
+    /*
+     * Un tetto complessivo, redirect compresi, in secondi; `null` = nessuno.
+     * L'esecuzione oraria in coda non ne ha bisogno (ha `timeout` per
+     * richiesta e i tentativi della coda); l'anteprima sì, perché tiene
+     * occupato un processo della richiesta web: `ImportRunner::preview` lo
+     * mette a `preview.timeout`.
+     */
+    'total_timeout' => null,
+
+    /*
+     * L'anteprima del pannello e dell'app (§14.2) si legge **dentro la
+     * richiesta**: su un hosting condiviso i processi PHP sono pochi, e
+     * quattro tentativi da 30 secondi ne tenevano uno fermo due minuti.
+     * Quindici secondi in tutto e un solo redirect: un calendario più lento
+     * si prova con «Esegui adesso», che va in coda.
+     */
+    'preview' => [
+        'timeout' => 15,
+        'connect_timeout' => 5,
+        'max_redirects' => 1,
+    ],
 
     /*
      * Byte massimi accettati da una risposta. Un calendario pubblico che
@@ -89,7 +118,26 @@ return [
     'job' => [
         'tries' => 3,
         'backoff' => [60, 300],
+        /*
+         * Deve restare sotto `retry_after` della coda (`config/queue.php`,
+         * 180 secondi): oltre quella soglia la coda considera perso un lavoro
+         * e lo riconsegna, anche se sta ancora girando.
+         */
         'timeout' => 120,
     ],
+
+    /*
+     * Quanto dura, in secondi, il lock che `ImportRunner` tiene su una
+     * sorgente mentre la legge: due esecuzioni della stessa sorgente — il
+     * giro orario e un «Esegui adesso», o un lavoro riconsegnato dalla coda —
+     * non devono scrivere insieme sugli stessi eventi.
+     *
+     * Il lock si rinnova a ogni evento scritto, quindi questa non è la durata
+     * massima di un import: è il tempo dopo il quale la sorgente si libera da
+     * sola se il processo che la leggeva è stato ucciso. Cinque minuti stanno
+     * sopra il download più lento possibile (trenta secondi per salto, tre
+     * redirect) e sotto l'ora del giro successivo.
+     */
+    'lock_seconds' => 300,
 
 ];

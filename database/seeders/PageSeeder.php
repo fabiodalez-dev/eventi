@@ -13,10 +13,8 @@ use Illuminate\Database\Seeder;
  * ## Sono testi veri, non segnaposto
  *
  * Descrivono **questo** sito: le colonne che esistono davvero in `users`, i
- * cookie che il codice imposta davvero, il fatto che le coordinate del "vicino
- * a me" non vengono salvate da nessuna parte (§11.7 e §16), che i promemoria
- * arrivano per email e non come notifiche push (D8), che i pagamenti non
- * esistono ancora ma sono previsti (D9). Una frase che descrive una funzione
+ * cookie che il codice imposta davvero e le scelte previste per posizione,
+ * comunicazioni e prenotazioni. Una frase che descrive una funzione
  * che non c'è è un'informativa falsa, che è peggio di un'informativa assente.
  *
  * ## Idempotente
@@ -98,7 +96,7 @@ class PageSeeder extends Seeder
                 'seo_description' => 'Informativa sul trattamento dei dati personali: cosa raccoglie questo sito, perché, per quanto tempo e come cancellare il proprio account.',
                 'sort_order' => 10,
                 'is_published' => true,
-                'body' => $this->unwrap($this->privacy()),
+                'body' => $this->unwrap($this->privacy())."\n".__('community.privacy_notice', [], 'it')."\n\n".file_get_contents(resource_path('legal/carpool/privacy-2026-09-18.it.md')),
             ],
             [
                 'slug' => 'cookie',
@@ -116,7 +114,7 @@ class PageSeeder extends Seeder
                 'seo_description' => 'Termini e condizioni d’uso: chi può pubblicare eventi, responsabilità sui contenuti, diritti sulle locandine e sugli aggiornamenti del servizio.',
                 'sort_order' => 30,
                 'is_published' => true,
-                'body' => $this->unwrap($this->terms()),
+                'body' => $this->unwrap($this->terms())."\n\n".__('carpool.terms_addendum'),
             ],
             [
                 'slug' => 'chi-siamo',
@@ -205,7 +203,7 @@ class PageSeeder extends Seeder
         - **Le date che salvi e i locali, le categorie e i tag che segui** — sono il servizio,
           non un'analisi del tuo comportamento.
 
-        Non chiediamo data di nascita, sesso, numero di telefono, indirizzo di casa, professione
+        Non chiediamo data di nascita, sesso, indirizzo di casa, professione
         né interessi dichiarati. Non abbiamo un profilo pubblicitario di te perché non abbiamo
         pubblicità.
 
@@ -218,11 +216,21 @@ class PageSeeder extends Seeder
 
         ## Se usi «vicino a me»
 
-        La posizione te la chiede il browser **solo quando premi il pulsante**, mai all'apertura
-        del sito. Le coordinate servono a una sola cosa — ordinare gli eventi per distanza — e
-        **non vengono mai salvate**: non finiscono in nessuna tabella del database, non entrano
-        in alcun profilo e non restano al termine della ricerca. Viaggiano nell'indirizzo della
-        pagina che stai guardando e spariscono con esso.
+        La posizione viene richiesta dopo il tuo gesto e il permesso del browser o del sistema operativo.
+        Se scegli «Usa e ricorda la mia posizione», conserviamo solo l'ultima posizione,
+        con le coordinate che il dispositivo ci comunica, cifrata nel cookie
+        `incitta_location` o nella memoria dell'app e, se accedi, nel tuo account.
+        Le coordinate non sono arrotondate: servono a calcolare la distanza da un locale,
+        e un'approssimazione di un chilometro sbaglierebbe proprio la domanda a cui la funzione risponde.
+        Nel tuo account la posizione sta in due forme: una cifrata e una in chiaro, che è quella su cui
+        il database calcola la distanza — senza, ogni invio dovrebbe decifrare la posizione di tutti uno
+        per uno. Sono lo stesso valore, scadono insieme e si cancellano insieme.
+        La conservazione dura sei mesi dall'ultimo aggiornamento, senza cronologia e senza uso pubblicitario.
+        Quando torni alla funzione, se hai già autorizzato la localizzazione e questa è disponibile,
+        aggiorniamo automaticamente la posizione. Altrimenti usiamo quella ricordata; se manca o è scaduta,
+        usiamo il centro città. Puoi cancellarla e interrompere gli aggiornamenti con
+        «Cancella la posizione ricordata». Le copie sugli altri dispositivi si cancellano da ciascun dispositivo.
+        Le normali ricerche per distanza, senza questa scelta, non salvano la posizione nell'account.
 
         ## Se proponi un evento o segnali un errore
 
@@ -249,13 +257,11 @@ class PageSeeder extends Seeder
 
         ## Con chi li condividiamo
 
-        Con nessuno, a parte i fornitori tecnici senza i quali il sito non starebbe in piedi: chi
-        ospita il server e chi consegna le email. Agiscono come responsabili del trattamento e
-        non possono usare i dati per proprio conto.
+        Utilizziamo fornitori tecnici per ospitare il sito, consegnare le email e, se richiedi
+        la verifica facoltativa, recapitare il codice WhatsApp tramite Kapso e Meta/WhatsApp.
+        I dati condivisi per questa verifica sono descritti nella sezione dedicata qui sotto.
 
-        **Non vendiamo dati, non li cediamo a inserzionisti e non li usiamo per pubblicità.** Non
-        c'è un trasferimento di dati fuori dall'Unione europea nella configurazione attuale del
-        servizio.
+        **Non vendiamo dati, non li cediamo a inserzionisti e non li usiamo per pubblicità.**
 
         ## Per quanto li conserviamo
 
@@ -331,6 +337,14 @@ class PageSeeder extends Seeder
         Senza il tuo consenso gli annunci restano, uguali per tutti: quello che cambia è solo se
         teniamo conto di cosa hai salvato. E i salvataggi restano tuoi in ogni caso — non li
         vendiamo, non li mandiamo a nessuno, non li usiamo per altro.
+
+        Per dire a chi paga quante volte un annuncio è stato visto contiamo le visualizzazioni
+        solo in totale: una quando metà dell'annuncio resta sullo schermo per un secondo. Ogni
+        annuncio porta un codice usa e getta che vale per quella pagina e basta: non lo salviamo
+        sul tuo dispositivo (niente cookie, niente memoria del browser) e non lo leghiamo al tuo
+        account. Non contiamo i programmi automatici, la redazione e chi gestisce il locale o
+        l'organizzazione che ha pagato l'annuncio. Per questo il conteggio non dipende dal
+        consenso.
 
         I cookie tecnici non richiedono consenso e non si possono disattivare da qui: senza, il
         sito non fa quello che gli chiedi. Puoi comunque cancellarli dalle impostazioni del tuo
@@ -500,8 +514,9 @@ class PageSeeder extends Seeder
           altrove non sono la stessa cosa, e la scheda lo dice.
         - **Funzionare in mano, alla fermata dell'autobus.** Il sito nasce per il telefono e
           continua a funzionare anche senza JavaScript.
-        - **Non trattare chi legge come un dato.** Nessuna pubblicità, nessuna profilazione,
-          nessun cookie di terze parti, nessuna posizione conservata.
+        - **Lasciare il controllo a chi legge.** Sponsorizzazioni riconoscibili e preferenze
+          per i consensi. La posizione viene ricordata solo su scelta esplicita, per sei mesi
+          e senza cronologia degli spostamenti.
         - **Restituire quello che raccogliamo.** Il calendario si può sottoscrivere dal proprio
           telefono, leggere come feed e incorporare nel sito del proprio locale.
 

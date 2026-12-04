@@ -9,7 +9,9 @@ use App\DTOs\QuietHours;
 use App\Http\Controllers\Api\V1\Concerns\InteractsWithMe;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Me\UpdateNotificationPreferencesRequest;
+use App\Services\Notifications\ChannelSelector;
 use App\Support\Api\ApiResponse;
+use App\Support\Notifications\VenueReportPreference;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -37,6 +39,16 @@ final class NotificationPreferenceController extends Controller
         $preferences = NotificationPreferences::fromUser($user)->with($request->validated());
 
         $user->notification_preferences = $preferences->toArray();
+        if ($request->has('daily_digest_time')) {
+            $user->daily_digest_time = $request->validated('daily_digest_time');
+        }
+        if ($request->exists('quiet_hours')) {
+            $user->quiet_hours = $request->validated('quiet_hours');
+        }
+        if ($request->exists('marketing_opt_in')) {
+            $user->marketing_opt_in_at = $request->boolean('marketing_opt_in')
+                ? ($user->marketing_opt_in_at ?? now()) : null;
+        }
         $user->save();
 
         return ApiResponse::item($this->payload($request));
@@ -50,6 +62,7 @@ final class NotificationPreferenceController extends Controller
         $user = $this->user($request);
 
         return [
+            'push_available' => app(ChannelSelector::class)->fcmConfigured(),
             ...$user->notificationPreferences()->toArray(),
 
             /*
@@ -73,6 +86,8 @@ final class NotificationPreferenceController extends Controller
             'quiet_hours' => $user->quiet_hours,
             'quiet_hours_effective' => QuietHours::fromUser($user)?->toArray(),
             'marketing_opt_in' => $user->marketing_opt_in_at !== null,
+            /* L'interruttore `venue_report` si mostra a chi gestisce un locale, come nella pagina del sito. */
+            'venue_report_available' => VenueReportPreference::available($user),
         ];
     }
 }

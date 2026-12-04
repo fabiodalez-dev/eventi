@@ -8,10 +8,13 @@ use App\Casts\AsExternalLinks;
 use App\Casts\AsFacts;
 use App\Enums\EventSource;
 use App\Enums\EventStatus;
+use App\Enums\MembershipRequirement;
 use App\Enums\PriceType;
 use App\Enums\VerificationStatus;
 use App\Models\Concerns\HasEditorialContent;
 use App\Models\Concerns\HasImageVariants;
+use App\Models\Concerns\HasSafeEditorContent;
+use App\Support\VideoEmbed;
 use Database\Factories\EventFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -26,14 +29,22 @@ use Laravel\Scout\Attributes\SearchUsingFullText;
 use Laravel\Scout\Searchable;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
+use Spatie\Image\Enums\Fit;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use Spatie\Sluggable\HasSlug;
 use Spatie\Sluggable\SlugOptions;
 
+/**
+ * @property int|null $organizer_id
+ */
 class Event extends Model implements HasMedia
 {
+    use HasSafeEditorContent;
+
+    protected $with = ['organizer'];
+
     use HasEditorialContent;
 
     /** @use HasFactory<EventFactory> */
@@ -50,6 +61,7 @@ class Event extends Model implements HasMedia
     protected $fillable = [
         'city_id',
         'venue_id',
+        'organizer_id',
         'category_id',
         'created_by',
         'organizer_name',
@@ -61,6 +73,7 @@ class Event extends Model implements HasMedia
         'short_description',
         'poster',
         'gallery',
+        'video_url',
         'price_type',
         'price_min',
         'price_max',
@@ -124,6 +137,7 @@ class Event extends Model implements HasMedia
         return SlugOptions::create()
             ->generateSlugsFrom('title')
             ->saveSlugsTo('slug')
+            ->doNotGenerateSlugsOnUpdate()
             ->extraScope(fn (Builder $query) => $query->where('city_id', $this->city_id));
     }
 
@@ -136,7 +150,15 @@ class Event extends Model implements HasMedia
     {
         return LogOptions::defaults()
             ->useLogName('event')
-            ->logOnly(['status', 'verification_status', 'published_at', 'rejection_reason', 'is_featured', 'editorial_score'])
+            /*
+             * Oltre alle decisioni editoriali, i testi e i dati che un gestore
+             * può rovinare per sbaglio: sono quelli che la cronologia permette
+             * di rimettere com'erano con «Ripristina».
+             */
+            ->logOnly(['status', 'verification_status', 'published_at', 'rejection_reason', 'is_featured', 'editorial_score',
+                'title', 'subtitle', 'description', 'short_description', 'price_type', 'price_min', 'price_max', 'price_notes',
+                'ticket_url', 'booking_url', 'booking_phone', 'age_restriction', 'venue_id', 'organizer_id', 'organizer_name', 'organizer_url',
+                'category_id', 'external_links', 'facts', 'content_details', 'video_url'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges();
     }
@@ -155,6 +177,10 @@ class Event extends Model implements HasMedia
     public function registerMediaConversions(?Media $media = null): void
     {
         $this->registerImageVariants();
+        foreach (['schema-square' => [1200, 1200], 'schema-landscape' => [1600, 1200], 'schema-wide' => [1920, 1080]] as $name => [$width, $height]) {
+            $this->addMediaConversion($name)->performOnCollections('poster')->queued()
+                ->fit(Fit::Fill, $width, $height)->background('#f5f5f5')->format('webp')->quality(85);
+        }
     }
 
     /** @return BelongsTo<City, $this> */
@@ -167,6 +193,38 @@ class Event extends Model implements HasMedia
     public function venue(): BelongsTo
     {
         return $this->belongsTo(Venue::class);
+    }
+
+    /** @return BelongsTo<Organizer, $this> */
+    public function organizer(): BelongsTo
+    {
+        return $this->belongsTo(Organizer::class);
+    }
+
+    /**
+     * Gli altri organizzatori, oltre a quello principale di `organizer_id`:
+     * una rassegna fatta insieme è di tutti quelli che la fanno.
+     *
+     * @return BelongsToMany<Organizer, $this>
+     */
+    public function organizers(): BelongsToMany
+    {
+        return $this->belongsToMany(Organizer::class, 'event_organizer')->where('organizers.is_active', true);
+    }
+
+    /** Vero se questa persona gestisce l'organizzatore principale o uno dei co-organizzatori. */
+    public function managedByOrganizerOf(User $user): bool
+    {
+        if ($this->organizer?->managedBy($user)) {
+            return true;
+        }
+
+        return $this->organizers()->get()->contains(fn (Organizer $organizer): bool => $organizer->managedBy($user));
+    }
+
+    public function video(): ?VideoEmbed
+    {
+        return VideoEmbed::from($this->video_url);
     }
 
     /** @return BelongsTo<Category, $this> */
@@ -345,9 +403,24 @@ class Event extends Model implements HasMedia
         $query->whereHas('tags', fn (Builder $tags) => $tags->whereKey($tag instanceof Tag ? $tag->getKey() : $tag));
     }
 
-    /**
-     * @return array<string, string>
-     */
+    public function membershipRequirement(): ?MembershipRequirement
+    {
+        $value = $this->content_details['membership'] ?? null;
+        if (blank($value)) {
+            $value = $this->venue?->getAttribute('content_details')['membership'] ?? null;
+        }
+
+        return (is_string($value) ? MembershipRequirement::tryFrom($value) : null)
+            ?? ($this->price_type === PriceType::Membership ? MembershipRequirement::Required : null);
+    }
+
+    /** The owning venue stays unchanged when the event takes place elsewhere. */
+    public function locationVenue(): ?Venue
+    {
+        return filled($this->custom_location['address'] ?? null) ? null : $this->venue;
+    }
+
+    /** @return array<string, string> */
     protected function casts(): array
     {
         return [
@@ -357,6 +430,7 @@ class Event extends Model implements HasMedia
             'status' => EventStatus::class,
             'gallery' => 'array',
             'custom_location' => 'array',
+            'source_metadata' => 'array',
             'external_links' => AsExternalLinks::class,
             'facts' => AsFacts::class,
             'seo' => 'array',
@@ -367,6 +441,8 @@ class Event extends Model implements HasMedia
             'is_featured' => 'boolean',
             'featured_until' => 'datetime',
             'editorial_score' => 'integer',
+            'scheduled_publish_at' => 'immutable_datetime',
+            'publication_scheduled_by' => 'integer',
             'published_at' => 'datetime',
             'views_count' => 'integer',
             'saves_count' => 'integer',

@@ -1,6 +1,8 @@
 <?php
 
 declare(strict_types=1);
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 
 /**
  * Le soglie di §11.11 non si abbassano di nascosto (D37).
@@ -36,7 +38,7 @@ it('dichiara le quattro soglie di §11.11 al livello che ferma il lavoro', funct
      * La soglia resta 2500 — quella dei Core Web Vitals — e la misura continua
      * a comparire nel referto. Ma non ferma piu' un rilascio, perche' non e'
      * abbastanza ferma per farlo: 1960, 2560, 2706, 2254 senza che il codice
-     * cambiasse di conseguenza. Con la cache di pagina a un minuto una parte
+     * cambiasse di conseguenza. Con la cache di pagina una parte
      * dei giri cade a freddo e una a caldo, e la mediana salta fra i due
      * gruppi a seconda del carico del runner.
      *
@@ -46,6 +48,49 @@ it('dichiara le quattro soglie di §11.11 al livello che ferma il lavoro', funct
      */
     'LCP misurato ma non bloccante' => ["'largest-contentful-paint': ['warn', { maxNumericValue: 2500 }]"],
 ]);
+
+it('ferma il lavoro su stabilità, tempo di blocco e peso, che dalla rete simulata non dipendono', function (string $assertion): void {
+    /*
+     * I punteggi composti restano sopra novanta anche quando una pagina
+     * ingrassa di parecchio o comincia a muoversi mentre carica. Queste
+     * quattro righe guardano ciascuna una cosa sola, al livello che ferma il
+     * lavoro; i numeri sono tetti larghi rispetto ai valori misurati il
+     * 2/12/2026, e alzarne uno è una decisione che deve passare da qui.
+     */
+    expect(lighthouseConfig())->toContain($assertion);
+})->with([
+    'CLS entro la soglia buona' => ["'cumulative-layout-shift': ['error', { maxNumericValue: 0.1 }]"],
+    'tempo di blocco entro 300 ms' => ["'total-blocking-time': ['error', { maxNumericValue: 300 }]"],
+    'script entro 75 kB trasferiti' => ["'resource-summary:script:size': ['error', { maxNumericValue: 75000 }]"],
+    'fogli di stile entro 40 kB trasferiti' => ["'resource-summary:stylesheet:size': ['error', { maxNumericValue: 40000 }]"],
+]);
+
+it('la configurazione è un modulo che lhci sa leggere, con le asserzioni al loro posto', function (): void {
+    /*
+     * Una virgola persa in `lighthouserc.cjs` non la vede nessun test che
+     * cerchi stringhe: la vedrebbe solo la pipeline, a lavoro già partito.
+     */
+    $node = (new ExecutableFinder)->find('node');
+
+    if ($node === null) {
+        $this->markTestSkipped('node non è installato su questa macchina');
+    }
+
+    $processo = new Process([
+        $node, '-e', 'process.stdout.write(JSON.stringify(require(process.argv[1]).ci.assert.assertions))', base_path('lighthouserc.cjs'),
+    ]);
+    $processo->mustRun();
+
+    /** @var array<string, array{0: string, 1: array<string, int|float>}> $asserzioni */
+    $asserzioni = json_decode($processo->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($asserzioni)->toHaveKeys([
+        'categories:performance', 'categories:accessibility', 'categories:seo', 'largest-contentful-paint',
+        'cumulative-layout-shift', 'total-blocking-time', 'resource-summary:script:size', 'resource-summary:stylesheet:size',
+    ])
+        ->and($asserzioni['resource-summary:script:size'][0])->toBe('error')
+        ->and($asserzioni['resource-summary:script:size'][1]['maxNumericValue'])->toBe(75000);
+});
 
 it('misura le tre famiglie di pagina, non una sola', function (): void {
     $config = lighthouseConfig();

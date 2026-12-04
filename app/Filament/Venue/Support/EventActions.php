@@ -5,15 +5,14 @@ declare(strict_types=1);
 namespace App\Filament\Venue\Support;
 
 use App\Actions\DuplicateEventAction;
-use App\Actions\UpdateOccurrencesAction;
 use App\Enums\EventStatus;
-use App\Enums\OccurrenceScope;
 use App\Enums\OccurrenceStatus;
 use App\Filament\Venue\Resources\Events\EventResource;
 use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\User;
 use App\Queries\VenueDashboardQuery;
+use App\Services\Events\EventDates;
 use App\Support\DateFormatter;
 use App\Support\RecurrenceRule;
 use Filament\Actions\Action;
@@ -80,7 +79,7 @@ final class EventActions
                     return;
                 }
 
-                $copy = app(DuplicateEventAction::class)->execute($record, $user);
+                $copy = app(DuplicateEventAction::class)->execute($record, $user, CurrentVenue::get());
 
                 Notification::make()
                     ->title(__('manage.notifications.duplicated'))
@@ -107,7 +106,7 @@ final class EventActions
             ->requiresConfirmation()
             ->modalDescription(__('manage.actions.publish_confirm'))
             ->authorize(fn (Event $record): bool => self::user()?->can('update', $record) ?? false)
-            ->visible(fn (Event $record): bool => $record->status !== EventStatus::Published)
+            ->visible(fn (Event $record): bool => in_array($record->status, [EventStatus::Draft, EventStatus::Pending, EventStatus::Rejected], true))
             ->disabled(fn (Event $record): bool => ! $record->occurrences()->exists())
             ->action(function (Event $record): void {
                 EventPublication::notify(EventPublication::submit($record));
@@ -154,24 +153,16 @@ final class EventActions
                     return;
                 }
 
-                $changed = app(UpdateOccurrencesAction::class)->changeStatus(
-                    $next,
-                    $next->status === OccurrenceStatus::SoldOut
-                        ? OccurrenceStatus::Scheduled
-                        : OccurrenceStatus::SoldOut,
-                    null,
-                    // Mai la serie: «stasera è esaurito» non dice niente sul
-                    // giovedì successivo, e trascinarcelo sarebbe una bugia
-                    // che nessuno ha scritto.
-                    OccurrenceScope::Single,
-                );
+                // Sempre la sola data (mai la serie): la regola sta in
+                // `EventDates::setSoldOut`, la stessa dell'app.
+                $changed = app(EventDates::class)->setSoldOut($next, $next->status !== OccurrenceStatus::SoldOut);
 
                 self::forgetNextDate($record);
 
                 Notification::make()
                     ->title($changed === 0
                         ? __('manage.notifications.nothing_to_do')
-                        : __('manage.notifications.dates_updated', ['count' => $changed]))
+                        : trans_choice('manage.notifications.dates_updated', $changed, ['count' => $changed]))
                     ->success()
                     ->send();
             });
@@ -202,7 +193,7 @@ final class EventActions
                 Notification::make()
                     ->title($created === 0
                         ? __('manage.notifications.no_new_dates')
-                        : __('manage.notifications.dates_created', ['count' => $created]))
+                        : trans_choice('manage.notifications.dates_created', $created, ['count' => $created]))
                     ->success()
                     ->send();
             });

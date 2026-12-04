@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Resources\Sponsorships\Pages;
 
+use App\Filament\Admin\Pages\SponsorshipAnalytics;
 use App\Filament\Admin\Resources\SponsorshipGrants\SponsorshipGrantResource;
 use App\Filament\Admin\Resources\Sponsorships\SponsorshipResource;
 use App\Filament\Admin\Widgets\SponsorshipHealthWidget;
 use App\Filament\Admin\Widgets\SponsorshipTrendWidget;
+use App\Filament\Concerns\HasPlainBreadcrumbs;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -15,6 +17,9 @@ use pxlrbt\FilamentExcel\Actions\Pages\ExportAction;
 
 class ListSponsorships extends ListRecords
 {
+    /* Le briciole dicono solo il titolo, senza «Lista» in fondo (D69). */
+    use HasPlainBreadcrumbs;
+
     protected static string $resource = SponsorshipResource::class;
 
     /**
@@ -23,6 +28,7 @@ class ListSponsorships extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('analytics')->label(__('sponsorships.admin.analytics'))->url(SponsorshipAnalytics::getUrl())->color('gray'),
             Action::make('grants')->label(__('promotions.title'))->url(SponsorshipGrantResource::getUrl())->color('gray'),
             /*
              * L'esportazione dell'elenco, coi filtri applicati.
@@ -38,7 +44,7 @@ class ListSponsorships extends ListRecords
                 ->label(__('admin.actions.export'))
                 ->color('gray'),
 
-            CreateAction::make(),
+            CreateAction::make()->label(__('sponsorships.admin.create')),
         ];
     }
 

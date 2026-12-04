@@ -16,11 +16,15 @@
         @endif
     </header>
 
-    <form method="GET" action="{{ route('search') }}" role="search" class="mt-6 flex flex-wrap items-center gap-2">
+    <form method="GET" action="{{ route('search') }}" role="search" data-live-search="{{ route('search.suggestions') }}" data-search-loading="{{ __('search.live.loading') }}" data-search-error="{{ __('search.live.error') }}" class="relative mt-6 flex flex-wrap items-center gap-2">
         <label for="ricerca" class="sr-only">{{ __('search.label') }}</label>
 
         <input
             id="ricerca"
+            autocomplete="off"
+            maxlength="120"
+            aria-expanded="false"
+            aria-controls="page-search-suggestions"
             type="search"
             name="q"
             value="{{ $term }}"
@@ -35,7 +39,12 @@
         >
             {{ __('search.submit') }}
         </button>
+        <div id="page-search-suggestions" data-search-suggestions hidden role="region" aria-live="polite" aria-label="{{ __('search.live.label') }}" class="absolute inset-x-0 top-full z-50 mt-1 max-h-[60dvh] overflow-y-auto border-2 border-line bg-canvas shadow-xl"></div>
     </form>
+
+    @if ($term !== '')
+        <div class="mt-4"><x-saved-search-button :filters="['q' => $term]" /></div>
+    @endif
 
     @if ($events !== null && $events->isNotEmpty())
         <section class="mt-section" aria-labelledby="risultati-eventi">
@@ -47,10 +56,19 @@
                 :link-label="__('search.all_events', ['query' => $term])"
             />
 
-            <x-event-grid :occurrences="$events" />
+            {{-- I risultati stanno in cima: le prime locandine non si rinviano. --}}
+            <x-event-grid :occurrences="$events" :eager="true" :priority="true" />
         </section>
     @endif
 
+    @if ($organizers !== null && $organizers->isNotEmpty())
+        <section class="my-8" aria-labelledby="organizzatori-risultati">
+            <h2 id="organizzatori-risultati" class="text-xl font-bold">Organizzatori</h2>
+            @foreach($organizers as $organizer)
+                <a class="block border-b border-line py-4 underline" href="{{ route('organizers.show', $organizer) }}">{{ $organizer->name }}</a>
+            @endforeach
+        </section>
+    @endif
     @if ($venues !== null && $venues->isNotEmpty())
         <section class="mt-section" aria-labelledby="risultati-locali">
             <x-section-heading
@@ -61,7 +79,7 @@
                 :link-label="__('search.all_venues', ['query' => $term])"
             />
 
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="venue-grid grid gap-4 md:gap-6 sm:grid-cols-2 lg:grid-cols-4">
                 @foreach ($venues as $venue)
                     <x-venue-card :venue="$venue" />
                 @endforeach

@@ -9,15 +9,21 @@ use App\Enums\EventStatus;
 use App\Enums\SponsorshipPlacement;
 use App\Enums\TimeOfDay;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\CachePage;
+use App\Http\Requests\HomeRequest;
 use App\Models\Category;
 use App\Models\City;
 use App\Models\Event;
 use App\Models\EventOccurrence;
+use App\Models\User;
 use App\Models\Venue;
 use App\Queries\EventOccurrenceQuery;
+use App\Services\Calendar\MonthCalendar;
 use App\Services\Map\MapPayload;
+use App\Services\RememberedLocation;
 use App\Services\Seo\StructuredData;
 use App\Services\Sponsorship\SponsorshipSelector;
+use App\Services\Sponsorship\SponsorSlots;
 use App\Support\CurrentCity;
 use App\Support\DateFormatter;
 use Carbon\CarbonImmutable;
@@ -41,23 +47,29 @@ use Illuminate\Support\Facades\Route;
  */
 final class HomeController extends Controller
 {
+    /** Fetch a bounded surplus before deduplicating recurring events. */
+    private const OVERSAMPLE = 6;
+
     public function __construct(
         private readonly StructuredData $structuredData,
         private readonly MapPayload $mapPayload,
         private readonly SponsorshipSelector $sponsorships,
+        private readonly MonthCalendar $calendar,
+        private readonly SponsorSlots $slots,
     ) {}
 
-    public function __invoke(CurrentCity $currentCity): View
+    public function __invoke(CurrentCity $currentCity, HomeRequest $request, RememberedLocation $locations): View
     {
         $city = $currentCity->get();
+        $position = $locations->resolve($request);
+        $nearbyRadius = (int) $request->validated('nearby_radius', 5);
 
         if ($city === null) {
             return view('home', [
                 'city' => null,
                 'sections' => [],
-                'days' => [],
+                'calendar' => null,
                 'categories' => [],
-                'venues' => new Collection,
                 'hero' => null,
                 'nearby' => new Collection,
                 'stats' => ['upcoming' => 0],
@@ -66,6 +78,7 @@ final class HomeController extends Controller
                 'todayLine' => '',
                 'heroSponsorship' => null,
                 'cardSponsorship' => null,
+                'cardSlot' => null,
                 'mapFilters' => new EventFilters,
                 'mapPayload' => ['markers' => [], 'categories' => [], 'truncated' => false],
                 'structuredData' => [
@@ -78,19 +91,60 @@ final class HomeController extends Controller
         $perSection = config()->integer('eventi.home_section_size');
 
         $sections = [
-            'tonight' => $this->hydrate(EventOccurrenceQuery::for($city)->tonight()->get(), $perSection),
-            'today' => $this->hydrate(EventOccurrenceQuery::for($city)->today()->timeOfDay(TimeOfDay::Day)->get(), $perSection),
-            'featured' => $this->hydrate(EventOccurrenceQuery::for($city)->upcoming()->featured()->orderByRelevance()->get()->unique('event_id')->values(), $perSection),
-            'weekend' => $this->hydrate(EventOccurrenceQuery::for($city)->weekend()->get(), $perSection),
+            'tonight' => EventOccurrenceQuery::for($city)->tonight()->take($perSection),
+            'today' => EventOccurrenceQuery::for($city)->today()->timeOfDay(TimeOfDay::Day)->take($perSection),
+            'featured' => EventOccurrenceQuery::for($city)->upcoming()->featured()->orderByRelevance()->take($perSection * self::OVERSAMPLE)->unique('event_id')->values()->take($perSection),
+            'weekend' => EventOccurrenceQuery::for($city)->weekend()->take($perSection),
         ];
+        /* Evento, locale, categoria e locandina per tutte le sezioni in una
+           volta: una sezione alla volta erano le stesse domande ripetute. */
+        $this->hydrate(new Collection(array_merge(...array_map(static fn (Collection $section): array => $section->all(), array_values($sections)))), PHP_INT_MAX);
+
+        /* L'apertura resta dentro lo scheletro della pagina, perché da lei
+           dipendono il preload e le sezioni qui sotto: la sceglie il piano con
+           un caso uguale per tutti dentro la casella della cache. */
+        $heroSponsorship = $this->sponsorships->first($city, SponsorshipPlacement::HomeHero);
+        $storing = $request->attributes->get(CachePage::STORING) === true;
+        $hero = $heroSponsorship !== null
+            ? EventOccurrenceQuery::for($city)->forEvent($heroSponsorship->event_id)->promotable()->take(1)->first()
+            : EventOccurrenceQuery::for($city)->today()->promotable()->take($perSection * self::OVERSAMPLE)->unique('event_id')->shuffle()->first();
+        $hero ??= EventOccurrenceQuery::for($city)->upcoming()->promotable()->take(1)->first();
+        $hero?->loadMissing(['event.venue', 'event.category', 'event.media']);
+
+        /*
+         * La data in apertura **comprata** non si ripete nelle sezioni.
+         *
+         * L'apertura pesca dalle stesse finestre temporali delle sezioni sotto,
+         * quindi la stessa serata compariva due volte nella prima schermata:
+         * grande in cima e di nuovo come card in «Stasera». Quando quel posto è
+         * stato venduto la ripetizione ha un costo vero — l'inserzionista paga
+         * uno spazio che duplica una riga che avrebbe avuto gratis — e vale la
+         * pena toglierla.
+         *
+         * **Solo in quel caso.** Con un'apertura scelta dalla redazione la
+         * ripetizione non costa niente a nessuno, e toglierla farebbe danno
+         * proprio dove il catalogo è magro: in una città con un evento solo
+         * quella sezione resterebbe vuota e sparirebbe (§8.6), lasciando una
+         * prima schermata più povera di prima per risolvere un problema che lì
+         * non esiste.
+         *
+         * Si toglie la singola occorrenza e non l'evento: le altre date dello
+         * stesso evento sono serate diverse e restano.
+         *
+         * Va fatto **prima** di `$visibili` e di `firstVisible()`, che scelgono
+         * quali sezioni disegnare e quale locandina annunciare in preload: la
+         * seconda deve indicare un'immagine che si vedrà davvero.
+         */
+        if ($hero !== null && $heroSponsorship !== null) {
+            $sections = array_map(
+                static fn (Collection $section): Collection => $section
+                    ->reject(static fn (EventOccurrence $occurrence): bool => $occurrence->getKey() === $hero->getKey())
+                    ->values(),
+                $sections,
+            );
+        }
 
         $visibili = array_filter($sections, static fn (Collection $section): bool => $section->isNotEmpty());
-
-        $heroSponsorship = $this->sponsorships->first($city, SponsorshipPlacement::HomeHero);
-        $hero = $heroSponsorship !== null
-            ? EventOccurrenceQuery::for($city)->forEvent($heroSponsorship->event_id)->promotable()->get()->first()
-            : EventOccurrenceQuery::for($city)->today()->promotable()->get()->unique('event_id')->shuffle()->first();
-        $hero?->loadMissing(['event.venue', 'event.category', 'event.media']);
 
         return view('home', [
             'city' => $city,
@@ -98,7 +152,9 @@ final class HomeController extends Controller
             'lcpOccurrence' => $this->firstVisible($city, $sections),
             // Sponsorizzazione attiva, oppure un evento casuale di oggi.
             'hero' => $hero,
-            'nearby' => $this->nearby($city),
+            'nearby' => $this->nearby($city, $position, $nearbyRadius),
+            'nearbyRadius' => $nearbyRadius,
+            'nearbyPosition' => $position,
             /* La mappa della sezione «vicino a te» mostra tutto ciò che è in
                programma, senza filtri: è una vista d'insieme della città, e
                chi vuole stringere ha la pagina della mappa a un tocco. */
@@ -106,16 +162,19 @@ final class HomeController extends Controller
                finche' nessuno ha comprato niente, e la pagina non se ne
                accorge. */
             'heroSponsorship' => $heroSponsorship,
-            'cardSponsorship' => $this->sponsorships->first($city, SponsorshipPlacement::HomeCard),
-            'mapFilters' => $mapFilters = new EventFilters,
+            /* La card, per una pagina che sta per finire in cache, è un buco:
+               `CachePage` la sceglie a ogni visita dal piano di consegna. Per
+               chi è collegato si sceglie qui, con le sue preferenze. */
+            'cardSlot' => $storing ? $this->slots->prepare($city, SponsorshipPlacement::HomeCard) : null,
+            'cardSponsorship' => $storing ? null : $this->sponsorships->first($city, SponsorshipPlacement::HomeCard),
+            'mapFilters' => $mapFilters = new EventFilters(lat: (float) ($position['lat'] ?? $city->center_lat), lng: (float) ($position['lng'] ?? $city->center_lng), radius: $nearbyRadius),
             'mapPayload' => $this->mapPayload->build($city, $mapFilters, null),
             'stats' => $stats = $this->stats($city),
             'statCells' => $this->statCells($stats),
             'quickFilters' => $this->quickFilters($city),
             'todayLine' => $this->todayLine($city, $stats),
-            'days' => $this->days($city),
+            'calendar' => $this->calendar($city, ($viewer = $request->user()) instanceof User ? $viewer : null),
             'categories' => $this->categories($city),
-            'venues' => $this->venues($city),
             'structuredData' => [
                 $this->structuredData->website($city),
                 $this->structuredData->organization(),
@@ -142,8 +201,8 @@ final class HomeController extends Controller
      */
     private function firstVisible(City $city, array $sections): ?EventOccurrence
     {
-        $live = EventOccurrenceQuery::for($city)->ongoing()->get()->first()
-            ?? EventOccurrenceQuery::for($city)->startingSoon()->get()->first();
+        $live = EventOccurrenceQuery::for($city)->ongoing()->take(1)->first()
+            ?? EventOccurrenceQuery::for($city)->startingSoon()->take(1)->first();
 
         if ($live !== null) {
             return $this->hydrate(new Collection([$live]), 1)->first();
@@ -169,7 +228,11 @@ final class HomeController extends Controller
      *
      * @return Collection<int, EventOccurrence>
      */
-    private function nearby(City $city): Collection
+    /**
+     * @param  array{lat: float, lng: float, saved_at: int, expires_at: int}|null  $position
+     * @return Collection<int, EventOccurrence>
+     */
+    private function nearby(City $city, ?array $position = null, int $radius = 5): Collection
     {
         /*
          * Le colonne si chiamano `center_lat` e `center_lng`, e sono
@@ -186,9 +249,9 @@ final class HomeController extends Controller
         return $this->hydrate(
             EventOccurrenceQuery::for($city)
                 ->upcoming()
-                ->near((float) $city->center_lat, (float) $city->center_lng, config()->float('eventi.nearby_radius_km', 12.0))
+                ->near((float) ($position['lat'] ?? $city->center_lat), (float) ($position['lng'] ?? $city->center_lng), $radius)
                 ->orderByDistance()
-                ->get()
+                ->take(5 * self::OVERSAMPLE)
                 ->unique('event_id')
                 ->values(),
             5,
@@ -309,39 +372,55 @@ final class HomeController extends Controller
     }
 
     /**
-     * Lo scroller dei prossimi giorni con l'indicatore di densità (§11.2).
+     * Il calendario del mese, subito sotto l'apertura.
      *
-     * I conteggi arrivano da una sola interrogazione aggregata, e i giorni
-     * senza eventi restano nell'elenco con densità zero: qui la fila di giorni
-     * è un calendario, e un calendario con i buchi tolti non si legge più.
+     * Per chi non è collegato è il calendario generale, lo stesso di
+     * `/calendario` e in cache insieme alla pagina. Per chi è collegato segue
+     * i suoi interessi (categorie scelte, locali, organizzatori, categorie e
+     * tag seguiti) e toglie ciò che ha nascosto: la pagina di una persona
+     * collegata non entra mai nella cache di pagina (`CachePage`), quindi il
+     * suo calendario non può finire a nessun altro.
      *
-     * @return list<array{date: CarbonImmutable, count: int, density: int}>
+     * Quando i suoi interessi questo mese non portano a niente, la sezione
+     * mostra il calendario della città e lo dice: una griglia vuota direbbe
+     * che in città non succede nulla, che è falso. Senza alcuna data nel mese
+     * la sezione non si disegna (§8.6).
+     *
+     * @return array{cells: list<array{date: CarbonImmutable, in_month: bool, is_today: bool, is_past: bool, count: int, titles: list<string>}>, label: string, month: string, total: int, mode: 'city'|'personal'|'fallback'|'filtered'}|null
      */
-    private function days(City $city): array
+    private function calendar(City $city, ?User $user): ?array
     {
-        $span = config()->integer('eventi.day_scroller_days');
-        $counts = EventOccurrenceQuery::for($city)->nextDays($span)->countsByBusinessDate();
+        $month = CarbonImmutable::now($city->timezone)->startOfMonth();
+        $mode = 'city';
 
-        if ($counts === []) {
-            return [];
+        if ($user === null) {
+            $cells = $this->calendar->grid($city, $month);
+        } else {
+            $cells = $this->calendar->personalGrid($city, $month, $user);
+            $mode = 'personal';
+
+            if ($cells === null || array_sum(array_column($cells, 'count')) === 0) {
+                $mode = $cells === null ? 'filtered' : 'fallback';
+                $cells = $this->calendar->cells($city, $month, $this->calendar->filteredDigest($city, $month, $user));
+            }
         }
 
-        $busiest = max($counts);
-        $today = CarbonImmutable::now($city->timezone)->startOfDay();
-        $days = [];
+        $total = array_sum(array_column($cells, 'count'));
 
-        foreach (range(0, $span - 1) as $offset) {
-            $date = $today->addDays($offset);
-            $count = $counts[$date->format('Y-m-d')] ?? 0;
-
-            $days[] = [
-                'date' => $date,
-                'count' => $count,
-                'density' => $busiest === 0 ? 0 : (int) ceil($count / $busiest * 3),
-            ];
+        if ($total === 0) {
+            return null;
         }
 
-        return $days;
+        return [
+            'cells' => $cells,
+            'label' => __('calendar.month_year', [
+                'month' => DateFormatter::for($city)->monthName($month),
+                'year' => $month->format('Y'),
+            ]),
+            'month' => $month->format('Y-m'),
+            'total' => $total,
+            'mode' => $mode,
+        ];
     }
 
     /**
@@ -372,33 +451,6 @@ final class HomeController extends Controller
         }
 
         return $grid;
-    }
-
-    /**
-     * I locali attivi sono quelli che hanno davvero date in programma, in
-     * ordine di quante ne hanno: "attivo" è una constatazione, non un premio.
-     *
-     * @return Collection<int, Venue>
-     */
-    private function venues(City $city): Collection
-    {
-        $counts = EventOccurrenceQuery::for($city)->upcoming()->countsByVenue();
-
-        if ($counts === []) {
-            return new Collection;
-        }
-
-        arsort($counts);
-        $ids = array_slice(array_keys($counts), 0, 4);
-
-        return Venue::query()
-            ->approved()
-            ->inCity($city)
-            ->whereKey($ids)
-            ->with('media')
-            ->get()
-            ->sortBy(static fn (Venue $venue): int => array_search((int) $venue->getKey(), $ids, true) ?: 0)
-            ->values();
     }
 
     /**

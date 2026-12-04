@@ -44,11 +44,45 @@ return [
     'verification_link_minutes' => 60,
 
     /*
-     * Le lingue che un profilo può scegliere (§15.2). Sono le cartelle di
-     * `lang/`: `en` e `de` esistono e sono vuote, ma la colonna `users.locale`
-     * le accetta già — cambiare lingua non deve richiedere una migration.
+     * Il pacchetto dell'app Android ufficiale. La conferma dell'indirizzo
+     * aperta dal telefono senza sessione offre di riportare il collegamento
+     * firmato nell'app con un `intent://` che nomina **questo** pacchetto:
+     * Android lo consegna solo all'app con quel nome, non a chiunque abbia
+     * dichiarato lo stesso schema. Le build di sviluppo hanno il suffisso
+     * `.debug`.
      */
-    'locales' => ['it', 'en', 'de'],
+    'android_package' => env('ANDROID_APP_PACKAGE', 'it.fabiodalez.incitta'),
+
+    /*
+     * Le lingue che un profilo può scegliere (§15.2).
+     *
+     * **Solo quelle tradotte davvero.** `lang/en` e `lang/de` esistono ma
+     * contengono un `.gitkeep` e nient'altro, e `APP_FALLBACK_LOCALE` punta a
+     * sua volta a `en`: offrirle significava, nel migliore dei casi, un
+     * comando che non fa niente — `user.locale` viene salvato, esposto
+     * nell'API e mandato ai dispositivi, ma nessuno chiama `setLocale()`, e il
+     * sito resta in italiano qualunque cosa si scelga. Nel peggiore, il giorno
+     * in cui qualcuno collega il campo alla lingua dell'applicazione, chi
+     * aveva scelto EN o DE si ritrova le pagine piene di chiavi grezze
+     * (`ui.nav.today`, `events.title`), perché anche il ripiego è vuoto.
+     *
+     * La colonna `users.locale` continua ad accettare qualunque valore:
+     * aggiungere una lingua resta una riga qui, non una migration. Si aggiunge
+     * **dopo** aver riempito la cartella, non prima.
+     */
+    'locales' => ['it'],
+
+    /*
+     * Quanti dispositivi push puo' tenere iscritti un account.
+     *
+     * Ogni endpoint diverso e' una riga in `devices`, e l'endpoint lo scrive
+     * chi chiama: senza un tetto, un account qualsiasi puo' depositarne a
+     * piacere. Dieci coprono chiunque — telefono, tablet, due computer, un
+     * paio di browser per ognuno — e oltre si ricicla il piu' vecchio invece
+     * di rifiutare, perche' chi ha davvero cambiato dispositivo deve poter
+     * iscrivere quello nuovo.
+     */
+    'max_devices_per_user' => 10,
 
     /*
      * Dominio degli indirizzi anonimizzati alla cancellazione dell'account

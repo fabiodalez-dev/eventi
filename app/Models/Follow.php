@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\FollowableType;
+use App\Enums\FollowNotificationMode;
 use Database\Factories\FollowFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,6 +13,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
+/**
+ * @property FollowNotificationMode $notification_mode
+ */
 class Follow extends Model
 {
     /** @use HasFactory<FollowFactory> */
@@ -23,6 +27,7 @@ class Follow extends Model
         'followable_type',
         'followable_id',
         'notify',
+        'notification_mode',
     ];
 
     /** @return BelongsTo<User, $this> */
@@ -53,6 +58,14 @@ class Follow extends Model
         $query->where('followable_type', $type->value);
     }
 
+    /** Un follow che cambia svuota la lettura della richiesta (`User::followsForRequest()`). */
+    protected static function booted(): void
+    {
+        $forget = static fn (Follow $follow) => request()->attributes->remove(User::followsCacheKey((int) $follow->user_id));
+        static::saved($forget);
+        static::deleted($forget);
+    }
+
     /**
      * @return array<string, string>
      */
@@ -60,6 +73,7 @@ class Follow extends Model
     {
         return [
             'notify' => 'boolean',
+            'notification_mode' => FollowNotificationMode::class,
         ];
     }
 }

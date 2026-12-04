@@ -23,22 +23,25 @@
         "ext-pdo": "*",
         "ext-zip": "*",
         "barryvdh/laravel-dompdf": "^3.1",
+        "codebyray/laravel-review-rateable": "^2.2",
         "dedoc/scramble": "^0.13.42",
         "filament/filament": "^5.0",
         "filament/spatie-laravel-media-library-plugin": "^5.7",
         "flowframe/laravel-trend": "^0.5.0",
         "geocoder-php/nominatim-provider": "^5.8",
         "guava/calendar": "^3.2",
-        "intervention/image": "^3.11",
+        "intervention/image": "^4.3",
         "kornrunner/blurhash": "^1.2",
         "laravel-notification-channels/fcm": "^6.1",
-        "laravel-notification-channels/webpush": "^12.1",
+        "laravel-notification-channels/webpush": "^13.0",
         "laravel/framework": "^13.17",
         "laravel/pennant": "^1.26",
         "laravel/sanctum": "^4.3",
         "laravel/scout": "^11.5",
         "laravel/tinker": "^3.0",
         "matanyadaev/laravel-eloquent-spatial": "^4.8",
+        "musonza/chat": "^6.15",
+        "overtrue/laravel-follow": "^6.0",
         "propaganistas/laravel-phone": "^6.0",
         "pxlrbt/filament-excel": "^4.1",
         "rlanvin/php-rrule": "^3.0",
@@ -59,21 +62,27 @@
         "spatie/laravel-settings": "^3.9",
         "spatie/laravel-sitemap": "^8.2",
         "spatie/laravel-sluggable": "^4.0",
+        "stripe/stripe-php": "^22.0",
         "typesense/typesense-php": "^6.0"
     },
     "require-dev": {
+        "barryvdh/laravel-debugbar": "^4.4",
+        "beyondcode/laravel-query-detector": "^2.3",
+        "deptrac/deptrac": "^4.7",
         "fakerphp/faker": "^1.23",
-        "larastan/larastan": "^3.10",
+        "infection/infection": "^0.35.4",
+        "larastan/larastan": "3.15.*",
         "laravel/pail": "^1.2.5",
         "laravel/pao": "^1.0.6",
         "laravel/pint": "^1.27",
         "laravel/telescope": "^5.23",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.6",
-        "pestphp/pest": "^4.7",
-        "pestphp/pest-plugin-browser": "^4.3",
-        "pestphp/pest-plugin-laravel": "^4.1",
-        "phpunit/phpunit": "^12.5.12"
+        "pestphp/pest": "^5.3",
+        "pestphp/pest-plugin-browser": "^5.1",
+        "pestphp/pest-plugin-laravel": "^5.0",
+        "phpstan/phpstan": "^2.3",
+        "phpunit/phpunit": "^13.4"
     },
     "autoload": {
         "psr-4": {
@@ -121,7 +130,21 @@
         ],
         "pre-package-uninstall": [
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
-        ]
+        ],
+        "test:unit": "@php vendor/bin/pest --testsuite=Unit",
+        "test:feature": "@php vendor/bin/pest --testsuite=Feature",
+        "test:arch": "@php vendor/bin/pest --testsuite=Architecture",
+        "test:browser": "@php vendor/bin/pest --configuration=phpunit.browser.xml",
+        "analyse": "@php vendor/bin/phpstan analyse --memory-limit=1G --no-progress",
+        "analyse:max": "@php vendor/bin/phpstan analyse --configuration=phpstan-max.neon --memory-limit=2G --no-progress",
+        "architecture": "@php vendor/bin/deptrac analyse --no-progress",
+        "mutation": "@php vendor/bin/infection app/Support/SafeUrl.php --with-uncovered --test-framework-options=\"--testsuite=Unit\" --threads=2 --min-msi=80 --min-covered-msi=90",
+        "test:sponsorship": "@php vendor/bin/pest tests/Unit/Sponsorship",
+        "test:simulazione": [
+            "@putenv SPONSORSHIP_SIMULATION=1",
+            "@php vendor/bin/pest tests/Unit/Sponsorship/Simulation --group=simulazione"
+        ],
+        "mutation:sponsorship": "@php vendor/bin/infection app/Services/Sponsorship/Delivery/Pacer.php app/Services/Sponsorship/Delivery/TrafficForecast.php app/Services/Sponsorship/Delivery/EventWeights.php app/Services/Sponsorship/Delivery/QuotaAllocator.php app/Services/Sponsorship/Delivery/PacingState.php --with-uncovered --test-framework-options=\"--testsuite=Unit --exclude-group=simulazione-breve,simulazione\" --threads=4 --min-msi=85 --min-covered-msi=90"
     },
     "extra": {
         "laravel": {
@@ -134,7 +157,8 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "php-http/discovery": true
+            "php-http/discovery": true,
+            "infection/extension-installer": true
         }
     },
     "minimum-stability": "stable",

@@ -6,6 +6,7 @@ namespace App\Services\Calendar;
 
 use App\Enums\OccurrenceStatus;
 use App\Models\EventOccurrence;
+use App\Support\EventUrl;
 use DateTimeZone;
 use Illuminate\Support\Str;
 use Spatie\CalendarLinks\Link;
@@ -83,7 +84,7 @@ final class OccurrenceCalendar
             ->uniqueIdentifier($this->identifier($occurrence))
             ->startsAt($occurrence->starts_at->utc())
             ->endsAt($occurrence->effective_ends_at->utc())
-            ->url(route('events.show', $event))
+            ->url(EventUrl::occurrence($occurrence))
             ->status($this->status($occurrence->status));
 
         $description = $this->description($occurrence);
@@ -92,11 +93,17 @@ final class OccurrenceCalendar
             $entry->description($description);
         }
 
-        $venue = $event->venue;
+        $venue = $occurrence->locationVenue();
 
         if ($venue !== null) {
             $entry->address($this->address($occurrence), $venue->name);
             $entry->coordinates((float) $venue->lat, (float) $venue->lng);
+        } else {
+            $custom = $occurrence->event->custom_location ?? [];
+            $entry->address($this->address($occurrence), $custom['name'] ?? '');
+            if (isset($custom['lat'], $custom['lng'])) {
+                $entry->coordinates((float) $custom['lat'], (float) $custom['lng']);
+            }
         }
 
         if ($occurrence->is_all_day) {
@@ -204,7 +211,7 @@ final class OccurrenceCalendar
         $parts = array_filter([
             $event->subtitle,
             $event->short_description,
-            route('events.show', $event),
+            EventUrl::occurrence($occurrence),
         ], static fn (?string $value): bool => filled($value));
 
         return implode("\n\n", $parts);
@@ -212,7 +219,7 @@ final class OccurrenceCalendar
 
     private function address(EventOccurrence $occurrence): string
     {
-        $venue = $occurrence->event->venue;
+        $venue = $occurrence->locationVenue();
 
         if ($venue === null) {
             $custom = is_array($occurrence->event->custom_location) ? $occurrence->event->custom_location : [];

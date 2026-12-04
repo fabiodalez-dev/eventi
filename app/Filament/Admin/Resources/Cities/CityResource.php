@@ -7,11 +7,11 @@ namespace App\Filament\Admin\Resources\Cities;
 use App\Filament\Admin\Resources\Cities\Pages\CreateCity;
 use App\Filament\Admin\Resources\Cities\Pages\EditCity;
 use App\Filament\Admin\Resources\Cities\Pages\ListCities;
+use App\Filament\Concerns\HasSentenceCaseNavigationLabel;
+use App\Filament\Support\BulkActions;
 use App\Filament\Support\EditorialFields;
 use App\Models\City;
 use BackedEnum;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -39,11 +39,13 @@ use Filament\Tables\Table;
  */
 class CityResource extends Resource
 {
+    use HasSentenceCaseNavigationLabel;
+
     protected static ?string $model = City::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMapPin;
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 4;
 
     public static function getNavigationGroup(): ?string
     {
@@ -178,7 +180,7 @@ class CityResource extends Resource
                         Select::make('locale')
                             ->label(__('admin.fields.locale'))
                             ->required()
-                            ->options(['it' => 'it', 'en' => 'en', 'de' => 'de'])
+                            ->options(array_combine(City::LOCALES, City::LOCALES))
                             ->default('it'),
                     ]),
 
@@ -253,9 +255,7 @@ class CityResource extends Resource
                 EditAction::make(),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                BulkActions::make(),
             ]);
     }
 

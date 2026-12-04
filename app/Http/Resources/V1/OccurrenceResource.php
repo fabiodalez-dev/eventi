@@ -13,6 +13,10 @@ use App\Models\TicketTier;
 use App\Queries\EventOccurrenceQuery;
 use App\Support\Api\ApiContext;
 use App\Support\Api\ApiDate;
+use App\Support\Capacity;
+use App\Support\DeclaredCosts;
+use App\Support\Description;
+use App\Support\EventUrl;
 use App\Support\MapLinks;
 use App\Support\TicketTiers;
 use DateTimeInterface;
@@ -39,12 +43,15 @@ final class OccurrenceResource
     public static function toArray(EventOccurrence $occurrence, ApiContext $context): array
     {
         $event = $occurrence->event;
-        $venue = $event->venue;
+        $venue = $occurrence->locationVenue();
         $timezone = $context->timezone;
 
+        $availability = Capacity::for($occurrence);
         $payload = [
             'occurrence_id' => (int) $occurrence->getKey(),
-            'date_url' => route('events.occurrence', ['slug' => $event->slug, 'occurrence' => $occurrence->id]),
+            'interested_count' => $occurrence->interestedCount(),
+            'url_number' => (int) $occurrence->url_number,
+            'date_url' => EventUrl::occurrence($occurrence),
             'previous_starts_at' => ApiDate::instant($occurrence->previous_starts_at, $timezone),
             'event_id' => (int) $event->getKey(),
             'event_slug' => (string) $event->slug,
@@ -61,7 +68,7 @@ final class OccurrenceResource
             'is_all_day' => (bool) $occurrence->is_all_day,
             'business_date' => ApiDate::day($occurrence->business_date),
             'status' => $occurrence->status->value,
-            'status_note' => $occurrence->status_note,
+            'status_note' => Description::plain($occurrence->status_note),
 
             /* L'etichetta di richiamo scritta dal locale («ULTIMI POSTI»):
                testo già pronto da mostrare, non un codice da interpretare. */
@@ -70,8 +77,10 @@ final class OccurrenceResource
             /* Capienza e posti rimasti. `capacity` nullo significa "quella del
                locale": è là che il client la trova, non qui duplicata. */
             'capacity' => $occurrence->capacity,
-            'capacity_left' => $occurrence->capacity_left,
-            'booking_enabled' => (bool) ($occurrence->booking_enabled && $venue?->ticketing_enabled),
+            'capacity_left' => $availability?->left,
+            'availability' => $availability === null ? null : ['remaining' => $availability->left, 'total' => $availability->total],
+            'booking_enabled' => (bool) ($occurrence->booking_enabled && $occurrence->effectiveVenue()?->ticketing_enabled),
+            'booking_opens_at' => $occurrence->booking_enabled && $occurrence->effectiveVenue()?->ticketing_enabled ? $occurrence->booking_opens_at?->toIso8601String() : null,
             'title' => (string) $event->title,
             'subtitle' => $event->subtitle,
             'short_description' => $event->short_description,
@@ -85,6 +94,7 @@ final class OccurrenceResource
             'category' => $event->category === null ? null : CategoryResource::summary($event->category),
             'tags' => self::tags($occurrence, $context),
             'price' => PriceResource::toArray($event, $occurrence),
+            'declared_costs' => DeclaredCosts::for($occurrence),
             'is_outdoor' => (bool) $event->is_outdoor,
             'sponsored' => EventResource::sponsored($event),
             'url' => EventResource::webUrl($event, $context),
@@ -138,7 +148,7 @@ final class OccurrenceResource
     {
         $event = $occurrence->event;
         $city = $context->city;
-        $parameters = ['city' => $city->slug, 'slug' => $event->slug, 'occurrence' => $occurrence->getKey()];
+        $parameters = ['city' => $city->slug, 'slug' => $event->slug, 'occurrence' => $occurrence->url_number];
 
         $venue = $event->venue;
 

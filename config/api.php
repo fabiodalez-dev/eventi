@@ -46,7 +46,6 @@ return [
 
     'auth' => [
         'token_expiration_days' => (int) env('API_TOKEN_EXPIRATION_DAYS', 90),
-        'magic_link_url' => env('API_MAGIC_LINK_URL'),
     ],
 
     /*
@@ -98,6 +97,50 @@ return [
          * proverà a forzare.
          */
         'auth' => 6,
+
+        /*
+         * Quante richieste l'ora, da un solo indirizzo, verso gli indirizzi
+         * che MANDANO UN'EMAIL A UNA CASELLA SCELTA DA CHI CHIAMA: iscrizione,
+         * collegamento di accesso, password dimenticata.
+         *
+         * È un limite a sé e non il valore di `auth`, perché protegge da una
+         * cosa diversa: non da chi prova mille password, ma da chi manda mille
+         * messaggi. E soprattutto `auth` si conta su indirizzo **più email**,
+         * quindi si azzera cambiando email — che è esattamente il gesto di chi
+         * si iscrive in serie o riempie caselle altrui.
+         *
+         * Ciò che si perde non è un contatore: su hosting condiviso quella è
+         * la reputazione SMTP del sito, e la si brucia in un pomeriggio.
+         *
+         * Dieci l'ora sono larghi per una famiglia dietro un solo indirizzo e
+         * stretti per uno script.
+         */
+        'outbound_emails_per_hour' => 10,
+
+        /*
+         * Tentativi di accesso per ACCOUNT in un quarto d'ora, indipendenti
+         * dall'indirizzo di chi prova. Chiude la forza bruta distribuita: il
+         * limite su indirizzo più email vale per la coppia, quindi un pool di
+         * mille indirizzi ottiene mille volte quel tetto sullo stesso
+         * bersaglio.
+         */
+        'attempts_per_account' => 20,
+
+        /*
+         * Tentativi di accesso da un solo INDIRIZZO al minuto, su qualunque
+         * account. Chiude la forza bruta «a spruzzo»: una password sola
+         * provata su mille account diversi resta sotto i due tetti sopra,
+         * perche' ogni coppia e ogni conto vedono un tentativo solo.
+         */
+        'auth_per_ip' => 30,
+
+        /*
+         * Richieste al minuto da un solo indirizzo verso tutta l'API,
+         * qualunque sia l'identificativo di installazione dichiarato: quello
+         * lo sceglie il client, e un client che ne cambia uno a richiesta
+         * non deve poter azzerare il limite.
+         */
+        'per_ip' => 300,
     ],
 
     /*
@@ -123,6 +166,21 @@ return [
         'push' => env('API_PUSH_ENABLED', false),
         'offline_sync' => true,
         'sponsorships' => true,
+        /*
+         * L'area di gestione nuova dell'app (`/api/v1/management/subjects`,
+         * `options` e le rotte sotto `venues/{venue}` e `organizers/{organizer}`):
+         * l'app la accende quando legge `true` da `GET /config`, altrimenti
+         * resta la gestione di prima (solo biglietteria).
+         */
+        'management' => true,
+        /*
+         * La redazione nell'app (`/api/v1/editorial/…`, l'area «Redazione»).
+         * È anche l'interruttore d'emergenza (decisione 13 del piano della
+         * redazione): con `API_EDITORIAL_ENABLED=false` ogni rotta della
+         * redazione risponde 404 e l'app torna al collegamento web, senza
+         * rilasciare. Serve per un telefono perso o un difetto scoperto.
+         */
+        'editorial' => (bool) env('API_EDITORIAL_ENABLED', true),
     ],
 
     /*

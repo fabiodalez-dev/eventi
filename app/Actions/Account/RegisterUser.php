@@ -7,6 +7,7 @@ namespace App\Actions\Account;
 use App\Enums\UserRole;
 use App\Models\User;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Hash;
 
 /**
@@ -17,19 +18,26 @@ use Illuminate\Support\Facades\Hash;
  * predefiniti, che sono quelli della città servita; copiarci sopra
  * `app.timezone` registrerebbe ogni nuovo utente su UTC.
  *
- * La verifica dell'email parte subito perché è la condizione di **qualunque**
- * invio successivo (§15.2): senza, un account resterebbe per sempre capace di
- * salvare e incapace di ricevere, senza sapere perché.
+ * Qui l'account nasce e basta: il messaggio lo spedisce `RequestRegistration`,
+ * che è la sola porta d'ingresso. Non è più la verifica dell'email di Laravel
+ * (`Registered` → `VerifyEmailLink`) ma il collegamento di accesso che
+ * conferma l'indirizzo ed entra (`RegistrationLink`): due messaggi per la
+ * stessa registrazione confonderebbero, e il secondo — la sola verifica —
+ * lascerebbe in sospeso proprio chi si è appena registrato.
  */
 final class RegisterUser
 {
     /**
-     * @param  array{name?: string|null, email: string, password: string, marketing_opt_in?: bool}  $data
+     * @param  array{name?: string|null, first_name?: string|null, last_name?: string|null, email: string, password: string, marketing_opt_in?: bool}  $data
      */
     public function __invoke(array $data): User
     {
+        $first = $this->name($data['first_name'] ?? null);
+        $last = $this->name($data['last_name'] ?? null);
         $user = new User([
-            'name' => $this->name($data['name'] ?? null),
+            'first_name' => $first,
+            'last_name' => $last,
+            'name' => $this->name(trim(($first ?? '').' '.($last ?? ''))) ?? $this->name($data['name'] ?? null),
             'email' => $data['email'],
             'password' => Hash::make($data['password']),
         ]);
@@ -43,6 +51,13 @@ final class RegisterUser
             $user->marketing_opt_in_at = Carbon::now();
         }
 
+        /*
+         * Chi si registra non ha ancora provato di possedere la casella: la
+         * password e i token nati qui valgono finché il titolare non la
+         * dimostra da un'altra parte (`ClaimMailbox`).
+         */
+        $user->email_claim_pending_at = CarbonImmutable::now();
+
         $user->save();
         $user->assignRole(UserRole::User->value);
 
@@ -52,7 +67,6 @@ final class RegisterUser
          * memoria non li conosce finché non li rilegge.
          */
         $user->refresh();
-        $user->sendEmailVerificationNotification();
 
         return $user;
     }

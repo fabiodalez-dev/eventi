@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Notifications;
 
+use App\Enums\EventStatus;
+use App\Enums\FollowableType;
 use App\Enums\NotificationChannel;
 use App\Enums\NotificationSkipReason;
 use App\Enums\NotificationStatus;
@@ -11,12 +13,17 @@ use App\Enums\NotificationType;
 use App\Enums\OccurrenceStatus;
 use App\Models\Event;
 use App\Models\EventOccurrence;
+use App\Models\Follow;
 use App\Models\SavedEvent;
+use App\Models\SavedSearch;
 use App\Models\ScheduledNotification;
 use App\Models\User;
 use App\Models\Venue;
+use App\Models\VenueNotice;
+use App\Support\Capacity;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -33,6 +40,11 @@ use Illuminate\Support\Facades\DB;
  * livello di database (§7.10) ed è, senza Redis e senza lock distribuito (D5),
  * la sola garanzia reale contro il doppio invio. Chiedere due volte la stessa
  * cosa non è un errore — semplicemente non aggiunge nulla.
+ *
+ * Gli eventi dimostrativi (`is_demo`, creati da `events:investor-demo` e
+ * `demo:showcase`) non annunciano nulla a nessuno: né a chi segue il locale,
+ * né allo staff del locale, che non li ha scritti. Restano solo i promemoria
+ * di chi ha salvato la data di sua iniziativa: quella è la sua agenda.
  */
 final class NotificationScheduler
 {
@@ -229,6 +241,22 @@ final class NotificationScheduler
      * Biglietti esauriti (§15.4): immediato, ma con interruttore — chi non lo
      * vuole non lo riceve, e il tetto giornaliero lo conta.
      */
+    public function announceAlmostFull(EventOccurrence $occurrence): int
+    {
+        if (! $this->isFuture($occurrence) || ! in_array($occurrence->status, [OccurrenceStatus::Scheduled, OccurrenceStatus::Moved], true) || $occurrence->event?->isDemo()
+            || $occurrence->event?->status !== EventStatus::Published
+            || ! Capacity::for($occurrence)?->isAlmostFull()) {
+            return 0;
+        }
+        $count = 0;
+        foreach ($this->savers($occurrence) as $userId) {
+            $count += (int) $this->queue($userId, NotificationType::EventAlmostFull,
+                sprintf('almost_full:user_%d:occ_%d', $userId, $occurrence->id), CarbonImmutable::now(), $occurrence);
+        }
+
+        return $count;
+    }
+
     public function announceSoldOut(EventOccurrence $occurrence): int
     {
         $savers = $this->savers($occurrence);
@@ -260,10 +288,93 @@ final class NotificationScheduler
      */
     public function announceEventPublished(Event $event): int
     {
+        if ($event->getRawOriginal('published_at') === null) {
+            $this->announceToVenueFollowers($event);
+        }
+
         return $this->announceToVenueStaff(
             $event,
             NotificationType::EventPublished,
             fn (int $userId): string => sprintf('event_published:user_%d:event_%d', $userId, (int) $event->getKey()),
+        );
+    }
+
+    public function announceToVenueFollowers(Event $event): int
+    {
+        if ($event->venue_id === null || $event->isDemo()) {
+            return 0;
+        }
+
+        $count = 0;
+        Follow::query()->ofType(FollowableType::Venue)->notifying()
+            ->where('followable_id', $event->venue_id)
+            ->chunkById(200, function ($follows) use ($event, &$count): void {
+                $now = CarbonImmutable::now();
+                $rows = [];
+                foreach ($follows as $follow) {
+                    $rows[] = $this->row(
+                        userId: (int) $follow->user_id,
+                        type: NotificationType::VenueNewEvent,
+                        dedupeKey: sprintf('venue_new_event:user_%d:event_%d', $follow->user_id, $event->getKey()),
+                        sendAt: $now,
+                        subject: $event,
+                        payload: ['venue_id' => (int) $event->venue_id],
+                        now: $now,
+                    );
+                }
+                $count += $this->insert($rows);
+            });
+
+        return $count;
+    }
+
+    /**
+     * L'avviso di un locale a chi lo segue con le notifiche accese: parte una
+     * volta per avviso e per persona, e la chiave lo garantisce.
+     */
+    public function announceVenueNotice(VenueNotice $notice): int
+    {
+        $count = 0;
+        Follow::query()->ofType(FollowableType::Venue)->notifying()
+            ->where('followable_id', $notice->venue_id)
+            ->chunkById(200, function ($follows) use ($notice, &$count): void {
+                $now = CarbonImmutable::now();
+                $rows = [];
+                foreach ($follows as $follow) {
+                    $rows[] = $this->row(
+                        userId: (int) $follow->user_id,
+                        type: NotificationType::VenueNotice,
+                        dedupeKey: sprintf('venue_notice:user_%d:notice_%d', $follow->user_id, $notice->getKey()),
+                        sendAt: $now,
+                        subject: $notice,
+                        payload: ['venue_id' => (int) $notice->venue_id],
+                        now: $now,
+                    );
+                }
+                $count += $this->insert($rows);
+            });
+
+        return $count;
+    }
+
+    /**
+     * Le date nuove per una ricerca salvata. La chiave porta il giorno: chi
+     * salva una ricerca riceve al più un avviso al giorno per ricerca, e le
+     * date che arrivano dopo finiscono in quello del giorno dopo.
+     *
+     * @param  list<int>  $occurrenceIds
+     */
+    public function announceSavedSearch(SavedSearch $search, array $occurrenceIds): bool
+    {
+        $now = CarbonImmutable::now();
+
+        return $this->queue(
+            (int) $search->user_id,
+            NotificationType::SavedSearchMatch,
+            sprintf('saved_search:user_%d:search_%d:%s', $search->user_id, $search->getKey(), $now->format('Y-m-d')),
+            $now,
+            $search,
+            ['occurrence_ids' => $occurrenceIds],
         );
     }
 
@@ -288,17 +399,25 @@ final class NotificationScheduler
      */
     private function announceToVenueStaff(Event $event, NotificationType $type, callable $dedupeKey): int
     {
-        $venue = $event->venue;
-
-        if (! $venue instanceof Venue) {
+        if ($event->isDemo()) {
             return 0;
         }
+
+        $venue = $event->venue;
 
         $now = CarbonImmutable::now();
         $rows = [];
 
+        $members = $venue instanceof Venue ? $venue->members : new Collection;
+        if ($event->organizer?->is_active) {
+            $members = $members->merge($event->organizer->users);
+            if ($event->organizer->owner !== null) {
+                $members->push($event->organizer->owner);
+            }
+        }
+
         /** @var User $member */
-        foreach ($venue->members as $member) {
+        foreach ($members->unique('id') as $member) {
             $rows[] = $this->row(
                 userId: (int) $member->getKey(),
                 type: $type,

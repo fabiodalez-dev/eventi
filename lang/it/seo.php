@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'before_going' => 'Prima di andare',
     'city_introductions' => 'Presentazioni specifiche per città',
     'registered_organizer' => 'Organizzatore già presente tra i locali', 'minimum_age' => 'Età minima',
     'parking_type' => 'Tipo di parcheggio', 'parking_free' => 'Gratuito', 'parking_paid' => 'A pagamento', 'parking_none' => 'Non disponibile',
@@ -26,6 +27,7 @@ return [
         'excluded' => 'Escluso dall’indice: contenuto demo o impostazione editoriale.',
         'description' => 'Manca una descrizione.', 'image' => 'Manca la locandina.',
         'location' => 'Manca il luogo.', 'price' => 'Prezzo non specificato.',
+        'title_shortened' => 'Titolo troppo lungo per il risultato di ricerca: viene accorciato in automatico. Scrivine uno corto in «Titolo per i motori» se la parte tagliata conta.',
         'complete' => 'I dati essenziali controllati sono presenti. Verifica comunque la correttezza delle informazioni.',
     ],
     'settings' => 'Anteprima su Google',
@@ -40,6 +42,9 @@ return [
     'date_page' => 'Dettagli di questa data', 'all_dates' => 'Tutte le date di questo evento',
     'rescheduled' => 'Data precedente: :date',
     'fields' => [
+        'membership_notes' => 'Tessera e iscrizione',
+        'mandatory_costs' => 'Costi obbligatori oltre all’ingresso',
+        'weather_policy' => 'In caso di maltempo',
         'starts_at' => 'Inizio del momento in programma', 'ends_at' => 'Fine del momento in programma', 'occurrence' => 'Programma valido per la data',
         'title' => 'Titolo', 'description' => 'Descrizione', 'image' => 'Indirizzo immagine social',
         'introduction' => 'Presentazione', 'parking_notes' => 'Parcheggio', 'transit_notes' => 'Mezzi pubblici',
@@ -52,4 +57,17 @@ return [
     ],
     'event_title' => ':event a :city',
     'home_title' => 'Eventi a :city: oggi, weekend, concerti e cose da fare',
+
+    /*
+     * `llms.txt`: il sommario del sito scritto per chi legge il web per
+     * rispondere a una domanda. La frase di apertura è l'unica occasione per
+     * dire che cosa questo sito sa, quindi dice il luogo, la materia e il
+     * fatto che ogni scheda porta i dati pratici.
+     */
+    'llms' => [
+        'summary' => 'Che cosa si fa a :city: eventi, concerti, mostre, teatro, sagre e vita dei locali, aggiornati ogni giorno. Ogni scheda riporta data, orario, luogo, prezzo e come arrivare.',
+        'pages' => 'Pagine principali',
+        'categories' => 'Categorie',
+        'events' => 'Prossimi eventi',
+    ],
 ];

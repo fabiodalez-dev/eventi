@@ -5,9 +5,16 @@ declare(strict_types=1);
 namespace App\Notifications\Scheduled;
 
 use App\DTOs\NotificationMessage;
+use App\Enums\EventCommentStatus;
 use App\Enums\NotificationChannel;
+use App\Enums\NotificationType;
+use App\Jobs\Middleware\RespectNotificationPreferences;
+use App\Models\Event;
+use App\Models\EventComment;
 use App\Models\User;
+use App\Services\Management\ManagementNoticeTarget;
 use App\Services\Notifications\ChannelSelector;
+use App\Support\Features;
 use App\Support\Notifications\PreferenceLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -15,7 +22,6 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 use NotificationChannels\WebPush\WebPushChannel;
 use NotificationChannels\WebPush\WebPushMessage;
 use Symfony\Component\Mime\Email;
@@ -63,9 +69,36 @@ final class ScheduledMessage extends Notification implements ShouldQueue
         public readonly NotificationChannel $channel = NotificationChannel::Mail,
     ) {}
 
-    /**
-     * @return array<int, string>
-     */
+    public function shouldSend(object $notifiable, string $channel): bool
+    {
+        if (! $notifiable instanceof User || ! $notifiable->canReceiveNotifications() || $notifiable->trashed()) {
+            return false;
+        }
+        $type = $this->message->type;
+        if ($this->message->commentId !== null) {
+            $comment = EventComment::query()->find($this->message->commentId);
+            if ($comment === null || ! Event::query()->readable()->whereKey($comment->event_id)->exists()) {
+                return false;
+            }
+            if ($type === NotificationType::CommentModerated) {
+                if ($comment->user_id !== $notifiable->id || $comment->status !== EventCommentStatus::Hidden) {
+                    return false;
+                }
+            } elseif (! $comment->isPubliclyVisible()) {
+                return false;
+            }
+        }
+
+        return $type->isEnabledFor($notifiable) && (! $type->isMarketing() || Features::newsletterActive());
+    }
+
+    /** @return array<int, object> */
+    public function middleware(object $notifiable, string $channel): array
+    {
+        return [new RespectNotificationPreferences];
+    }
+
+    /** @return array<int, string> */
     public function via(object $notifiable): array
     {
         /*
@@ -80,11 +113,14 @@ final class ScheduledMessage extends Notification implements ShouldQueue
          * stringa: il pacchetto non registra alcun driver `webpush` nel
          * gestore dei canali, e `via()` con una stringa sconosciuta solleva.
          */
-        if ($this->channel !== NotificationChannel::Push) {
+        if ($this->channel === NotificationChannel::Database) {
+            return ['database'];
+        }
+        if ($this->channel === NotificationChannel::Mail) {
             return ['mail', 'database'];
         }
 
-        $delivery = [];
+        $delivery = $this->channel === NotificationChannel::Both ? ['mail'] : [];
         $selector = app(ChannelSelector::class);
 
         if ($selector->webConfigured()) {
@@ -180,23 +216,19 @@ final class ScheduledMessage extends Notification implements ShouldQueue
     public function toFcm(object $notifiable): FcmMessage
     {
         return FcmMessage::create()
-            ->notification(new FcmNotification(
-                title: $this->message->heading,
-                body: implode(' ', $this->message->lines),
-            ))
             ->data([
+                'title' => $this->message->heading,
+                'body' => mb_substr(implode(' ', $this->message->lines), 0, 1000),
+                'user_id' => $notifiable instanceof User ? (string) $notifiable->getKey() : '',
                 'type' => $this->message->type->value,
                 'url' => $this->message->url,
                 'occurrence_id' => $this->message->occurrenceId === null ? '' : (string) $this->message->occurrenceId,
                 'event_id' => $this->message->eventId === null ? '' : (string) $this->message->eventId,
+                ...$this->managementData($notifiable),
             ])
             ->android([
-                'notification' => [
-                    'color' => '#ccff00',
-                    'sound' => 'default',
-                    'channel_id' => 'eventi',
-                ],
                 'priority' => 'high',
+                'ttl' => '3600s',
             ]);
     }
 
@@ -205,6 +237,38 @@ final class ScheduledMessage extends Notification implements ShouldQueue
      */
     public function toArray(object $notifiable): array
     {
-        return $this->message->toArray();
+        $management = $this->management($notifiable);
+
+        return [...$this->message->toArray(), ...($management === null ? [] : ['management' => $management])];
+    }
+
+    /**
+     * Per gli avvisi a chi gestisce, la schermata della gestione da aprire
+     * nell'app (`ManagementNoticeTarget`): nell'archivio come oggetto
+     * `management`, nella push come campi piatti `management_*`, perché i dati
+     * di FCM sono solo stringhe. L'`url` resta quello dell'email.
+     *
+     * @return array{subject_type: string, subject_id: int, area: string, id: int|null}|null
+     */
+    private function management(object $notifiable): ?array
+    {
+        if (! $notifiable instanceof User || ! $this->message->type->isForVenueStaff()) {
+            return null;
+        }
+
+        return app(ManagementNoticeTarget::class)->for($notifiable, $this->message->type, $this->message->eventId, $this->message->venueId);
+    }
+
+    /** @return array<string, string> */
+    private function managementData(object $notifiable): array
+    {
+        $management = $this->management($notifiable);
+
+        return $management === null ? [] : [
+            'management_subject_type' => $management['subject_type'],
+            'management_subject_id' => (string) $management['subject_id'],
+            'management_area' => $management['area'],
+            'management_id' => $management['id'] === null ? '' : (string) $management['id'],
+        ];
     }
 }

@@ -36,6 +36,9 @@ final readonly class NotificationMessage
         public array $items = [],
         public ?int $occurrenceId = null,
         public ?int $eventId = null,
+        public ?int $commentId = null,
+        /* Il locale dell'avviso «locale fermo da tempo»: serve a portarci dentro la gestione dell'app (P12). */
+        public ?int $venueId = null,
     ) {}
 
     /**
@@ -54,6 +57,7 @@ final readonly class NotificationMessage
             'items' => $this->items,
             'occurrence_id' => $this->occurrenceId,
             'event_id' => $this->eventId,
+            ...($this->commentId === null ? [] : ['comment_id' => $this->commentId]),
         ];
     }
 }

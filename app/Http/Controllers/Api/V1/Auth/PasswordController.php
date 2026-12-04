@@ -32,10 +32,13 @@ final class PasswordController extends Controller
 {
     public function forgot(ForgotPasswordRequest $request): JsonResponse
     {
-        Password::broker()->sendResetLink(
-            ['email' => (string) $request->validated('email')],
+        // Dopo la risposta, perché i tempi non dicano se l'indirizzo è registrato: vedi `Web\Account\PasswordResetController::store()`.
+        $email = (string) $request->validated('email');
+
+        defer(static fn () => Password::broker()->sendResetLink(
+            ['email' => $email],
             static fn (User $user, string $token) => $user->notify(new ResetPasswordLink($token)),
-        );
+        ));
 
         return ApiResponse::item(['message' => __('api.auth.password_link_sent')]);
     }

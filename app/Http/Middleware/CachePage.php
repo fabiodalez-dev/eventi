@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Models\SponsorshipGrant;
 use App\Services\Cache\FrontendCacheConfiguration;
+use App\Services\RememberedLocation;
+use App\Services\Sponsorship\Delivery\ImpressionToken;
+use App\Services\Sponsorship\SponsorSlots;
 use App\Support\Consent;
 use App\Support\ContentVersion;
+use App\Support\Csp;
 use App\Support\CurrentCity;
+use App\Support\Sponsorship\ActiveGrants;
+use App\View\Components\HomeNextEvent;
+use App\View\Components\LiveNow;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as IlluminateResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,18 +25,17 @@ use Throwable;
 
 /**
  * La full-page cache di §12.3: **scheletro** della pagina iniziale, di
- * "stasera", del weekend, delle categorie e dei locali attivi, per cinque
+ * "stasera", del weekend, delle categorie e dei locali attivi, per almeno trenta
  * minuti, invalidata alla pubblicazione di un evento.
  *
  * ## Perché "scheletro" è la parola importante
  *
  * §12.3 avverte del conflitto: una finestra mobile di tre ore ("inizia tra
  * poco") non può stare dentro una pagina in cache — o la pagina è in cache e
- * la sezione mente, o la sezione è giusta e il TTFB crolla. La soluzione era
- * già stata presa in §11.2: "In corso" e "Inizia tra poco" sono un componente
- * Livewire caricato **dopo** il primo disegno (D25). Quello che finisce qui
- * dentro è tutto il resto, che a cinque minuti di distanza è identico a sé
- * stesso.
+ * la sezione mente, o la sezione è giusta e il TTFB crolla. Per questo la
+ * copia contiene un segnaposto: "In corso" e "Inizia tra poco" vengono
+ * renderizzati di nuovo su ogni risposta, mentre tutto il resto rimane nello
+ * scheletro conservato per almeno trenta minuti.
  *
  * ## Le due cose che una pagina in cache non può portarsi dietro
  *
@@ -54,6 +60,34 @@ final class CachePage
      */
     private const CSRF_PLACEHOLDER = '@@csrf-token@@';
 
+    /**
+     * Il segnaposto del nonce della CSP (§16).
+     *
+     * Stesso problema del token CSRF e stessa soluzione: il numero vale per
+     * **una** risposta, e la copia salvata verrà servita ad altre. Congelarlo
+     * nella copia significherebbe mandare a tutti una pagina i cui script
+     * dichiarano un numero che non è quello dell'intestazione — cioè, in
+     * pratica, una pagina senza JavaScript.
+     */
+    private const NONCE_PLACEHOLDER = '@@csp-nonce@@';
+
+    /** The time-sensitive homepage fragment is rendered afresh on every hit. */
+    private const LIVE_NOW_PLACEHOLDER = '@@live-now@@';
+
+    /** Il prossimo evento accanto al calendario: stesso motivo, frammento a parte. */
+    private const HOME_NEXT_PLACEHOLDER = '@@home-next@@';
+
+    /** Uno dei quattro segnaposto qui sopra, già presente nella pagina prima che li metta io. */
+    private const FORGED_PLACEHOLDER = '/@@(?=(?:csrf-token|csp-nonce|live-now|home-next)@@)/';
+
+    /**
+     * L'attributo della richiesta che dice al controller «questa pagina sta
+     * per finire in cache»: card della home e cima dell'elenco allora non si
+     * scelgono lì ma diventano buchi, riempiti qui a ogni risposta
+     * (`SponsorSlots`).
+     */
+    public const STORING = 'page_cache.storing';
+
     public function handle(Request $request, Closure $next): Response
     {
         app(FrontendCacheConfiguration::class)->apply();
@@ -71,30 +105,76 @@ final class CachePage
         }
 
         if (is_string($cached)) {
-            return response($this->restore($cached), 200)
+            return response($this->restore($this->decompress($cached)), 200)
                 ->header('Content-Type', 'text/html; charset=utf-8')
                 ->header('X-Page-Cache', 'hit');
         }
 
+        $request->attributes->set(self::STORING, true);
         $response = $next($request);
+        $drawn = $response->getContent();
 
         if ($this->isCacheable($request) && $this->isStorable($response)) {
             $content = (string) $response->getContent();
 
             try {
-                Cache::store(config('page_cache.store') ?: null)->put(
-                    $key,
-                    str_replace(csrf_token(), self::CSRF_PLACEHOLDER, $content),
-                    now()->addMinutes(config()->integer('page_cache.ttl_minutes')),
-                );
+                $store = Cache::store(config('page_cache.store') ?: null);
+                Cache::lock('page-cache-index-lock', 10)->block(3, function () use ($store, $key, $content): void {
+                    $keys = $store->get('page-cache-index', []);
+                    $keys = is_array($keys) ? array_values(array_filter($keys, static fn ($item): bool => is_string($item) && $item !== $key)) : [];
+                    $keys[] = $key;
+                    while (count($keys) > config()->integer('page_cache.max_entries')) {
+                        $store->forget(array_shift($keys));
+                    }
+                    $store->put($key, $this->compress($this->depersonalise($content)), now()->addMinutes(config()->integer('page_cache.ttl_minutes')));
+                    $store->forever('page-cache-index', $keys);
+                });
             } catch (Throwable $exception) {
                 report($exception);
+            }
+        }
+
+        /*
+         * Anche la risposta che ha riempito la cache riceve le sponsorizzazioni
+         * dal buco, come le successive: la griglia disegnata è intera, e la
+         * data promossa la toglie il riempimento. Vale anche quando alla fine
+         * la pagina non si è potuta salvare.
+         */
+        if (is_string($drawn) && SponsorSlots::present($drawn)) {
+            /* `setContent()` di Laravel sostituirebbe anche la vista di
+               partenza: la si rimette, così chi la ispeziona (i test) vede
+               ancora i dati che il controller le ha passato. */
+            $view = $response instanceof IlluminateResponse ? $response->original : null;
+            $response->setContent(ImpressionToken::fillPlaceholders(app(SponsorSlots::class)->fill(SponsorSlots::extract($drawn))));
+
+            if ($response instanceof IlluminateResponse && $view !== null) {
+                $response->original = $view;
             }
         }
 
         $response->headers->set('X-Page-Cache', 'miss');
 
         return $response;
+    }
+
+    /** Keep file-cache entries small while preserving compatibility with old entries. */
+    private function compress(string $content): string
+    {
+        $compressed = gzencode($content, 6);
+
+        return $compressed === false ? $content : $compressed;
+    }
+
+    /** Entries written before compression are plain HTML and remain readable. */
+    private function decompress(string $cached): string
+    {
+        if (! str_starts_with($cached, "\x1f\x8b")) {
+            return $cached;
+        }
+
+        $content = @gzdecode($cached);
+
+        return $content === false ? $cached : $content;
     }
 
     /**
@@ -115,21 +195,53 @@ final class CachePage
      * parametri a piacere e generare voci illimitate, e su un disco quasi
      * pieno riempire la cache è un modo per fermare il sito.
      *
+     * ## Il guasto che questo elenco ha già avuto una volta
+     *
+     * Un filtro che cambia i risultati e **non** compare qui produce
+     * avvelenamento della cache: `/eventi?budget=0` e `/eventi` diventano la
+     * stessa voce, quindi il primo anonimo che passa con quel parametro decide
+     * cosa vedono tutti gli altri fino alla scadenza. Era il caso di `budget`,
+     * `discovery`, `days` e — aggiunto ieri da un'altra mano — `membership`.
+     *
+     * L'elenco è pubblico perché `CachePageParametersTest` lo confronta con le
+     * regole di `EventFilterRequest` e `VenueFilterRequest`: il prossimo filtro
+     * che qualcuno aggiunge senza passare da qui fa fallire un test invece di
+     * aprire il buco in silenzio.
+     *
      * @var list<string>
      */
-    private const QUERY_ALLOWED = [
+    public const QUERY_ALLOWED = [
         'access',
+        // La pagina delle recensioni di locali e organizzatori: la leggono i
+        // controller e non una FormRequest, ma cambia la pagina quanto un filtro.
+        'recensioni',
         'accessible',
+        'age',
+        'all_dates',
+        'stroller',
+        'changing_table',
+        'kids_area',
         'archivio',
+        'nearby_radius',
         'category',
         'date',
+        /* Tre valori ammessi (7, 30, 90): la dimensione è limitata. */
+        'days',
+        'discovery',
         'family',
         'from',
         'lat',
         'lng',
+        'membership',
         'municipality',
         'outdoor',
         'page',
+        /*
+         * L'archivio di un organizzatore (`/organizzatori/{slug}?past=1`).
+         * Senza, la scheda e il suo archivio condividerebbero la stessa
+         * chiave: chi arriva per secondo riceverebbe l'elenco dell'altro.
+         */
+        'past',
         'price',
         'radius',
         'sort',
@@ -164,25 +276,53 @@ final class CachePage
      * `QUERY_ALLOWED`, riordinati: due indirizzi che chiedono la stessa cosa
      * scritta in ordine diverso sono la stessa pagina, e devono essere la
      * stessa voce.
+     *
+     * ## Quanto costa comporla, e perché conta
+     *
+     * Questo metodo gira **prima** di andare a vedere se la pagina è già
+     * pronta, quindi lo pagano anche — soprattutto — le richieste che la
+     * trovano. Misurato sul progetto, in locale con il database sulla stessa
+     * macchina:
+     *
+     * ```
+     * query delle concessioni attive : 1,59 ms   <- il 90% del totale
+     * due hash_file                  : 0,06 ms
+     * tre letture di cache           : 0,16 ms
+     * ```
+     *
+     * La `whereHas` sulle concessioni è passata in `App\Support\Sponsorship\ActiveGrants`,
+     * che la tiene per la stessa durata della pagina: una interrogazione al
+     * periodo di validità per città invece di una per richiesta. Il resto è rimasto dov'era
+     * perché costa poco e perché è la parte che deve avere effetto **subito**
+     * — la revisione che scrive il pulsante «svuota la cache» del pannello non
+     * deve essere recepita senza attendere la scadenza della copia.
+     *
+     * I due `hash_file` restano: sei centesimi di millisecondo, e l'impronta
+     * del contenuto è più solida della data di modifica quando il rilascio
+     * avviene per `rsync`, che le date sa preservarle.
      */
     public function key(Request $request): string
     {
         $city = app(CurrentCity::class)->get();
         $cityId = $city === null ? 0 : (int) $city->getKey();
+        $appearance = in_array($request->cookie('incitta_appearance'), ['light', 'dark'], true)
+            ? $request->cookie('incitta_appearance')
+            : 'system';
 
         return sprintf(
-            'pagina:%d:%d:%s:%s:%s',
+            'pagina:%d:%d:%s:%s:%s:%s',
             $cityId,
             ContentVersion::for($cityId),
             app()->getLocale(),
             app(Consent::class)->fingerprint(),
+            $appearance,
             sha1($request->getSchemeAndHttpHost().$this->canonicalUrl($request)
                 .now($city->timezone ?? config('app.timezone'))->format('Y-m-d')
                 .Cache::get('frontend_cache_revision', '0')
                 .(is_file(public_path('build/release.json')) ? hash_file('sha256', public_path('build/release.json')) : '')
                 .(is_file(public_path('build/manifest.json')) ? hash_file('sha256', public_path('build/manifest.json')) : '')
-                .Cache::get('consent_scripts_revision', '0').SponsorshipGrant::active()
-                    ->whereHas('venue', fn ($q) => $q->where('city_id', $cityId))->orderBy('id')->pluck('id')->toJson()),
+                .Cache::get('consent_scripts_revision', '0')
+                .ActiveGrants::fingerprint($cityId)),
         );
     }
 
@@ -203,6 +343,18 @@ final class CachePage
                 continue;
             }
 
+            /* `all_dates` è un interruttore: la mappa guarda solo se è acceso
+               (`$request->boolean()`). `?all_dates=1`, `=true`, `=on` sono la
+               stessa pagina, e `=zzz` è la pagina senza il parametro: ridotto a
+               «1 oppure niente», un valore qualsiasi non apre una voce nuova. */
+            if ($nome === 'all_dates') {
+                if ($request->boolean('all_dates')) {
+                    $parametri[$nome] = '1';
+                }
+
+                continue;
+            }
+
             $valore = $request->query->all()[$nome];
 
             if (is_array($valore)) {
@@ -216,12 +368,77 @@ final class CachePage
                 continue;
             }
 
-            $parametri[$nome] = (string) $valore;
+            /* Il raggio arriva da un menu con pochi valori, ma nella query
+               string è un numero libero: `5`, `5.0` e `5.0000001` sono la
+               stessa richiesta e devono essere la stessa voce, altrimenti
+               bastano le cifre decimali per moltiplicare le chiavi. */
+            $parametri[$nome] = $nome === 'radius' && is_numeric($valore)
+                ? (string) round((float) $valore, 1)
+                : (string) $valore;
         }
 
         ksort($parametri);
 
         return $request->getPathInfo().'?'.http_build_query($parametri);
+    }
+
+    /**
+     * I valori dei filtri hanno una forma e una dimensione plausibili?
+     *
+     * Non è una seconda validazione — quella la fanno le FormRequest, più
+     * tardi e meglio. È il tetto al numero di **chiavi distinte** che una
+     * richiesta può creare: qui non interessa se il valore è giusto, interessa
+     * che non sia uno dei miliardi possibili.
+     */
+    private function hasBoundedFilters(Request $request): bool
+    {
+        foreach (self::QUERY_ALLOWED as $nome) {
+            if (! $request->query->has($nome)) {
+                continue;
+            }
+
+            $valore = $request->query->all()[$nome];
+
+            if (is_array($valore) && count($valore) > 10) {
+                return false;
+            }
+
+            foreach (is_array($valore) ? $valore : [$valore] as $singolo) {
+                if (! is_scalar($singolo) || mb_strlen((string) $singolo) > 120) {
+                    return false;
+                }
+            }
+        }
+
+        /* Cinquanta pagine sono più di quante chiunque ne sfogli, e sono un
+           tetto: senza, `?page=` da solo vale un file per ogni intero. */
+        $pagina = $request->query->all()['page'] ?? null;
+
+        if ($pagina !== null && (! is_string($pagina) || ! preg_match('/^[1-9][0-9]?$/D', $pagina) || (int) $pagina < 1 || (int) $pagina > 50)) {
+            return false;
+        }
+        $recensioni = $request->query->all()['recensioni'] ?? null;
+        if ($recensioni !== null && (! is_string($recensioni) || ! preg_match('/^[1-9][0-9]?$/D', $recensioni))) {
+            return false;
+        }
+
+        /* Le tre date: se non sono nella forma che il sito produce, la pagina
+           si disegna e non si conserva. */
+        foreach (['from', 'to'] as $nome) {
+            $valore = $request->query->all()[$nome] ?? null;
+
+            if ($valore !== null && (! is_string($valore) || ! $this->isCalendarDay($valore))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isCalendarDay(string $valore): bool
+    {
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $valore) === 1
+            && checkdate((int) substr($valore, 5, 2), (int) substr($valore, 8, 2), (int) substr($valore, 0, 4));
     }
 
     /**
@@ -232,7 +449,9 @@ final class CachePage
     private function isCacheable(Request $request): bool
     {
         // Booking capacity and sale windows must not be frozen in a full-page cache.
-        if ($request->routeIs('events.show', 'events.occurrence')) {
+        // Anche con il prefisso della città: `routes/public.php` è montato due
+        // volte, la seconda con i nomi `city.*`.
+        if ($request->routeIs('events.show', 'events.occurrence', 'city.events.show', 'city.events.occurrence')) {
             return false;
         }
         if (! config()->boolean('page_cache.enabled')) {
@@ -253,9 +472,10 @@ final class CachePage
          * string: sono indirizzi diversi a ogni metro percorso, quindi chiavi
          * diverse a ogni richiesta. Salvarli riempirebbe la cache di voci che
          * nessuno rileggerà mai — la stessa trappola dell'arrotondamento al
-         * quarto d'ora, vista da un'altra parte.
+         * quarto d'ora, vista da un'altra parte. Anche il rettangolo `bbox`
+         * della mappa cambia a ogni spostamento e resta fuori dalla cache.
          */
-        if ($request->hasAny(['near', 'lat', 'lng'])) {
+        if ($request->hasAny(['near', 'lat', 'lng', 'bbox']) || $request->hasCookie(RememberedLocation::COOKIE)) {
             return false;
         }
 
@@ -268,6 +488,46 @@ final class CachePage
          * piacere — il buco che l'elenco di `QUERY_ALLOWED` serve a chiudere.
          */
         if ($request->filled('q')) {
+            return false;
+        }
+
+        /* «Aperti adesso» cambia a ogni fascia oraria: una copia servita per
+           mezz'ora mostrerebbe locali che intanto hanno chiuso. */
+        if ($request->boolean('aperto')) {
+            return false;
+        }
+
+        /*
+         * `budget` resta fuori dalla cache come la ricerca libera, e per
+         * entrambe le sue ragioni.
+         *
+         * Cambia i risultati — arriva dalla procedura «stasera» e stringe le
+         * occorrenze per prezzo — quindi non può mancare dalla chiave: due
+         * budget diversi non sono la stessa pagina. Ma è un intero fra 0 e
+         * 10.000, cioè diecimila chiavi possibili da un parametro solo: in
+         * chiave sarebbe l'unico valore ammesso con cui qualcuno può far
+         * crescere la cache a piacere, che è esattamente il buco che
+         * `QUERY_ALLOWED` esiste per chiudere. Su uno spazio da 10 GB già
+         * esaurito una volta, quel conto va fatto.
+         *
+         * Le pagine con un budget si disegnano quindi ogni volta. Sono quelle
+         * della procedura guidata, che passa già da `PersonalizeDiscovery` e
+         * non è traffico di massa.
+         */
+        if ($request->filled('budget') || $request->query('date') === 'last_hours') {
+            return false;
+        }
+
+        /*
+         * E i valori fuori forma non entrano in cache affatto.
+         *
+         * `canonicalUrl()` compone la chiave dai valori **grezzi** della query
+         * string: gira nel middleware, prima che qualunque FormRequest li
+         * abbia validati. Un `?page=99999999`, un `?from=qualunquecosa` o un
+         * valore da diecimila caratteri sono chiavi legittime per questo
+         * codice, e ognuna è un file in più sul disco.
+         */
+        if (! $this->hasBoundedFilters($request)) {
             return false;
         }
 
@@ -313,8 +573,85 @@ final class CachePage
         return is_string($content) && $content !== '';
     }
 
+    /**
+     * Toglie dalla copia da salvare i due valori che valgono per **una sola**
+     * risposta: il token CSRF e il nonce della CSP.
+     *
+     * Sono entrambi stringhe casuali lunghe, quindi la sostituzione non può
+     * colpire nient'altro nel documento.
+     */
+    private function depersonalise(string $content): string
+    {
+        /* I segnaposto qui sotto sono testo semplice, e il testo degli utenti
+           (il titolo di un evento) arriva nella pagina escapato per l'HTML ma
+           non per loro: se la pagina li porta già, li spengo prima di mettere
+           i miei, così `restore()` non riempie quelli scritti da altri.
+           `&#64;` il browser lo mostra come `@`. Quelli delle
+           sponsorizzazioni li spegne `SponsorSlots::extract()`. */
+        $content = preg_replace(self::FORGED_PLACEHOLDER, '&#64;@', $content) ?? $content;
+        $content = preg_replace(
+            '/<!-- page-cache-live-now:start -->.*?<!-- page-cache-live-now:end -->/s',
+            self::LIVE_NOW_PLACEHOLDER,
+            $content,
+        ) ?? $content;
+        $content = preg_replace(
+            '/<!-- page-cache-home-next:start -->.*?<!-- page-cache-home-next:end -->/s',
+            self::HOME_NEXT_PLACEHOLDER,
+            $content,
+        ) ?? $content;
+        /* Card e cima dell'elenco diventano buchi, e i gettoni delle
+           visualizzazioni (anche quello dell'apertura) segnaposto: un gettone
+           vale per una visita sola. */
+        $content = SponsorSlots::extract($content);
+        $content = str_replace(csrf_token(), self::CSRF_PLACEHOLDER, $content);
+        $nonce = app(Csp::class)->issued();
+
+        return $nonce === null ? $content : str_replace($nonce, self::NONCE_PLACEHOLDER, $content);
+    }
+
+    /**
+     * Un frammento disegnato adesso, con i titoli degli eventi dentro: i
+     * segnaposto che porta già si spengono, come nella copia salvata, prima
+     * che il riempimento qui sotto li cerchi nella pagina.
+     */
+    private static function neutralised(string $fragment): string
+    {
+        return SponsorSlots::neutralise(preg_replace(self::FORGED_PLACEHOLDER, '&#64;@', $fragment) ?? $fragment);
+    }
+
+    /**
+     * E li rimette, quelli di **questa** risposta.
+     *
+     * Il nonce lo ha già generato `SecurityHeaders` all'andata, prima ancora
+     * che si arrivasse qui: la pagina servita dalla cache e l'intestazione che
+     * la accompagna dichiarano quindi lo stesso numero.
+     */
     private function restore(string $content): string
     {
-        return str_replace(self::CSRF_PLACEHOLDER, csrf_token(), $content);
+        if (str_contains($content, self::LIVE_NOW_PLACEHOLDER)) {
+            $component = app(LiveNow::class);
+            $fragment = '<!-- page-cache-live-now:start -->'.self::neutralised(view('components.live-now', [
+                'ongoing' => $component->ongoing,
+                'startingSoon' => $component->startingSoon,
+            ])->render()).'<!-- page-cache-live-now:end -->';
+            $content = str_replace(self::LIVE_NOW_PLACEHOLDER, $fragment, $content);
+        }
+
+        if (str_contains($content, self::HOME_NEXT_PLACEHOLDER)) {
+            $next = app(HomeNextEvent::class);
+            $fragment = '<!-- page-cache-home-next:start -->'
+                .($next->shouldRender() ? self::neutralised($next->render()->with($next->data())->render()) : '')
+                .'<!-- page-cache-home-next:end -->';
+            $content = str_replace(self::HOME_NEXT_PLACEHOLDER, $fragment, $content);
+        }
+
+        /* Le sponsorizzazioni: un'estrazione dal piano per ogni buco, poi un
+           gettone nuovo per ogni segnaposto. Dalla cache, senza query. */
+        $content = ImpressionToken::fillPlaceholders(app(SponsorSlots::class)->fill($content));
+
+        $content = str_replace(self::CSRF_PLACEHOLDER, csrf_token(), $content);
+        $nonce = app(Csp::class)->issued();
+
+        return $nonce === null ? $content : str_replace(self::NONCE_PLACEHOLDER, $nonce, $content);
     }
 }

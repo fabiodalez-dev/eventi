@@ -10,16 +10,23 @@ use App\Enums\PriceFilter;
 use App\Enums\SponsorshipPlacement;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Concerns\InteractsWithCity;
+use App\Http\Middleware\CachePage;
 use App\Http\Requests\Web\EventFilterRequest;
 use App\Models\Category;
 use App\Models\Tag;
+use App\Queries\EventOccurrenceQuery;
+use App\Services\Account\ContentPreferences;
 use App\Services\Map\MapPayload;
+use App\Services\Search\ContextualFacets;
 use App\Services\Search\EventFinder;
 use App\Services\Search\FilterFacets;
+use App\Services\Search\SearchMissLog;
 use App\Services\Seo\EditorialContent;
 use App\Services\Seo\EventListingMeta;
 use App\Services\Seo\StructuredData;
 use App\Services\Sponsorship\SponsorshipSelector;
+use App\Services\Sponsorship\SponsorSlots;
+use App\Support\EventUrl;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 
@@ -43,6 +50,7 @@ final class EventListController extends Controller
         private readonly StructuredData $structuredData,
         private readonly MapPayload $mapPayload,
         private readonly SponsorshipSelector $sponsorships,
+        private readonly SponsorSlots $slots,
     ) {}
 
     public function index(EventFilterRequest $request): View
@@ -103,7 +111,25 @@ final class EventListController extends Controller
     {
         $city = $this->city();
 
+        /*
+         * Le esigenze di accessibilità del profilo (D61) valgono quando
+         * l'indirizzo non sceglie già: `access=nessuna` le spegne per questa
+         * vista. Le pagine di chi è dentro non passano dalla cache delle
+         * pagine, quindi i filtri di una persona non finiscono a un'altra.
+         */
+        $profileNeeds = [];
+        $user = request()->user();
+        if ($user !== null && ! request()->has('access')) {
+            $profileNeeds = app(ContentPreferences::class)->selection($user)['access_needs'];
+            if ($profileNeeds !== []) {
+                $filters = $filters->withAccess([...$filters->access, ...$profileNeeds]);
+            }
+        }
+
         $occurrences = $this->finder->paginate($city, $filters);
+        if ($filters->q !== '' && $occurrences->total() === 0) {
+            app(SearchMissLog::class)->record($city, $filters->q, request()->ip());
+        }
 
         $meta = $this->meta
             ->build($city, $filters, $occurrences->total())
@@ -119,10 +145,57 @@ final class EventListController extends Controller
             $meta = $editorial->meta($taxonomy, $meta)->withIndexable($meta->indexable && $editorial->taxonomyIndexable($taxonomy, $city));
         }
 
+        if (request()->integer('page', 1) > 1) {
+            $meta = $meta->withTitle($meta->title.' — Pagina '.request()->integer('page'));
+        }
+
+        /*
+         * Per una pagina che sta per finire in cache la cima dell'elenco è un
+         * buco: `CachePage` la sceglie a ogni visita dal piano di consegna, e
+         * toglie dalla risposta la data promossa (`SponsorSlots`). Qui allora
+         * la griglia resta intera. Gli eventi che rispettano i filtri si
+         * calcolano adesso e viaggiano nel segnaposto.
+         */
+        $storing = request()->attributes->get(CachePage::STORING) === true;
+        $sponsorSlot = $storing && ! $filters->discovery ? $this->slots->prepare($city, SponsorshipPlacement::ListTop, $filters) : null;
+        $sponsorship = $storing ? null : $this->sponsorships->first($city, SponsorshipPlacement::ListTop, filters: $filters);
+        $sponsoredOccurrence = null;
+        if ($sponsorship !== null) {
+            $sponsoredOccurrence = $this->finder->query($city, $filters)
+                ->forEvents([$sponsorship->event_id])->promotable()->firstPerEvent(1)->first()
+                ?? EventOccurrenceQuery::for($city)->forEvents([$sponsorship->event_id])
+                    ->promotable()->firstPerEvent(1)->first();
+            $sponsoredOccurrence?->loadMissing(['event.venue', 'event.category', 'event.media', 'venue']);
+        }
+
+        /*
+         * La data promossa non si ripete fra i risultati.
+         *
+         * La card sponsorizzata pesca dalla **stessa** interrogazione
+         * dell'elenco, quindi senza questo la serata comprata compariva due
+         * volte nella stessa scorsa di pollice: una in cima a pagamento e una
+         * poche card sotto, gratis. Perde l'inserzionista, che paga uno spazio
+         * che duplica una riga che avrebbe avuto comunque, e perde chi legge,
+         * che vede lo stesso titolo due volte e conta l'elenco per due.
+         *
+         * Si toglie **la singola occorrenza**, non l'evento: un ciclo di dieci
+         * appuntamenti di cui uno è promosso deve continuare a mostrare gli
+         * altri nove: sono date diverse, non doppioni.
+         */
+        if ($sponsoredOccurrence !== null) {
+            $occurrences->setCollection(
+                $occurrences->getCollection()
+                    ->reject(fn ($occurrence): bool => $occurrence->getKey() === $sponsoredOccurrence->getKey())
+                    ->values()
+            );
+        }
+
         return view('events.index', [
             'city' => $city,
+            'profileNeeds' => $profileNeeds,
             'taxonomy' => $taxonomy,
             'filters' => $filters,
+            'facetCounts' => app(ContextualFacets::class)->build($city, $filters),
             'occurrences' => $occurrences,
             /* La mappa affiancata all'elenco mostra gli STESSI filtri: e' il
                senso della terza colonna del riferimento (D46) — si stringe un
@@ -134,7 +207,9 @@ final class EventListController extends Controller
             /* La campagna in cima ai risultati (§sponsorizzazioni). E' `null`
                quasi sempre, e la vista non disegna niente: uno slot vuoto non
                lascia un buco. */
-            'sponsorship' => $this->sponsorships->first($city, SponsorshipPlacement::ListTop),
+            'sponsorship' => $sponsorship,
+            'sponsoredOccurrence' => $sponsoredOccurrence,
+            'sponsorSlot' => $sponsorSlot,
             'meta' => $meta,
             'categories' => $this->facets->categories(),
             'tags' => $this->facets->tags(),
@@ -143,7 +218,7 @@ final class EventListController extends Controller
             'venues' => $this->facets->venues($city),
             'structuredData' => [$this->structuredData->collection($meta->title, $meta->canonical,
                 collect($occurrences->items())->map(fn ($occurrence): array => [
-                    'name' => $occurrence->event->title, 'url' => route('events.show', $occurrence->event),
+                    'name' => $occurrence->event->title, 'url' => EventUrl::occurrence($occurrence),
                 ])->values()->all()), $this->structuredData->breadcrumbs([
                     ['name' => __('ui.nav.home'), 'url' => url('/')],
                     ['name' => $meta->heading, 'url' => url()->current()],
@@ -188,7 +263,7 @@ final class EventListController extends Controller
                 DatePreset::Today => route('events.today'),
                 DatePreset::Tomorrow => route('events.tomorrow'),
                 DatePreset::Weekend => route('events.weekend'),
-                DatePreset::Tonight, DatePreset::Week, DatePreset::StartingSoon, DatePreset::Ongoing => null,
+                DatePreset::Tonight, DatePreset::Week, DatePreset::StartingSoon, DatePreset::LastHours, DatePreset::Ongoing => null,
             };
         }
 

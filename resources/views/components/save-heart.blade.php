@@ -16,7 +16,7 @@
 @props([
     'occurrence',
     'saved' => false,
-    /* icon (solo cuore) · label (cuore e testo) */
+    /* icon (solo segnalibro) · label (segnalibro e testo) · count (compatto sulla locandina) */
     'variant' => 'icon',
 ])
 
@@ -53,19 +53,28 @@
         type="submit"
         aria-pressed="{{ $isSaved ? 'true' : 'false' }}"
         data-save-button
+        data-save-variant="{{ $variant }}"
         @class([
-            'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold ring-1 transition',
+            'inline-flex items-center justify-center font-semibold transition [&>*]:pointer-events-none',
+            'ring-1' => $variant !== 'icon',
+            'min-h-9 min-w-0 max-w-full gap-1.5 px-2.5 py-1 text-[0.6875rem] leading-none' => $variant === 'count',
+            'min-h-12 min-w-12 gap-1.5 px-3 py-1.5 text-xs' => $variant !== 'count',
             'bg-brand text-on-brand ring-brand' => $isSaved,
-            'bg-surface text-ink-muted ring-line hover:text-ink hover:border-accent' => ! $isSaved,
+            'bg-transparent text-ink-muted hover:text-accent' => ! $isSaved && $variant === 'icon',
+            'bg-surface text-ink-muted ring-line hover:text-ink hover:border-accent' => ! $isSaved && $variant !== 'icon',
         ])
     >
         {{-- Il cuore di Lucide (D47). Lo script di `app.js` accende e spegne
              il riempimento via style inline: gli attributi del componente
              (stroke, fill) sono lo stato spento, lo style quello acceso. --}}
-        <x-lucide name="heart" class="size-4" data-save-icon @style(['fill: currentColor; stroke: none; stroke-width: 0' => $isSaved]) />
+        @if ($slot->isNotEmpty())
+            {{ $slot }}
+        @else
+        <x-lucide name="bookmark" class="size-4" data-save-icon @style(['fill: currentColor; stroke: none; stroke-width: 0' => $isSaved]) />
 
         <span @class(['sr-only' => $variant === 'icon']) data-save-text>
             {{ $isSaved ? __('account.save.remove') : __('account.save.action') }}
         </span>
+        @endif
     </button>
 </form>

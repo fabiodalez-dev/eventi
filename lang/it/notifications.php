@@ -11,6 +11,10 @@ declare(strict_types=1);
  * deve aprire una classe PHP per farlo.
  */
 return [
+    'venue_new_event' => [
+        'subject' => 'Nuovo evento da :venue',
+        'line' => ':venue ha pubblicato :title.',
+    ],
 
     'actions' => [
         'open_event' => 'Apri la scheda evento',
@@ -18,6 +22,44 @@ return [
         'open_tonight' => 'Guarda cosa c\'è oggi',
         'open_weekend' => 'Guarda il weekend',
         'open_panel' => 'Apri il pannello',
+        'open_venue' => 'Apri la scheda del locale',
+        'open_search' => 'Vedi tutte le date',
+        'open_saved' => 'Apri i tuoi salvati',
+    ],
+
+    'saved_weekly' => [
+        'subject' => 'La tua settimana su inCittà',
+        'heading' => 'Le tue date della settimana',
+        'line' => '{1} Hai una data salvata nei prossimi sette giorni.|[2,*] Hai :count date salvate nei prossimi sette giorni.',
+        'cancelled' => 'annullata',
+        'moved' => 'spostata',
+        'sold_out' => 'esaurita',
+    ],
+
+    'next_edition' => [
+        'subject' => 'Torna: :title',
+        'line' => 'C’è una nuova edizione: :when :where. L’avevi chiesto tu, sulla scheda dell’edizione passata.',
+    ],
+
+    'bookings_open' => [
+        'subject' => 'Prenotazioni aperte: :title',
+        'line' => 'Si può prenotare per la data di :when :where. Ti avevamo promesso di avvisarti appena si apriva.',
+    ],
+
+    'tickets_available' => [
+        'subject' => 'Posti di nuovo disponibili: :title',
+        'line' => 'La data di :when :where non è più esaurita. Ti avevamo promesso di avvisarti: i posti possono finire di nuovo in fretta.',
+    ],
+
+    'venue_notice' => [
+        'subject' => ':venue · :kind',
+        'heading' => ':kind: :venue',
+        'until' => 'Fino al :date.',
+    ],
+
+    'saved_search' => [
+        'subject' => 'Nuove date per «:name»',
+        'line' => '{1} Una data nuova corrisponde alla tua ricerca salvata.|[2,*] :count date nuove corrispondono alla tua ricerca salvata.',
     ],
 
     'common' => [
@@ -43,7 +85,7 @@ return [
 
     'venue_rejected' => [
         'subject' => 'La richiesta per :venue non è stata accolta',
-        'line' => 'Abbiamo esaminato la scheda di :venue e non possiamo pubblicarla così com\'è.',
+        'line' => 'Ho esaminato la scheda di :venue e non posso pubblicarla così com\'è.',
         'why' => 'Se pensi che ci sia un errore, rispondi a questa email: la leggiamo.',
     ],
 
@@ -66,7 +108,7 @@ return [
         'heading' => ':title è stato annullato',
         'line' => 'La data del :when non si terrà.',
         'note' => 'Il locale ha aggiunto: :note',
-        'why' => 'Ti avvisiamo perché avevi questa data in agenda: gli annullamenti arrivano sempre.',
+        'why' => 'Ti avviso perché avevi questa data in agenda: gli annullamenti arrivano sempre.',
     ],
 
     'moved' => [
@@ -74,7 +116,7 @@ return [
         'heading' => ':title cambia orario',
         'previous' => 'Era in programma :when.',
         'line' => 'Ora comincia :when.',
-        'why' => 'Ti avvisiamo perché avevi questa data in agenda: gli spostamenti arrivano sempre.',
+        'why' => 'Ti avviso perché avevi questa data in agenda: gli spostamenti arrivano sempre.',
     ],
 
     'sold_out' => [
@@ -94,6 +136,13 @@ return [
         'subject' => 'Stasera in città',
         'heading' => 'Stasera',
         'line' => ':count date che cominciano stasera.',
+    ],
+
+    'tonight_nearby' => [
+        'subject' => 'Stasera vicino a te',
+        'heading' => 'Stasera',
+        'line_near' => ':count date che cominciano stasera, vicino a dove ti trovi di solito.',
+        'line_city' => ':count date che cominciano stasera a :city.',
     ],
 
     'weekend' => [
@@ -130,8 +179,10 @@ return [
             'event_cancelled' => 'Ricevi questa email perché avevi salvato questa data. Gli annullamenti non si disattivano.',
             'event_moved' => 'Ricevi questa email perché avevi salvato questa data. Gli spostamenti non si disattivano.',
             'event_sold_out' => 'Ricevi questa email perché hai salvato questa data.',
+            'venue_new_event' => 'Ricevi questo avviso perché segui il locale su :product.',
             'venue_digest' => 'Ricevi questo riepilogo perché segui locali, generi o etichette su :product.',
             'daily_digest' => 'Ricevi questo riepilogo perché hai acceso il riassunto giornaliero.',
+            'tonight_nearby' => 'Ricevi questo avviso perché hai acceso la proposta della sera.',
             'weekend_newsletter' => 'Ricevi questa newsletter perché hai dato il consenso a riceverla.',
             'event_published' => 'Ricevi questa email perché gestisci il locale a cui appartiene questo evento.',
             'event_rejected' => 'Ricevi questa email perché gestisci il locale a cui appartiene questo evento.',
@@ -146,6 +197,19 @@ return [
         'mandatory' => 'Gli avvisi di annullamento e di cambio orario delle date che hai salvato arrivano sempre: sono la ragione per cui salvare una data serve a qualcosa.',
         'submit' => 'Salva le preferenze',
         'account' => 'Hai un account: dal profilo puoi cambiare anche fuso orario, lingua e ore di silenzio.',
+        'signed_only' => 'Da questo collegamento puoi solo ridurre ciò che ricevi. Per attivare una notifica, togliere le ore di silenzio o iscriverti alla newsletter serve l’accesso.',
+        'signed_only_login' => 'Accedi',
+        'interests_hint' => 'Le categorie e i locali da cui ricevere riepiloghi, e le ricerche salvate.',
+        'delivery_title' => 'Come ricevere gli avvisi',
+        'what_title' => 'Cosa ricevere',
+        'daily_digest_time' => 'A che ora arriva il riepilogo giornaliero',
+        'tonight_title' => 'La proposta della sera',
+        'newsletter_title' => 'Newsletter',
+    ],
+
+    'interests' => [
+        'selected' => '{0} Nessuna scelta|{1} Una scelta|[2,*] :count scelte',
+        'delivery_hint' => 'Email, dispositivo o archivio in app.',
     ],
 
     /*
@@ -160,18 +224,30 @@ return [
      */
     'push' => [
         'title' => 'Notifiche sul dispositivo',
-        'lead' => 'Ricevi gli avvisi su questo dispositivo invece che per email. Le email tornano da sole se non lo apri per un mese.',
+        'lead' => 'Attiva questo dispositivo e scegli il canale di consegna qui sopra. In modalità automatica uso le email se non hai dispositivi attivi negli ultimi 30 giorni.',
         'toggle' => 'Attiva le notifiche su questo dispositivo',
         'ios' => 'Su iPhone e iPad funzionano solo se aggiungi il sito alla schermata Home.',
+        'unavailable' => 'Le notifiche web su questo dispositivo non sono attualmente disponibili. Puoi scegliere Email come canale di consegna.',
         'signed_out' => 'Per attivarle su questo dispositivo devi accedere: da un collegamento ricevuto per email si possono solo spegnere.',
         'on' => 'Attive su questo dispositivo.',
-        'off' => 'Spente su questo dispositivo. Gli avvisi tornano per email.',
+        'off' => 'Spente su questo dispositivo. La consegna dipende dal canale scelto qui sopra.',
         'denied' => 'Il browser ha bloccato le notifiche per questo sito: si riattivano dalle sue impostazioni.',
-        'unsupported' => 'Questo browser non supporta le notifiche: continuerai a riceverle per email.',
-        'failed' => 'Non è stato possibile attivarle. Riprova più tardi: intanto gli avvisi arrivano per email.',
+        'unsupported' => 'Questo browser non supporta le notifiche. Scegli Email per ricevere gli avvisi via posta.',
+        'failed' => 'Non è stato possibile attivarle. Riprova più tardi oppure scegli Email come canale di consegna.',
         'enabled' => 'Notifiche attivate su questo dispositivo.',
         'disabled' => 'Notifiche disattivate su questo dispositivo.',
         'unauthenticated' => 'Sessione scaduta: accedi di nuovo.',
+        'reset' => 'Riattiva / reimposta questo browser',
+        'test' => 'Mostra notifica di prova',
+        'test_help' => 'La prova verifica la visualizzazione su questo dispositivo. Gli avvisi automatici rispettano i canali e gli orari salvati qui sopra.',
+        'help_title' => 'Come reimpostare i permessi',
+        'help_steps' => [
+            'Chrome, Edge o Firefox: apri l’icona accanto all’indirizzo del sito, poi Permessi o Impostazioni sito → Notifiche. Scegli Consenti oppure reimposta il permesso.',
+            'Safari su Mac: Safari → Impostazioni → Siti web → Notifiche, quindi consenti inCittà.',
+            'Su iPhone e iPad: aggiungi inCittà alla schermata Home e aprila da lì. Controlla anche Impostazioni → Notifiche → inCittà.',
+            'Torna qui e premi «Riattiva / reimposta questo browser».',
+        ],
+        'help_note' => 'Per proteggere la tua scelta, il sito non può cancellare un rifiuto imposto dal browser. Il comando rinnova soltanto l’iscrizione di questo browser.',
     ],
 
     'unsubscribed' => [
@@ -179,6 +255,17 @@ return [
         'body' => 'Non riceverai più: :type.',
         'mandatory' => 'Questa tipologia non si può disattivare: riguarda le date che hai salvato tu.',
         'undo' => 'Cambia le altre preferenze',
+        'home' => 'Vai agli eventi',
+    ],
+
+    /*
+     * Il testo nella casella dell'account e nella push degli avvisi che
+     * erano solo email (Q3), quando la riga dell'email non basta da sola: il
+     * resto riusa le frasi dell'email.
+     */
+    'in_app' => [
+        'sponsorship_weekly' => 'Dal :da al :a: :viste visualizzazioni e :aperture aperture.',
+        'venue_monthly' => 'Nel mese di :mese: :views schede evento aperte e :profile visite alla pagina del locale.',
     ],
 
 ];

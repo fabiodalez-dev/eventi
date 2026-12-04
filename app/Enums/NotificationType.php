@@ -30,12 +30,67 @@ enum NotificationType: string
     case EventCancelled = 'event_cancelled';
     case EventMoved = 'event_moved';
     case EventSoldOut = 'event_sold_out';
+    case EventAlmostFull = 'event_almost_full';
+    case VenueNewEvent = 'venue_new_event';
     case VenueDigest = 'venue_digest';
+    case VenueMonthlyReport = 'venue_monthly_report';
     case DailyDigest = 'daily_digest';
+    case TonightNearby = 'tonight_nearby';
     case WeekendNewsletter = 'weekend_newsletter';
     case EventPublished = 'event_published';
     case EventRejected = 'event_rejected';
     case VenueInactive = 'venue_inactive';
+
+    /*
+     * I commenti agli eventi. `CommentReply` e `CommentReaction` nascono da un
+     * gesto altrui su un contenuto proprio; `CommentModerated` dice all'autore
+     * che il suo commento è stato tolto dalla vista, perché altrimenti
+     * continuerebbe a chiedersi perché nessuno risponde. `EventNewComment` va
+     * a chi gestisce il locale o l'organizzatore dell'evento.
+     */
+    case CommentReply = 'comment_reply';
+    case CommentReaction = 'comment_reaction';
+    case CommentModerated = 'comment_moderated';
+    case EventNewComment = 'event_new_comment';
+
+    /*
+     * Un avviso del locale a chi lo segue (pausa, chiusura, riapertura) e le
+     * date nuove che corrispondono a una ricerca salvata. Entrambe partono di
+     * nostra iniziativa e passano dal tetto giornaliero; la prima segue
+     * l'interruttore di chi segue i locali, la seconda non ha interruttore
+     * perché l'interruttore è la ricerca stessa: la si cancella.
+     */
+    case VenueNotice = 'venue_notice';
+    case SavedSearchMatch = 'saved_search_match';
+
+    /*
+     * Il riepilogo del lunedì delle date salvate per la settimana, e
+     * l'avviso che una data esaurita è tornata disponibile. Il primo segue
+     * l'interruttore dei promemoria (riguarda ciò che la persona ha salvato),
+     * il secondo quello degli esauriti; nessuno dei due consuma il tetto
+     * giornaliero, perché sono stati chiesti.
+     */
+    case SavedWeekly = 'saved_weekly';
+    case TicketsAvailable = 'tickets_available';
+    case BookingsOpen = 'bookings_open';
+    case NextEdition = 'next_edition';
+
+    /*
+     * Gli avvisi a chi gestisce, o chiede di gestire, che prima erano solo
+     * email (Q3): l'email resta quella di sempre, e accanto arrivano la riga
+     * nella casella dell'account e la push. Non passano mai dalla coda di
+     * `scheduled_notifications`: le manda la classe che manda l'email, nel
+     * momento in cui la manda (`MessageFactory` li dichiara fuori banda).
+     * `VenueMonthlyReport`, più sopra, è dello stesso gruppo ma ha già il suo
+     * interruttore.
+     */
+    case SponsorshipOrderDecided = 'sponsorship_order_decided';
+    case SponsorshipWeeklyReport = 'sponsorship_weekly_report';
+    case VenueApplicationApproved = 'venue_application_approved';
+    case VenueApplicationRejected = 'venue_application_rejected';
+    case VenueAccessGranted = 'venue_access_granted';
+    case OrganizerAccessGranted = 'organizer_access_granted';
+    case VenueModerated = 'venue_moderated';
 
     public function label(): string
     {
@@ -69,7 +124,13 @@ enum NotificationType: string
     public function countsTowardDailyCap(): bool
     {
         return match ($this) {
-            self::VenueDigest, self::DailyDigest, self::WeekendNewsletter, self::EventSoldOut => true,
+            self::VenueDigest, self::DailyDigest, self::TonightNearby, self::WeekendNewsletter, self::EventSoldOut, self::EventAlmostFull, self::VenueNotice, self::SavedSearchMatch => true,
+            /*
+             * Le reazioni passano dal tetto giornaliero, le risposte no: una
+             * risposta attesa che arriva alle 23 è utile, venti «mi piace»
+             * alle 23 sono un fastidio.
+             */
+            self::CommentReaction => true,
             default => false,
         };
     }
@@ -87,14 +148,29 @@ enum NotificationType: string
     /**
      * Le notifiche che arrivano a chi gestisce un locale (§15.4, ultima riga)
      * non passano dalle preferenze di chi consulta il sito: chi ha proposto un
-     * evento deve sapere se è stato pubblicato o rifiutato.
+     * evento deve sapere se è stato pubblicato o rifiutato. Lo stesso per
+     * chi aspetta l'esito di una richiesta, di un ordine o di un invito (Q3):
+     * sul sito non hanno un interruttore, e nell'app nemmeno.
      */
     public function isForVenueStaff(): bool
     {
         return match ($this) {
-            self::EventPublished, self::EventRejected, self::VenueInactive => true,
+            self::EventPublished, self::EventRejected, self::VenueInactive, self::EventNewComment,
+            self::SponsorshipOrderDecided, self::SponsorshipWeeklyReport, self::VenueApplicationApproved,
+            self::VenueApplicationRejected, self::VenueAccessGranted, self::OrganizerAccessGranted, self::VenueModerated => true,
             default => false,
         };
+    }
+
+    /**
+     * Le righe che possono portare dentro la gestione dell'app
+     * (`ManagementNoticeTarget`) e che l'area «Notifiche» di un locale o di
+     * un'organizzazione elenca: gli avvisi a chi gestisce più il rapporto
+     * mensile, che ha un interruttore e per questo non è fra quelli sopra.
+     */
+    public function opensManagement(): bool
+    {
+        return $this->isForVenueStaff() || $this === self::VenueMonthlyReport;
     }
 
     /**
@@ -115,10 +191,13 @@ enum NotificationType: string
         $preferences = $user->notificationPreferences();
 
         return match ($this) {
-            self::EventReminder => $preferences->reminders,
-            self::EventSoldOut => $preferences->soldOut,
-            self::VenueDigest => $preferences->venueDigest,
+            self::EventReminder, self::SavedWeekly, self::NextEdition => $preferences->reminders,
+            self::EventSoldOut, self::EventAlmostFull, self::TicketsAvailable, self::BookingsOpen => $preferences->soldOut,
+            self::VenueDigest, self::VenueNewEvent, self::VenueNotice => $preferences->venueDigest,
             self::DailyDigest => $preferences->dailyDigest,
+            self::TonightNearby => $preferences->tonight,
+            self::VenueMonthlyReport => $preferences->venueReport,
+            self::CommentReply, self::CommentReaction => $preferences->comments,
             default => true,
         };
     }
@@ -142,10 +221,13 @@ enum NotificationType: string
         }
 
         $key = match ($this) {
-            self::EventReminder => 'reminders',
-            self::EventSoldOut => 'sold_out',
-            self::VenueDigest => 'venue_digest',
+            self::EventReminder, self::SavedWeekly, self::NextEdition => 'reminders',
+            self::EventSoldOut, self::EventAlmostFull, self::TicketsAvailable, self::BookingsOpen => 'sold_out',
+            self::VenueDigest, self::VenueNewEvent, self::VenueNotice => 'venue_digest',
             self::DailyDigest => 'daily_digest',
+            self::TonightNearby => 'tonight',
+            self::VenueMonthlyReport => 'venue_report',
+            self::CommentReply, self::CommentReaction => 'comments',
             default => null,
         };
 

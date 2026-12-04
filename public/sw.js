@@ -40,7 +40,13 @@ self.addEventListener("push", (event) => {
             // impilarsi: su un telefono la seconda copia della stessa cosa e'
             // rumore.
             tag: payload.tag || undefined,
-            icon: "/favicon.ico",
+            // Un PNG vero, e non piu' `/favicon.ico`: quel file e' stato per
+            // mesi da zero byte, quindi ogni notifica arrivava con l'icona di
+            // ripiego del sistema. Il distintivo e' la sagoma monocromatica
+            // che Android mette nella barra di stato: del file usa solo la
+            // trasparenza, il colore lo decide lui.
+            icon: "/icon-192.png",
+            badge: "/notification-badge.png",
             data: data,
         }),
     );
@@ -57,7 +63,11 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
     event.notification.close();
 
-    const url = (event.notification.data && event.notification.data.url) || "/";
+    let url = self.location.origin + "/";
+    try {
+        const target = new URL(event.notification.data?.url || "/", self.location.origin);
+        if (target.origin === self.location.origin && !target.username && !target.password) url = target.href;
+    } catch { /* Invalid destinations open the homepage. */ }
 
     event.waitUntil(
         self.clients

@@ -9,16 +9,24 @@ use App\Enums\SeoIndexing;
 use App\Models\Category;
 use App\Models\City;
 use App\Models\Event;
+use App\Models\EventOccurrence;
 use App\Models\Tag;
+use App\Models\Venue;
+use App\Support\BeforeGoingDefaults;
 use App\Support\CurrentCity;
+use App\Support\DeclaredCosts;
 use App\Support\SafeUrl;
 use Illuminate\Database\Eloquent\Model;
 
 final class EditorialContent
 {
     /** @return array<string, mixed> */
-    public function details(Model $model): array
+    public function details(Model $model, ?EventOccurrence $occurrence = null): array
     {
+        if ($model instanceof Event && $occurrence !== null) {
+            $model = clone $model;
+            $model->setRelation('venue', $occurrence->effectiveVenue());
+        }
         $own = is_array($model->getAttribute('content_details')) ? $model->getAttribute('content_details') : [];
         if ($model instanceof Category || $model instanceof Tag) {
             $city = app(CurrentCity::class)->get();
@@ -30,10 +38,34 @@ final class EditorialContent
             unset($own['city_introductions']);
         }
         if ($model instanceof Event && $model->venue !== null) {
-            $defaults = array_intersect_key($this->details($model->venue), array_flip([
-                'parking_type', 'parking_notes', 'transit_notes', 'entrance_notes', 'accessibility_notes', 'accessibility',
-            ]));
-            $own = array_replace($defaults, array_filter($own, fn ($value): bool => $value !== null && $value !== ''));
+            $own = BeforeGoingDefaults::merge(BeforeGoingDefaults::forVenue($model->venue), $own);
+        }
+
+        if ($model instanceof Event) {
+            $own['membership'] = $model->membershipRequirement()?->value;
+            if ($occurrence !== null) {
+                $own = BeforeGoingDefaults::merge($own, $occurrence->practical_details ?? []);
+            }
+            $own['practical_items'] = app(BeforeGoing::class)->items($model, $own);
+            $own['declared_costs'] = DeclaredCosts::for($occurrence);
+        } elseif ($model instanceof Venue) {
+            /*
+             * Le stesse voci pratiche, per il locale che le ha compilate.
+             *
+             * Caratteristiche, servizi, fasce d'età e note erano campi che un
+             * locale riempiva e nessuna pagina stampava: il codice che le
+             * disegna girava solo per gli eventi. `BeforeGoing` parte da un
+             * evento, e qui un evento non c'è: un evento non salvato che porta
+             * soltanto il `content_details` del locale evita di riscrivere
+             * quelle regole una seconda volta, con il rischio che le due copie
+             * divergano al primo campo nuovo.
+             *
+             * Il locale resta volutamente scollegato dall'evento fittizio:
+             * `items()` chiuderebbe l'elenco con i servizi del locale, che la
+             * scheda elenca già nella colonna a fianco.
+             */
+            $own['practical_items'] = app(BeforeGoing::class)
+                ->items((new Event)->forceFill(['content_details' => $own]), $own);
         }
 
         return $own;

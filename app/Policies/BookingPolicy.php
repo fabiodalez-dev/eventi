@@ -8,6 +8,7 @@ use App\Enums\UserRole;
 use App\Models\Booking;
 use App\Models\EventOccurrence;
 use App\Models\User;
+use App\Support\RequestMemo;
 
 class BookingPolicy
 {
@@ -16,11 +17,22 @@ class BookingPolicy
         return $booking->user_id === $user->id;
     }
 
+    public function checkIn(User $user, EventOccurrence $occurrence): bool
+    {
+        return $this->manage($user, $occurrence)
+            || $occurrence->checkinStaff()->whereKey($user->id)->exists();
+    }
+
     public function manage(User $user, EventOccurrence $occurrence): bool
     {
-        $venueId = $occurrence->event?->venue_id;
+        if ($occurrence->event?->organizer?->managedBy($user)) {
+            return true;
+        }
+        $venueId = $occurrence->effectiveVenue()?->id;
 
+        /* I locali di chi guarda si leggono una volta per richiesta: una
+           scheda con molte date chiede questa policy per ciascuna. */
         return $venueId !== null && ($user->hasAnyRole([UserRole::Admin->value, UserRole::SuperAdmin->value])
-            || $user->ownedVenues()->whereKey($venueId)->exists());
+            || in_array($venueId, RequestMemo::remember('booking-policy:owned-venues:'.$user->id, fn (): array => $user->activeOwnedVenues()->pluck('venues.id')->map(fn (mixed $id): int => (int) $id)->all()), true));
     }
 }

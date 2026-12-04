@@ -8,18 +8,11 @@ use App\DTOs\ImportedEventDto;
 use App\DTOs\ImportMapping;
 use App\Exceptions\ImportException;
 use App\Models\ImportSource;
+use App\Services\Import\Concerns\DownloadsSource;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
-use GuzzleHttp\Exception\TransferException;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\PendingRequest;
-use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Http;
-use Psr\Http\Message\RequestInterface;
-use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\UriInterface;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Component\VEvent;
 use Sabre\VObject\Property;
@@ -70,9 +63,14 @@ final class IcsImportDriver implements ImportSourceDriver
      * misura in cui un calendario normale arriva in pochi giri e uno abnorme
      * si ferma subito.
      */
-    private const CHUNK_BYTES = 65536;
+    use DownloadsSource;
 
     public function __construct(private readonly ImportUrlGuard $guard) {}
+
+    protected function acceptHeader(): string
+    {
+        return 'text/calendar, text/plain;q=0.9';
+    }
 
     /*
      * Nota sulle annotazioni `VEvent<mixed>`: i nodi di `sabre/vobject` sono
@@ -101,6 +99,16 @@ final class IcsImportDriver implements ImportSourceDriver
     public function fetch(ImportSource $source): array
     {
         $body = $this->download($source);
+
+        /*
+         * Un ICS comincia sempre con `BEGIN:VCALENDAR`. Il controllo sta qui e
+         * non dopo il parsing perché una pagina di errore HTML servita con
+         * stato 200 — la risposta tipica di un portale che ha spostato il
+         * calendario — darebbe altrimenti un messaggio incomprensibile.
+         */
+        if (! str_contains(strtoupper($body), 'BEGIN:VCALENDAR')) {
+            throw ImportException::notACalendar();
+        }
 
         try {
             $document = Reader::read($body);
@@ -177,137 +185,6 @@ final class IcsImportDriver implements ImportSourceDriver
     }
 
     // ------------------------------------------------------------- il trasporto
-
-    /**
-     * Lo scaricamento, che è l'unico punto in cui questo progetto va a
-     * prendere un indirizzo scritto da qualcun altro. Tre difese, e nessuna
-     * sostituisce le altre:
-     *
-     * 1. `ImportUrlGuard` prima della richiesta — schema e rete di
-     *    destinazione (SSRF);
-     * 2. lo stesso controllo su **ogni redirect**, perché un server pubblico
-     *    che risponde `302 Location: http://127.0.0.1/` aggirerebbe il primo,
-     *    più un tetto al numero di salti;
-     * 3. un tetto ai byte **mentre arrivano**: la risposta si legge a blocchi
-     *    e ci si ferma appena supera il limite. Chiedere l'intero corpo e
-     *    misurarlo dopo significa averlo già tenuto tutto in memoria, che è
-     *    esattamente ciò da cui il limite dovrebbe difendere.
-     */
-    private function download(ImportSource $source): string
-    {
-        $url = $this->guard->assert((string) $source->url);
-
-        try {
-            $response = $this->request($source)->get($url);
-        } catch (ConnectionException $exception) {
-            throw ImportException::unreachable($url, $exception->getMessage());
-        } catch (TransferException $exception) {
-            // Troppi redirect, o un trasferimento interrotto: non è un guasto
-            // del calendario, è un guasto del trasporto, e si racconta come tale.
-            throw ImportException::unreachable($url, $exception->getMessage());
-        }
-
-        if ($response->failed()) {
-            throw ImportException::httpStatus($response->status());
-        }
-
-        $body = $this->read($response);
-
-        /*
-         * Un ICS comincia sempre con `BEGIN:VCALENDAR`. Il controllo sta qui e
-         * non dopo il parsing perché una pagina di errore HTML servita con
-         * stato 200 — la risposta tipica di un portale che ha spostato il
-         * calendario — darebbe altrimenti un messaggio incomprensibile.
-         */
-        if (! str_contains(strtoupper($body), 'BEGIN:VCALENDAR')) {
-            throw ImportException::notACalendar();
-        }
-
-        return $body;
-    }
-
-    /**
-     * Il corpo della risposta letto a blocchi, con il limite applicato durante
-     * la lettura. `Content-Length`, quando c'è, evita perfino di cominciare —
-     * ma non ci si fida solo di quello: è un'intestazione, cioè una promessa
-     * di chi risponde, e una risposta senza lunghezza dichiarata o con una
-     * lunghezza falsa è proprio il caso da fermare.
-     */
-    private function read(Response $response): string
-    {
-        $limit = config()->integer('import.max_bytes');
-        $declared = $response->header('Content-Length');
-
-        if (is_numeric($declared) && (int) $declared > $limit) {
-            throw ImportException::tooLarge($limit);
-        }
-
-        $stream = $response->toPsrResponse()->getBody();
-        $body = '';
-
-        while (! $stream->eof()) {
-            $chunk = $stream->read(self::CHUNK_BYTES);
-
-            if ($chunk === '') {
-                break;
-            }
-
-            $body .= $chunk;
-
-            if (strlen($body) > $limit) {
-                $stream->close();
-
-                throw ImportException::tooLarge($limit);
-            }
-        }
-
-        return $body;
-    }
-
-    /**
-     * Le credenziali sono cifrate dal cast del model. La forma decide il modo:
-     * `utente:password` è un'autenticazione di base, tutto il resto è un token
-     * al portatore — che è come i calendari privati di Google e Nextcloud si
-     * fanno leggere quando non usano un URL segreto.
-     */
-    private function request(ImportSource $source): PendingRequest
-    {
-        $request = Http::timeout(config()->integer('import.timeout'))
-            ->connectTimeout(config()->integer('import.connect_timeout'))
-            ->withUserAgent(config()->string('app.name').' calendar import')
-            ->withHeaders(['Accept' => 'text/calendar, text/plain;q=0.9, */*;q=0.5'])
-            ->withOptions([
-                // La risposta arriva a blocchi: è ciò che permette di fermarsi
-                // a metà di un file troppo grande invece che dopo.
-                'stream' => true,
-                'allow_redirects' => [
-                    'max' => config()->integer('import.max_redirects'),
-                    'strict' => true,
-                    'referer' => false,
-                    'protocols' => ['http', 'https'],
-                    'on_redirect' => function (RequestInterface $from, ResponseInterface $response, UriInterface $to): void {
-                        $this->guard->assert((string) $to);
-                    },
-                ],
-            ]);
-
-        $credentials = $source->credentials;
-
-        if (! is_string($credentials) || trim($credentials) === '') {
-            return $request;
-        }
-
-        $mapping = ImportMapping::fromSource($source);
-        $basic = $mapping->auth === 'basic' || ($mapping->auth === null && str_contains($credentials, ':'));
-
-        if ($basic) {
-            [$user, $password] = array_pad(explode(':', $credentials, 2), 2, '');
-
-            return $request->withBasicAuth($user, $password);
-        }
-
-        return $request->withToken($credentials);
-    }
 
     // ------------------------------------------------------------------ il tempo
 

@@ -9,7 +9,9 @@ use App\Actions\ModerateEventAction;
 use App\Actions\PublishEventAction;
 use App\Enums\EventStatus;
 use App\Filament\Admin\Resources\Events\EventResource;
+use App\Filament\Admin\Resources\Sponsorships\SponsorshipResource;
 use App\Models\Event;
+use App\Models\Sponsorship;
 use App\Models\User;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -49,6 +51,72 @@ final class EventModeration
     }
 
     /**
+     * Le decisioni nell'intestazione della scheda in sola lettura: lì «Vedi
+     * sul sito» sta già fra i pulsanti della testata, e ripeterlo sopra
+     * sarebbe un doppione.
+     *
+     * @return array<Action|ActionGroup>
+     */
+    public static function decisions(): array
+    {
+        return [
+            self::publish(),
+            ActionGroup::make([
+                self::unpublish(),
+                self::reject(),
+                self::cancel(),
+                self::feature(),
+                self::duplicate(),
+            ])
+                ->label(__('admin.actions.more'))
+                ->icon(Heroicon::OutlinedEllipsisVertical)
+                ->button()
+                ->color('gray')
+                ->dropdown(),
+        ];
+    }
+
+    /**
+     * Le stesse decisioni **nella riga dell'elenco**, senza menu annidati:
+     * le raccoglie l'`ActionGroup` della tabella. Ognuna compare solo quando
+     * ha senso e chiede il suo permesso, come nell'intestazione della scheda.
+     *
+     * @return list<Action>
+     */
+    public static function rowActions(): array
+    {
+        return [
+            self::publish(),
+            self::unpublish(),
+            self::reject(),
+            self::cancel(),
+            self::feature(),
+            self::duplicate(),
+            self::viewOnSite(),
+        ];
+    }
+
+    /**
+     * «Sponsorizza questo evento»: dalla scheda in redazione alla nuova
+     * campagna, con l'evento già indicato nell'indirizzo. Compare solo a chi
+     * può creare sponsorizzazioni e solo su un evento pubblicato con una data
+     * futura, l'unico su cui una campagna si vede davvero.
+     */
+    public static function sponsor(): Action
+    {
+        return Action::make('sponsor')
+            ->label(__('admin.actions.sponsor'))
+            ->icon(Heroicon::OutlinedMegaphone)
+            ->color('gray')
+            ->url(fn (Event $record): string => SponsorshipResource::getUrl('create', ['event' => $record->getKey()]))
+            ->authorize(fn (): bool => auth()->user()?->can('create', Sponsorship::class) ?? false)
+            /* Filament valuta la visibilità più volte per pagina: `once()` fa
+               una domanda sola per evento e richiesta. */
+            ->visible(fn (Event $record): bool => $record->status === EventStatus::Published
+                && once(fn (): bool => $record->occurrences()->where('starts_at', '>=', now())->exists()));
+    }
+
+    /**
      * §9.2 — «preview della scheda pubblica».
      *
      * Prima di pubblicare, la redazione deve poter vedere la pagina come la
@@ -73,7 +141,7 @@ final class EventModeration
     private static function publish(): Action
     {
         return Action::make('publish')
-            ->label(__('admin.actions.publish'))
+            ->label(fn (Event $record): string => $record->scheduled_publish_at?->isFuture() ? 'Approva programmazione' : __('admin.actions.publish'))
             ->icon(Heroicon::OutlinedPaperAirplane)
             ->color('success')
             ->requiresConfirmation()
@@ -94,7 +162,7 @@ final class EventModeration
 
                 $action->publish($record);
 
-                self::notify(__('admin.notifications.published'));
+                self::notify($record->scheduled_publish_at ? 'Programmazione approvata' : __('admin.notifications.published'));
             });
     }
 

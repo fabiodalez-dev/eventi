@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Enums\EventStatus;
+use App\Enums\PriceType;
+use App\Enums\VerificationStatus;
 use App\Jobs\Media\GenerateOpenGraphImage;
 use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Services\Media\OpenGraphImage;
 use App\Services\Notifications\NotificationScheduler;
+use App\Services\Sponsorship\GrantCampaigns;
 use App\Support\ContentVersion;
 use App\Support\Redirect\RegistroRedirect;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * `business_date` ed `effective_ends_at` dipendono dalla categoria dell'evento
@@ -29,6 +34,51 @@ final class EventObserver
      */
     private const CHUNK = 200;
 
+    public function created(Event $event): void
+    {
+        if ($event->status === EventStatus::Published) {
+            app(NotificationScheduler::class)->announceToVenueFollowers($event);
+        }
+    }
+
+    public function saving(Event $event): void
+    {
+        // Un evento dimostrativo non è confermato da nessuno: il locale non lo
+        // ha scritto e la redazione non lo ha verificato. Senza questa riga un
+        // locale verificato gli darebbe il badge «confermato dal locale».
+        if ($event->isDemo()) {
+            $event->verification_status = VerificationStatus::Unverified;
+        } elseif ($event->verification_status !== VerificationStatus::EditorialChecked) {
+            // Confirmation follows the venue; editorial verification remains a staff decision.
+            $event->verification_status = $event->venue?->is_verified === true
+                ? VerificationStatus::VenueConfirmed : VerificationStatus::Unverified;
+        }
+        if ($event->price_type === PriceType::Free) {
+            $event->price_min = null;
+            $event->price_max = null;
+        }
+        if (in_array($event->status, [EventStatus::Rejected, EventStatus::Cancelled, EventStatus::Archived], true)) {
+            $event->scheduled_publish_at = null;
+            $event->publication_scheduled_by = null;
+        }
+        $user = auth()->user();
+        if ($user && ! $user->can('moderate', $event)) {
+            if ($event->exists && $event->scheduled_publish_at && ! $user->can('publish', $event)
+                && array_diff(array_keys($event->getDirty()), ['status', 'scheduled_publish_at', 'publication_scheduled_by', 'updated_at']) !== []) {
+                $event->publication_scheduled_by = $user->id;
+                $event->status = EventStatus::Pending;
+            }
+            if ($event->isDirty('verification_status') && $event->verification_status === VerificationStatus::EditorialChecked) {
+                throw new AuthorizationException('Verifica riservata alla redazione.');
+            }
+            foreach (['editorial_score', 'is_featured', 'featured_until', 'rejection_reason'] as $field) {
+                if ($event->isDirty($field) && $event->getRawOriginal($field) !== ($event->getAttributes()[$field] ?? null) && ($event->exists || ! in_array($event->getAttributes()[$field] ?? null, [null, false, 0, '0', 'unverified'], true))) {
+                    throw new AuthorizationException('Campo riservato alla redazione.');
+                }
+            }
+        }
+    }
+
     /**
      * I conteggi del calendario mensile stanno in cache per mezz'ora (§12.3),
      * ma un evento pubblicato, ritirato o spostato deve comparire subito: la
@@ -38,6 +88,24 @@ final class EventObserver
     public function saved(Event $event): void
     {
         ContentVersion::bump((int) $event->city_id);
+
+        /*
+         * Un evento che **diventa** pubblicato (`PublishEventAction`, la
+         * moderazione, la pubblicazione programmata), o che da pubblicato
+         * passa a un altro locale o a un altro organizzatore, può rientrare
+         * in un'abilitazione automatica: la sua campagna nasce qui e non al
+         * prossimo giro dello scheduler. Dopo il commit, come il numero di
+         * versione qui sopra.
+         *
+         * Solo i passaggi, non la creazione (alla creazione `wasChanged()` è
+         * falso): un evento che nasce pubblicato non ha ancora date, quindi
+         * non è sponsorizzabile. L'import, che le scrive subito dopo, chiama
+         * la stessa sincronizzazione da sé.
+         */
+        if ($event->status === EventStatus::Published
+            && $event->wasChanged(['status', 'venue_id', 'organizer_id', 'deleted_at'])) {
+            DB::afterCommit(static fn () => app(GrantCampaigns::class)->syncEvent($event));
+        }
     }
 
     public function deleted(Event $event): void

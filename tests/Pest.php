@@ -2,21 +2,25 @@
 
 declare(strict_types=1);
 
+use App\Actions\Account\AssignCheckinStaff;
 use App\Enums\EventStatus;
 use App\Enums\InstallerStep;
 use App\Models\Category;
+use App\Models\CheckinStaffInvitation;
 use App\Models\City;
 use App\Models\Event;
 use App\Models\EventOccurrence;
+use App\Models\User;
 use App\Models\Venue;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Laravel\Pennant\Feature;
+use Livewire\Livewire;
 use Tests\TestCase;
 
-uses(TestCase::class, RefreshDatabase::class)->in('Feature');
+uses(TestCase::class, RefreshDatabase::class)->in('Feature', 'Browser');
 
 /*
  * Pennant tiene in memoria il valore di un interruttore appena lo risolve, e
@@ -32,7 +36,10 @@ uses(TestCase::class, RefreshDatabase::class)->in('Feature');
  */
 uses()->beforeEach(function (): void {
     Feature::flushCache();
-})->in('Feature');
+    // Livewire keeps asset-injection flags across applications in the same worker.
+    // Start each test with the state of a fresh HTTP process.
+    Livewire::flushState();
+})->in('Feature', 'Browser');
 
 /**
  * La città pilota: fuso Europe/Rome, cutoff notturno alle 06:00, "inizia tra
@@ -43,6 +50,19 @@ uses()->beforeEach(function (): void {
 function testCity(array $attributes = []): City
 {
     return City::factory()->padova()->create($attributes);
+}
+
+/**
+ * Accetta, come farebbe la persona dal collegamento della mail, l'invito al
+ * personale di ingresso arrivato al suo indirizzo (D67). Lascia la sessione
+ * collegata con quell'account.
+ */
+function acceptCheckinInvitation(EventOccurrence $date, User $user): TestResponse
+{
+    $invitation = CheckinStaffInvitation::query()->where('occurrence_id', $date->id)->where('email', mb_strtolower((string) $user->email))->firstOrFail();
+
+    return test()->actingAs($user)->post(AssignCheckinStaff::acceptUrl($invitation), ['decision' => 'accept'])
+        ->assertRedirect(route('ticketing.manage.scanner', $date));
 }
 
 /**
@@ -273,4 +293,52 @@ function completeThroughAdmin(): void
         'password' => 'password-lunga-1',
         'password_confirmation' => 'password-lunga-1',
     ])->assertRedirect(InstallerStep::Run->url());
+}
+
+require_once __DIR__.'/Support/Carpool.php';
+require_once __DIR__.'/Support/DedicatedDatabase.php';
+
+/*
+ * Concorrenza e migrazioni girano fuori dalle suite, su un database dedicato
+ * (vedi `Support/DedicatedDatabase.php`): la guardia ferma chi le lanciasse su
+ * quello condiviso.
+ */
+uses()->beforeEach(function (): void {
+    dedicatedTestDatabase();
+})->in('Concurrency', 'Integration');
+uses()->beforeEach(function (): void {
+    cpSetup($this);
+})->afterEach(function (): void {
+    Carbon::setTestNow();
+    CarbonImmutable::setTestNow();
+})->in('Feature/Carpool');
+
+/**
+ * Gli errori JavaScript della pagina, tolta una notifica che errore non è.
+ *
+ * `ResizeObserver loop completed with undelivered notifications` non è
+ * un'eccezione: è l'avviso che il browser manda quando il giro degli
+ * osservatori di ridimensionamento non si chiude dentro il fotogramma e le
+ * notifiche rimaste vengono consegnate al successivo. Niente si interrompe e
+ * niente resta indietro — è una nota sui tempi, non un guasto.
+ *
+ * Nelle pagine di amministrazione quegli osservatori **non sono nostri**:
+ * `resources/js/app.js` non viene nemmeno caricato lì (il pannello carica solo
+ * il tema e `filament-map.js`, che si costruisce soltanto dove c'è una mappa).
+ * Vengono da Filament — `tables.js`, `schemas.js`, gli editor — cioè da codice
+ * che non possiamo correggere. Trattare quel messaggio come un errore della
+ * pagina significa far cadere a caso prove che riguardano tutt'altro: è già
+ * successo, e ha fermato un rilascio.
+ *
+ * Il filtro è stretto di proposito, sul testo esatto: qualunque altro errore
+ * resta un errore.
+ *
+ * @return list<array<string, mixed>>
+ */
+function erroriJavascriptVeri(object $pagina): array
+{
+    return array_values(array_filter(
+        $pagina->page()->javaScriptErrors(),
+        fn (array $errore): bool => ! str_contains((string) ($errore['message'] ?? ''), 'ResizeObserver loop completed with undelivered notifications'),
+    ));
 }

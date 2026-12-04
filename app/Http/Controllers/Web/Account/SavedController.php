@@ -14,6 +14,7 @@ use App\Http\Requests\Web\Account\MergeSavedRequest;
 use App\Http\Requests\Web\Account\StoreSavedRequest;
 use App\Models\EventOccurrence;
 use App\Queries\EventOccurrenceQuery;
+use App\Services\Account\SavedConflicts;
 use App\Services\Calendar\OccurrenceCalendar;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
@@ -21,6 +22,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 /**
  * Le date salvate sul sito (§15.1 e §15.3).
@@ -37,6 +39,68 @@ final class SavedController extends Controller
 
     public function __construct(private readonly OccurrenceCalendar $calendar) {}
 
+    public function state(Request $request): JsonResponse
+    {
+        return response()->json(['ids' => $this->accountUser($request)->savedEvents()->pluck('occurrence_id')])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * Il contenuto del pannello che si apre dall'icona in testata.
+     *
+     * Risponde a tutti e due i modi in cui questo sito salva una data:
+     *
+     * - chi è collegato ha i salvataggi sul server, e li si legge da lì;
+     * - chi non lo è li tiene nel proprio browser, e li manda nell'indirizzo.
+     *
+     * Nel secondo caso gli identificativi arrivano da fuori, ma la finestra da
+     * cui si leggono è `EventOccurrenceQuery::for($city)`: **solo eventi
+     * pubblicati della città servita**. Un identificativo inventato non trova
+     * niente, e non c'è modo di farsi restituire qualcosa che non sia già
+     * visibile a chiunque. Il tetto sul numero evita che un indirizzo lunghissimo
+     * si trasformi in un'interrogazione lunghissima.
+     */
+    public function panel(Request $request): Response
+    {
+        $city = $this->city();
+        $mostrate = 12;
+        $tetto = 60;
+
+        $user = $request->user();
+
+        if ($user !== null) {
+            $query = EventOccurrenceQuery::for($city)->savedBy($user)->ended(false);
+            $totale = $query->count();
+            $occurrences = $query->take($mostrate);
+        } else {
+            $ids = collect(explode(',', $request->string('ids')->toString()))
+                ->map(static fn (string $value): int => (int) trim($value))
+                ->filter(static fn (int $id): bool => $id > 0)
+                ->unique()
+                ->take($tetto)
+                ->values()
+                ->all();
+
+            if ($ids === []) {
+                $occurrences = new Collection;
+                $totale = 0;
+            } else {
+                $query = EventOccurrenceQuery::for($city)->forOccurrences($ids)->ended(false);
+                $totale = $query->count();
+                $occurrences = $query->take($tetto);
+            }
+        }
+
+        $occurrences->load(['event.city', 'event.venue', 'event.category', 'event.media']);
+
+        return response()->view('account.saved-panel', [
+            'occurrences' => $occurrences,
+            'total' => $totale,
+            'authenticated' => $user !== null,
+        ])->header('Cache-Control', 'private, no-store')
+            ->header('X-Saved-Count', (string) $totale);
+    }
+
     public function index(Request $request): View
     {
         $city = $this->city();
@@ -46,7 +110,10 @@ final class SavedController extends Controller
 
         $query = EventOccurrenceQuery::for($city)->savedBy($user);
 
-        $past ? $query->past()->orderByNewestFirst() : $query->upcoming();
+        $query->ended($past);
+        if ($past) {
+            $query->orderByNewestFirst();
+        }
 
         $occurrences = $query->paginate(config()->integer('account.feed_per_page'))->withQueryString();
 
@@ -71,6 +138,7 @@ final class SavedController extends Controller
         if ($calendarView) {
             $calendarOccurrences = EventOccurrenceQuery::archiveFor($city)
                 ->savedBy($user)
+                ->ended(false)
                 ->between($month, $month->endOfMonth())
                 ->get();
             $calendarOccurrences->load(['event.city', 'event.venue', 'event.category', 'event.media']);
@@ -78,6 +146,7 @@ final class SavedController extends Controller
 
         return view('account.saved', [
             'occurrences' => $occurrences,
+            'overlaps' => app(SavedConflicts::class)->overlappingTitles($items),
             'past' => $past,
             'calendarView' => $calendarView,
             'calendarOccurrences' => $calendarOccurrences,
@@ -101,7 +170,22 @@ final class SavedController extends Controller
         /** @var list<int> $ids */
         $ids = $saved->pluck('occurrence_id')->map(static fn (mixed $id): int => (int) $id)->values()->all();
 
-        return $this->respond($request, ['saved' => $ids, 'message' => $message], $message);
+        /* Se la data appena salvata si sovrappone a un'altra salvata o
+           prenotata, il messaggio lo dice subito: è il momento in cui la
+           persona può ancora scegliere. */
+        $conflicts = [];
+        if (count($ids) === 1 && ($date = EventOccurrence::query()->find($ids[0])) !== null) {
+            $conflicts = app(SavedConflicts::class)->for($this->accountUser($request), $date);
+            if ($conflicts !== []) {
+                $timezone = $this->city()->timezone;
+                $message = __('account.save.stored_conflict', [
+                    'title' => $conflicts[0]['title'],
+                    'time' => CarbonImmutable::parse($conflicts[0]['starts_at'])->setTimezone($timezone)->format('H:i'),
+                ]);
+            }
+        }
+
+        return $this->respond($request, ['saved' => $ids, 'conflicts' => $conflicts, 'interested_counts' => $this->interestedCounts($ids), 'message' => $message], $message);
     }
 
     public function destroy(Request $request, int $occurrence, RemoveSavedOccurrence $remove): RedirectResponse|JsonResponse
@@ -110,7 +194,7 @@ final class SavedController extends Controller
 
         return $this->respond(
             $request,
-            ['removed' => $removed, 'message' => __('account.save.removed')],
+            ['removed' => $removed, 'interested_counts' => $this->interestedCounts([$occurrence]), 'message' => __('account.save.removed')],
             __('account.save.removed'),
         );
     }
@@ -134,6 +218,16 @@ final class SavedController extends Controller
             'occurrence_ids' => $merged,
             'message' => trans_choice('account.save.merged', count($merged), ['count' => count($merged)]),
         ]);
+    }
+
+    /** @param list<int> $ids
+     * @return array<int, int>
+     */
+    private function interestedCounts(array $ids): array
+    {
+        return EventOccurrence::query()->whereIn('id', $ids)
+            ->withCount('interestedUsers as interested_count')
+            ->get()->mapWithKeys(fn (EventOccurrence $date): array => [(int) $date->id => $date->interestedCount()])->all();
     }
 
     /**

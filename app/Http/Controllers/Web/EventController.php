@@ -8,17 +8,23 @@ use App\DTOs\PageMeta;
 use App\Enums\EventStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Concerns\InteractsWithCity;
+use App\Http\Requests\Comments\EventCommentPageRequest;
 use App\Models\Booking;
 use App\Models\City;
 use App\Models\Event;
 use App\Models\EventOccurrence;
+use App\Models\Venue;
+use App\Queries\EventCommentQuery;
 use App\Queries\EventOccurrenceQuery;
+use App\Services\Analytics\EventShares;
 use App\Services\Calendar\OccurrenceCalendar;
 use App\Services\Events\EventPoster;
 use App\Services\Seo\EditorialContent;
 use App\Services\Seo\StructuredData;
 use App\Support\CurrentCity;
+use App\Support\EventUrl;
 use App\Support\Poster;
+use App\Support\Seo\PageTitle;
 use App\Support\TicketTiers;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -42,7 +48,7 @@ final class EventController extends Controller
         private readonly OccurrenceCalendar $calendar,
     ) {}
 
-    public function show(string $slug): View
+    public function show(EventCommentPageRequest $request, string $slug): View
     {
         $city = $this->city();
         $event = $this->findReadable($city, $slug);
@@ -60,19 +66,20 @@ final class EventController extends Controller
             ->header('Cache-Control', 'private, no-store')->header('X-Robots-Tag', 'noindex, nofollow');
     }
 
-    public function date(string $slug, EventOccurrence $occurrence): View
+    public function date(EventCommentPageRequest $request, string $slug, string $occurrence): View
     {
         $city = $this->city();
         $event = $this->findReadable($city, $slug);
-        abort_unless((int) $occurrence->event_id === (int) $event->id, 404);
+        $date = $event->occurrences()->where('url_number', $occurrence)->firstOrFail();
+        $date->setRelation('event', $event);
 
-        return $this->renderEvent($city, $event, false, $occurrence);
+        return $this->renderEvent($city, $event, false, $date);
     }
 
     private function renderEvent(City $city, Event $event, bool $isPreview = false, ?EventOccurrence $selected = null): View
     {
 
-        $upcoming = $this->hydrate(($isPreview ? EventOccurrenceQuery::managementFor($event) : EventOccurrenceQuery::for($city)->forEvent($event))->upcoming()->get());
+        $upcoming = ($isPreview ? EventOccurrenceQuery::managementFor($event) : EventOccurrenceQuery::for($city)->forEvent($event))->upcoming()->get();
 
         /*
          * Un evento le cui date sono tutte passate resta una pagina legittima —
@@ -80,47 +87,120 @@ final class EventController extends Controller
          * mostra il proprio archivio invece di una scheda vuota.
          */
         $past = $upcoming->isEmpty()
-            ? $this->hydrate(EventOccurrenceQuery::archiveFor($city)->forEvent($event)->past()->orderByNewestFirst()->get()->take(3))
+            ? EventOccurrenceQuery::archiveFor($city)->forEvent($event)->past()->orderByNewestFirst()->get()->take(3)
             : new Collection;
 
         $related = $this->related($city, $event);
+        /* Le prossime date di tutto l'evento, prima di restringere alla data
+           scelta: servono a dire, sulla pagina di una serata passata, che la
+           rassegna continua e qual è la prossima. */
+        $allUpcoming = $upcoming;
         if ($selected !== null) {
-            $past = $this->hydrate(EventOccurrenceQuery::archiveFor($city)->forEvent($event)->past()->get());
             $upcoming = $upcoming->where('id', $selected->id)->values();
-            $past = $past->where('id', $selected->id)->values();
+            /* L'archivio si legge solo se la data scelta non è fra le
+               prossime: è una query in meno nel caso di gran lunga più
+               comune, la scheda di una data che deve ancora venire. */
+            $past = $upcoming->isNotEmpty()
+                ? new Collection
+                : EventOccurrenceQuery::archiveFor($city)->forEvent($event)->past()->get()->where('id', $selected->id)->values();
             abort_if($upcoming->isEmpty() && $past->isEmpty(), 404);
         }
         $dates = $upcoming->isNotEmpty() ? $upcoming : $past;
+        $occurrenceCount = $event->occurrences()->count();
+        /* Le regole di ripetizione si caricano sull'evento: le usa anche il
+           pulsante «salva», che nella pagina compare più volte. */
+        $isSeries = $occurrenceCount > 1 || $event->loadMissing('recurrences')->recurrences->isNotEmpty();
+        $canonicalDate = $selected ?? (! $isSeries ? $dates->first() : null);
+        /* Lo stesso locale che la scheda mostra in «Dove» e nel titolo della
+           sezione: per una data spostata altrove è quello della data. Prima
+           il titolo portava al locale nuovo e l'elenco era del vecchio. */
+        $atVenue = $this->atSameVenue($city, $event, $canonicalDate?->locationVenue() ?? $event->locationVenue());
+        $nextOccurrence = $selected !== null && $upcoming->isEmpty()
+            ? $allUpcoming->first(static fn (EventOccurrence $date): bool => $date->isAhead())
+            : null;
+
+        /*
+         * Tutte le date della pagina si idratano insieme, in un colpo solo.
+         *
+         * Prima ogni elenco (date dell'evento, archivio, eventi simili, stesso
+         * locale) caricava per conto suo eventi, locali, categorie, locandine,
+         * formazioni e biglietti: la stessa domanda fatta quattro volte, che
+         * il rilevatore N+1 segnalava a ogni apertura della scheda. Le date di
+         * questo evento ricevono l'evento già caricato invece di rileggerlo.
+         */
+        foreach ([$upcoming, $past, new Collection(array_filter([$nextOccurrence]))] as $own) {
+            $own->each(static fn (EventOccurrence $date) => $date->setRelation('event', $event));
+        }
+        $this->hydrate(new Collection([...$upcoming->all(), ...$past->all(), ...$related->all(), ...$atVenue->all()]));
+
         $meta = $this->meta($event, $dates)->withIndexable(! $isPreview && in_array($event->status, [EventStatus::Published, EventStatus::Archived], true));
+        if ($canonicalDate !== null) {
+            $meta = $meta->withCanonical(EventUrl::occurrence($canonicalDate));
+        }
         if ($selected !== null) {
-            $meta = $meta->withCanonical(route('events.occurrence', ['slug' => $event->slug, 'occurrence' => $selected->id]));
+            /*
+             * La data entra prima del passaggio editoriale, non dopo: un
+             * titolo scritto a mano in `seo.title` deve arrivare intero alla
+             * pagina, non con una data appesa in coda che lo porta oltre la
+             * misura che un motore mostra.
+             */
+            $meta = $meta->withTitle(PageTitle::forEvent(
+                $event->title,
+                $city->name,
+                $selected->starts_at->copy()->timezone($city->timezone)->format('d/m/Y'),
+            ));
         }
         $meta = app(EditorialContent::class)->meta($event, $meta);
-        if ($selected !== null) {
-            $meta = $meta->withTitle(__('seo.date_title', ['title' => $meta->title, 'date' => $selected->starts_at->copy()->timezone($city->timezone)->format('d/m/Y')]));
-        }
-        $schema = $selected === null && $dates->count() > 1
+        $schema = $selected === null && $isSeries
             ? [$this->structuredData->collection($event->title, route('events.show', $event), $dates->map(fn ($date): array => [
                 'name' => $event->title.' · '.$date->business_date->format('d/m/Y'),
-                'url' => route('events.occurrence', ['slug' => $event->slug, 'occurrence' => $date->id]),
+                'url' => EventUrl::occurrence($date),
             ])->all())]
             : $this->structuredData->events($event, $dates);
         if ($selected !== null && isset($schema[0])) {
             $schema[0]['url'] = $meta->canonical;
             $schema[0]['@id'] = $meta->canonical.'#event';
         }
-        $atVenue = $this->atSameVenue($city, $event);
+
+        request()->attributes->set('sponsorship_exclude_event', $event->slug);
+
+        /*
+         * L'anteprima non mostra i commenti e non valida i parametri di
+         * pagina: interrogarli servirebbe solo a trasformare un `?commento=`
+         * storto in un 404 dell'anteprima. Sulla scheda pubblica il commento
+         * che non c'è più lascia al suo posto un avviso, non un 404.
+         */
+        $commentListing = $isPreview ? [
+            'comments' => new Collection,
+            'commentsPage' => 1,
+            'commentsLastPage' => 1,
+            'commentsTotal' => 0,
+            'commentThread' => null,
+            'repliesPage' => 1,
+            'repliesLastPage' => 1,
+            'commentMissing' => false,
+        ] : app(EventCommentQuery::class)->listing(
+            $event, auth()->user(), request()->integer('commenti', 1),
+            request()->filled('commento') ? request()->integer('commento') : null,
+            request()->filled('risposte') ? request()->integer('risposte') : null,
+            strict: false,
+        );
 
         return view('events.show', [
+            ...$commentListing,
+            'shareLinks' => $isPreview ? [] : app(EventShares::class)->links($event, $canonicalDate),
             'isPreview' => $isPreview,
-            'selectedOccurrence' => $selected,
+            'selectedOccurrence' => $canonicalDate,
             'city' => $city,
             'event' => $event,
             'occurrences' => $upcoming,
+            /* Contate una volta qui: la vista ne ha bisogno per «tutte le date». */
+            'occurrenceCount' => $occurrenceCount,
             'activeBookings' => auth()->check()
                 ? Booking::query()->active()->where('user_id', auth()->id())->whereIn('occurrence_id', $upcoming->modelKeys())->get()->keyBy('occurrence_id')
                 : collect(),
             'pastOccurrences' => $past,
+            'nextOccurrence' => $nextOccurrence,
             'related' => $related,
             'atVenue' => $atVenue,
             'meta' => $meta,
@@ -134,7 +214,8 @@ final class EventController extends Controller
                 $this->structuredData->breadcrumbs([
                     ['name' => __('ui.nav.home'), 'url' => url('/')],
                     ['name' => __('events.title'), 'url' => route('events.index')],
-                    ['name' => $event->title, 'url' => route('events.show', $event)],
+                    ...($isSeries ? [['name' => $event->title, 'url' => route('events.show', $event)]] : []),
+                    ...($canonicalDate !== null ? [['name' => $event->title.' · '.$canonicalDate->starts_at->copy()->timezone($city->timezone)->format('d/m/Y'), 'url' => $meta->canonical]] : []),
                 ]),
             ],
         ]);
@@ -144,12 +225,12 @@ final class EventController extends Controller
      * Il file `.ics` di **una** data: chi salva un appuntamento nel proprio
      * calendario salva quella sera, non l'intera rassegna.
      */
-    public function calendar(string $slug, EventOccurrence $occurrence): Response
+    public function calendar(string $slug, string $occurrence): Response
     {
         $city = $this->city();
         $event = $this->findReadable($city, $slug);
 
-        abort_unless((int) $occurrence->event_id === (int) $event->getKey(), 404);
+        $occurrence = $event->occurrences()->where('url_number', $occurrence)->firstOrFail();
 
         $occurrence->setRelation('event', $event);
 
@@ -168,7 +249,7 @@ final class EventController extends Controller
      * un accesso significherebbe che il volantino lo rifà ognuno a modo suo,
      * col rischio che l'orario sul muro diverga da quello sul sito.
      */
-    public function poster(string $slug, EventOccurrence $occurrence, EventPoster $poster): Response
+    public function poster(string $slug, string $occurrence, EventPoster $poster): Response
     {
         $city = $this->city();
         $event = $this->findReadable($city, $slug);
@@ -176,7 +257,7 @@ final class EventController extends Controller
         /* Come per l'ICS: la data deve appartenere a questo evento, altrimenti
            si potrebbe comporre la locandina di un evento accostando lo slug di
            uno e il numero di una data di un altro. */
-        abort_unless((int) $occurrence->event_id === (int) $event->getKey(), 404);
+        $occurrence = $event->occurrences()->where('url_number', $occurrence)->firstOrFail();
 
         $occurrence->setRelation('event', $event);
 
@@ -216,7 +297,7 @@ final class EventController extends Controller
         $social = Poster::social($event);
 
         return new PageMeta(
-            title: __('seo.event_title', ['event' => $event->title, 'city' => $event->city->name]),
+            title: PageTitle::forEvent($event->title, $event->city->name),
             heading: $event->title,
             description: $description === '' ? null : $description,
             canonical: route('events.show', $event),
@@ -238,40 +319,35 @@ final class EventController extends Controller
             return new Collection;
         }
 
-        return $this->hydrate(
-            EventOccurrenceQuery::for($city)
-                ->upcoming()
-                ->inCategories([$event->category])
-                ->excludingEvent($event)
-                ->orderByRelevance()
-                ->get()
-                ->unique('event_id')
-                ->take(config()->integer('eventi.related_size'))
-                ->values(),
-        );
+        return EventOccurrenceQuery::for($city)
+            ->upcoming()
+            ->inCategories([$event->category])
+            ->excludingEvent($event)
+            ->orderByRelevance()
+            ->get()
+            ->unique('event_id')
+            ->take(config()->integer('eventi.related_size'))
+            ->values();
     }
 
     /**
      * @return Collection<int, EventOccurrence>
      */
-    private function atSameVenue(City $city, Event $event): Collection
+    private function atSameVenue(City $city, Event $event, ?Venue $venue): Collection
     {
-        $venue = $event->venue;
 
         if ($venue === null) {
             return new Collection;
         }
 
-        return $this->hydrate(
-            EventOccurrenceQuery::for($city)
-                ->upcoming()
-                ->atVenue($venue)
-                ->excludingEvent($event)
-                ->get()
-                ->unique('event_id')
-                ->take(config()->integer('eventi.related_size'))
-                ->values(),
-        );
+        return EventOccurrenceQuery::for($city)
+            ->upcoming()
+            ->atVenue($venue)
+            ->excludingEvent($event)
+            ->get()
+            ->unique('event_id')
+            ->take(config()->integer('eventi.related_size'))
+            ->values();
     }
 
     /**
@@ -280,6 +356,6 @@ final class EventController extends Controller
      */
     private function hydrate(Collection $occurrences): Collection
     {
-        return $occurrences->load(['event.venue', 'event.category', 'event.media', 'lineups', 'ticketTiers']);
+        return $occurrences->loadMissing(['venue', 'event.venue', 'event.category', 'event.media', 'lineups', 'ticketTiers']);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Events;
 
 use App\Models\EventOccurrence;
+use App\Support\EventUrl;
 use Barryvdh\DomPDF\Facade\Pdf;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
@@ -58,9 +59,12 @@ final class EventPoster
     /** Il PDF della locandina, come stringa binaria. */
     public function pdf(EventOccurrence $occurrence): string
     {
+        $event = clone $occurrence->event;
+        $event->setRelation('venue', $occurrence->locationVenue());
+
         return Pdf::loadView('pdf.event-poster', [
             'occurrence' => $occurrence,
-            'event' => $occurrence->event,
+            'event' => $event,
             'qr' => $this->qrData($occurrence, 260),
             'url' => $this->url($occurrence),
         ])->setPaper('a4')->output();
@@ -76,6 +80,6 @@ final class EventPoster
 
     private function url(EventOccurrence $occurrence): string
     {
-        return route('events.show', $occurrence->event);
+        return EventUrl::occurrence($occurrence);
     }
 }

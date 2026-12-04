@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\DTOs\EventFilters;
 use App\Enums\ApiErrorCode;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Api\V1\Concerns\InteractsWithApi;
@@ -16,6 +17,7 @@ use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Queries\EventOccurrenceQuery;
 use App\Services\Api\OccurrenceFeed;
+use App\Services\Search\ContextualFacets;
 use App\Support\Api\ApiContext;
 use App\Support\Api\ApiResponse;
 use Illuminate\Database\Eloquent\Collection;
@@ -45,6 +47,14 @@ final class EventController extends Controller
         );
     }
 
+    public function facets(EventQueryRequest $request): JsonResponse
+    {
+        return ApiResponse::item(array_map(fn (array $counts): object => (object) $counts, app(ContextualFacets::class)->build(
+            $this->city(), $request->filters(), fn () => $this->feed->query($this->city(), $request),
+            fn (EventFilters $filters) => $this->feed->query($this->city(), $request, $filters),
+        )));
+    }
+
     public function show(EventQueryRequest $request, string $slug): JsonResponse
     {
         $city = $this->city();
@@ -56,14 +66,13 @@ final class EventController extends Controller
          * nessuna la scheda resta legittima — ci arrivano i collegamenti
          * condivisi mesi prima — e mostra le ultime passate.
          */
-        $occurrences = EventOccurrenceQuery::for($city)->forEvent($event)->upcoming()->get();
+        $occurrences = EventOccurrenceQuery::for($city)->forEvent($event)->upcoming()->take(config()->integer('api.limits.event_dates'));
 
         if ($occurrences->isEmpty()) {
             $occurrences = EventOccurrenceQuery::for($city)
                 ->forEvent($event)
                 ->past()
                 ->orderByNewestFirst()
-                ->get()
                 ->take(3);
         }
 
@@ -72,6 +81,10 @@ final class EventController extends Controller
 
         $includes = $request->includes();
         $this->feed->hydrate($occurrences, $includes);
+        /* Il listino proprio di ogni data, in una sola interrogazione: senza,
+           `PriceResource` darebbe a una data con fasce sue il prezzo
+           dell'evento, mentre il sito mostra quello della data. */
+        $occurrences->loadMissing('ticketTiers');
 
         $context = ApiContext::forOccurrences(
             $city,

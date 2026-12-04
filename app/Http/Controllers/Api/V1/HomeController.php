@@ -18,6 +18,8 @@ use App\Models\User;
 use App\Models\Venue;
 use App\Queries\EventOccurrenceQuery;
 use App\Services\Api\OccurrenceFeed;
+use App\Services\Calendar\MonthCalendar;
+use App\Services\RememberedLocation;
 use App\Services\Sponsorship\SponsorshipSelector;
 use App\Support\Api\ApiContext;
 use App\Support\Api\ApiResponse;
@@ -37,6 +39,9 @@ final class HomeController extends Controller
     {
         $city = $this->city();
         $user = $this->currentUser($request);
+        $position = app(RememberedLocation::class)->resolve($request, $user);
+        $filters = $request->filters();
+        $nearbyRadius = in_array($filters->radius, [5.0, 10.0], true) ? $filters->radius : 5.0;
         $size = config()->integer('eventi.home_section_size');
 
         $queries = [
@@ -48,14 +53,34 @@ final class HomeController extends Controller
             'weekend' => EventOccurrenceQuery::for($city)->weekend(),
             'nearby' => EventOccurrenceQuery::for($city)
                 ->upcoming()
-                ->near((float) $city->center_lat, (float) $city->center_lng, config()->float('eventi.nearby_radius_km'))
+                ->near($filters->lat ?? (float) ($position['lat'] ?? $city->center_lat), $filters->lng ?? (float) ($position['lng'] ?? $city->center_lng), $nearbyRadius)
                 ->orderByDistance(),
         ];
 
+        /*
+         * «Il prossimo evento» e «a seguire» della pagina iniziale del sito
+         * (accanto al calendario): fra gli interessi di chi è collegato, se ne
+         * ha e se fra quelli c'è qualcosa in programma; altrimenti la città.
+         */
+        $nextMode = 'city';
+        if ($user !== null && app(MonthCalendar::class)->interests($user) !== null
+            && EventOccurrenceQuery::for($city)->followedBy($user, includeContentPreferences: true)->startingNext()->count() > 0) {
+            $queries['next'] = EventOccurrenceQuery::for($city)->followedBy($user, includeContentPreferences: true)->startingNext();
+            $nextMode = 'personal';
+        } else {
+            $queries['next'] = EventOccurrenceQuery::for($city)->startingNext();
+        }
+
         $sections = [];
 
+        /*
+         * Una data per evento e il limite in SQL: con `get()` ogni sezione
+         * caricava tutte le date future della città — il «vicino a te» è in
+         * pratica l'intero catalogo — per tenerne otto, a ogni richiesta
+         * anonima.
+         */
         foreach ($queries as $name => $query) {
-            $items = $query->get()->unique('event_id')->take($size)->values();
+            $items = $query->onePerEvent()->take($name === 'next' ? 5 : $size)->values();
             $this->feed->hydrate($items, $request->includes());
             $context = ApiContext::forOccurrences($city, $request->includes(), $user, $this->feed->ids($items));
             $sections[$name] = $items
@@ -66,6 +91,7 @@ final class HomeController extends Controller
         return ApiResponse::item([
             'city' => (string) $city->slug,
             'sections' => $sections,
+            'next_mode' => $nextMode,
             'sponsorships' => [
                 'hero' => $this->sponsorship($city, SponsorshipPlacement::HomeHero, $user),
                 'card' => $this->sponsorship($city, SponsorshipPlacement::HomeCard, $user),
@@ -80,6 +106,11 @@ final class HomeController extends Controller
                 'week' => EventOccurrenceQuery::for($city)->nextDays(7)->count(),
                 'venues' => Venue::query()->inCity($city)->approved()->count(),
                 'categories' => count(EventOccurrenceQuery::for($city)->upcoming()->countsByCategory()),
+                /* I quattro ritagli sotto il titolo della home, come sul sito. */
+                'today' => EventOccurrenceQuery::for($city)->today()->count(),
+                'tomorrow' => EventOccurrenceQuery::for($city)->tomorrow()->count(),
+                'weekend' => EventOccurrenceQuery::for($city)->weekend()->count(),
+                'free' => EventOccurrenceQuery::for($city)->upcoming()->priceFree()->count(),
             ],
         ]);
     }
@@ -96,7 +127,7 @@ final class HomeController extends Controller
         $occurrence = EventOccurrenceQuery::for($city)
             ->forEvent((int) $sponsorship->event_id)
             ->upcoming()
-            ->get()
+            ->take(1)
             ->first();
         $items = $occurrence instanceof EventOccurrence ? new Collection([$occurrence]) : new Collection;
         $this->feed->hydrate($items, []);

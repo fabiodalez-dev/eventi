@@ -22,6 +22,12 @@ use Dedoc\Scramble\Support\Generator\Types\Type;
 
 final class MobileOpenApiDocument
 {
+    /** Letture per la persona collegata fuori da `me/` (P13): richiedono il token e non si mettono in cache. */
+    private const PERSONAL_READS = ['venue-applications/lookup', 'venues/{slug}/claim'];
+
+    /** Le letture del modulo di registrazione (Q2): pubbliche con il token facoltativo, come le pagine del sito, e mai in cache. */
+    private const PUBLIC_FORM_READS = ['venue-applications/lookup', 'venues/{slug}/claim', 'me/venue-applications/options'];
+
     public function __invoke(OpenApi $document): void
     {
         $schemas = $this->schemas($document);
@@ -56,6 +62,8 @@ final class MobileOpenApiDocument
         $booking = (new ObjectType)
             ->addProperty('id', new IntegerType)->addProperty('occurrence_id', new IntegerType)
             ->addProperty('title', $text())->addProperty('event_slug', $text()->nullable(true))
+            ->addProperty('poster', (new ObjectType)->additionalProperties(new MixedType)->nullable(true))
+            ->addProperty('organizer', $text()->nullable(true))
             ->addProperty('venue', $text()->nullable(true))->addProperty('address', $text()->nullable(true))
             ->addProperty('starts_at', $time())->addProperty('status', $text())
             ->addProperty('instructions', $text()->nullable(true))->addProperty('cancellation_reason', $text()->nullable(true))
@@ -108,6 +116,8 @@ final class MobileOpenApiDocument
             ->addProperty('lat', new NumberType)
             ->addProperty('lng', new NumberType)
             ->addProperty('cover', $genericObject()->nullable(true))
+            ->addProperty('claimable', new BooleanType)
+            ->addProperty('claim_url', (new StringType)->format('uri')->nullable(true))
             ->setRequired(['id', 'slug', 'name', 'municipality', 'lat', 'lng']);
         $venueRef = $components->addSchema('MobileVenue', Schema::fromType($venue));
 
@@ -146,12 +156,32 @@ final class MobileOpenApiDocument
             ->addProperty('sponsored', $genericObject()->nullable(true))
             ->addProperty('occurrences', (new ArrayType)->setItems($occurrenceRef))
             ->addProperty('url', (new StringType)->nullable(true))
+            ->addProperty('share_links', (new ObjectType)->additionalProperties(
+                (new ObjectType)->addProperty('url', (new StringType)->format('uri'))->setRequired(['url'])
+            ))
             ->setRequired(['id', 'slug', 'title', 'poster', 'venue', 'sponsored', 'occurrences', 'url']);
         $eventRef = $components->addSchema('MobileEvent', Schema::fromType($event));
 
-        $simple = [];
+        /* Una sponsorizzazione come la restituisce `SponsorshipResource`: con
+           il gettone giornaliero di prima (`metric_token`) e quello usa e
+           getta per una visualizzazione e un clic (`impression_token`, D70). */
+        $sponsorship = (new ObjectType)
+            ->addProperty('id', new IntegerType)
+            ->addProperty('label', new StringType)
+            ->addProperty('placement', new StringType)
+            ->addProperty('advertiser', (new ObjectType)
+                ->addProperty('name', new StringType)
+                ->addProperty('url', (new StringType)->nullable(true))
+                ->setRequired(['name', 'url']))
+            ->addProperty('occurrence', (clone $occurrenceRef)->nullable(true))
+            ->addProperty('metric_token', new StringType)
+            ->addProperty('metric_url', new StringType)
+            ->addProperty('impression_token', new StringType)
+            ->setRequired(['id', 'label', 'placement', 'advertiser', 'occurrence', 'metric_token', 'metric_url', 'impression_token']);
 
-        foreach (['Notification', 'Follow', 'Device', 'Session', 'Sponsorship'] as $name) {
+        $simple = ['Sponsorship' => $components->addSchema('MobileSponsorship', Schema::fromType($sponsorship))];
+
+        foreach (['Notification', 'Follow', 'Device', 'Session'] as $name) {
             $simple[$name] = $components->addSchema('Mobile'.$name, Schema::fromType($genericObject()));
         }
 
@@ -179,6 +209,9 @@ final class MobileOpenApiDocument
     private function documentOperation(Operation $operation, string $path, array $schemas): void
     {
         $liveAvailability = $path === 'occurrences/{occurrence}/booking';
+        $management = str_starts_with($path, 'management/');
+        /* Letture fuori da `me/` che però parlano per la persona collegata (P13): niente cache, niente 304, solo con il token. */
+        $personal = str_starts_with($path, 'me/') || in_array($path, self::PERSONAL_READS, true);
         foreach ($operation->responses ?? [] as $response) {
             if (! $response instanceof Response) {
                 continue;
@@ -196,7 +229,7 @@ final class MobileOpenApiDocument
                 $response->addHeader('X-RateLimit-Limit', new Header(schema: Schema::fromType(new IntegerType)));
                 $response->addHeader('X-RateLimit-Remaining', new Header(schema: Schema::fromType(new IntegerType)));
 
-                if (! str_starts_with($path, 'me/') && ! $liveAvailability) {
+                if (! $personal && ! $liveAvailability && ! $management) {
                     $response->addHeader('ETag', new Header(schema: Schema::fromType(new StringType)));
                     $response->addHeader('Cache-Control', new Header(schema: Schema::fromType(new StringType)));
                 }
@@ -204,12 +237,24 @@ final class MobileOpenApiDocument
         }
 
         $this->addErrorResponse($operation, 429, 'Troppe richieste.', $schemas['error']);
+        if ($management) {
+            $operation->security = [new SecurityRequirement(['http' => []])];
+            $this->addErrorResponse($operation, 401, 'Accesso richiesto.', $schemas['error']);
+            $this->addErrorResponse($operation, 403, 'Operazione non autorizzata.', $schemas['error']);
+            $this->addErrorResponse($operation, 404, 'Elemento non disponibile.', $schemas['error']);
+        }
 
-        if ($operation->method === 'get' && ! str_starts_with($path, 'me/') && ! $liveAvailability) {
+        if ($operation->method === 'get' && ! $personal && ! $liveAvailability && ! $management) {
             $this->addEmptyResponse($operation, 304, 'Contenuto non modificato.');
         }
 
-        if ($operation->method === 'get' && ! str_starts_with($path, 'auth/') && ! str_starts_with($path, 'me/')) {
+        if ($operation->method === 'get' && ! str_starts_with($path, 'auth/') && ! $personal && ! $management) {
+            $operation->security = [new SecurityRequirement([]), new SecurityRequirement(['http' => []])];
+        }
+        if (in_array($path, self::PERSONAL_READS, true)) {
+            $operation->security = [new SecurityRequirement(['http' => []])];
+        }
+        if ($operation->method === 'get' && in_array($path, self::PUBLIC_FORM_READS, true)) {
             $operation->security = [new SecurityRequirement([]), new SecurityRequirement(['http' => []])];
         }
     }

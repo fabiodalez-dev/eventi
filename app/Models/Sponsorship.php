@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\EventStatus;
+use App\Enums\OccurrenceStatus;
+use App\Enums\SponsorshipPacing;
 use App\Enums\SponsorshipPhase;
 use App\Enums\SponsorshipPlacement;
 use App\Enums\SponsorshipStatus;
+use App\Enums\VenueStatus;
 use App\Support\ContentVersion;
 use Carbon\CarbonImmutable;
 use Database\Factories\SponsorshipFactory;
@@ -44,6 +47,16 @@ class Sponsorship extends Model
         static::deleted(fn (self $campaign) => ContentVersion::bump($campaign->city_id));
     }
 
+    /**
+     * In memoria come nel database, anche subito dopo una `create()` che non
+     * la nomina.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'pacing' => 'even',
+    ];
+
     /** @var list<string> */
     protected $fillable = [
         'sponsorship_grant_id',
@@ -58,6 +71,8 @@ class Sponsorship extends Model
         'weight',
         'impressions_cap',
         'clicks_cap',
+        'impressions_goal',
+        'pacing',
         'advertiser_name',
         'advertiser_email',
         'advertiser_url',
@@ -98,13 +113,29 @@ class Sponsorship extends Model
      * una sponsorizzazione deve applicarli tutti e tre: sparpagliarli
      * significa che prima o poi una pagina ne applica due.
      *
+     * `$withinGoal = false` toglie solo la condizione sull'obiettivo: serve a
+     * chi conta un clic arrivato da una card ancora in pagina quando l'unità
+     * ha appena raggiunto l'obiettivo (`RecordSponsorshipMetric`). Chi decide
+     * cosa mostrare la lascia sempre accesa.
+     *
      * @param  Builder<$this>  $query
      */
-    public function scopeVisible(Builder $query, ?CarbonImmutable $now = null): void
+    public function scopeVisible(Builder $query, ?CarbonImmutable $now = null, bool $withinGoal = true): void
     {
         $adesso = $now ?? CarbonImmutable::now('UTC');
 
         $query->where('status', SponsorshipStatus::Active)
+            // Civil midnight in each city's timezone, not the server's UTC day.
+            // Multi-day and recurring events remain eligible until their last valid date.
+            ->where(function (Builder $cities) use ($adesso): void {
+                $cities->whereRaw('1 = 0');
+                foreach (City::timezones() as $city) {
+                    $cities->orWhere(fn (Builder $q) => $q->where('sponsorships.city_id', $city->id)
+                        ->whereHas('event.occurrences', fn (Builder $dates) => $dates
+                            ->whereIn('status', [OccurrenceStatus::Scheduled, OccurrenceStatus::SoldOut])
+                            ->where('effective_ends_at', '>', $adesso->setTimezone($city->timezone)->startOfDay()->utc())));
+                }
+            })
             ->where(fn (Builder $q) => $q->whereNull('sponsorship_grant_id')->orWhereIn('sponsorship_grant_id', SponsorshipGrant::active($adesso)->select('id')))
             ->where('starts_at', '<=', $adesso)
             ->where('ends_at', '>=', $adesso)
@@ -113,8 +144,15 @@ class Sponsorship extends Model
             ->whereHas('event', function (Builder $event): void {
                 $event->where('status', EventStatus::Published)
                     ->whereNull('deleted_at')
+                    ->whereColumn('events.city_id', 'sponsorships.city_id')
+                    ->where(fn (Builder $q) => $q->whereNull('venue_id')->orWhereHas('venue', fn (Builder $venue) => $venue->whereIn('status', VenueStatus::valoriSenzaProvvedimento())))
+                    /* Il committente dell'abilitazione deve coprire l'evento:
+                       il locale che lo ospita, oppure l'organizzatore che lo
+                       firma. Un'abilitazione da organizzatore non porta in
+                       cima un evento di un altro. */
                     ->where(fn (Builder $q) => $q->whereNull('sponsorships.sponsorship_grant_id')
-                        ->orWhereIn('events.venue_id', SponsorshipGrant::query()->select('venue_id')->whereColumn('sponsorship_grants.id', 'sponsorships.sponsorship_grant_id')));
+                        ->orWhereIn('events.venue_id', SponsorshipGrant::query()->select('venue_id')->whereNotNull('venue_id')->whereColumn('sponsorship_grants.id', 'sponsorships.sponsorship_grant_id'))
+                        ->orWhereIn('events.organizer_id', SponsorshipGrant::query()->select('organizer_id')->whereNotNull('organizer_id')->whereColumn('sponsorship_grants.id', 'sponsorships.sponsorship_grant_id')));
             })
             /*
              * E i tetti di consegna, se dichiarati.
@@ -136,7 +174,38 @@ class Sponsorship extends Model
             ->where(function (Builder $tetti): void {
                 $tetti->whereNull('clicks_cap')
                     ->orWhereColumn('clicks', '<', 'clicks_cap');
-            });
+            })
+            /*
+             * L'obiettivo di visualizzazioni è un impegno e anche un massimo:
+             * l'unità che l'ha raggiunto smette di comparire.
+             *
+             * Per una campagna singola l'unità è la riga. Per le righe di
+             * un'abilitazione l'unità è l'abilitazione, e le consegnate sono la
+             * somma delle sue righe **comprese quelle nel cestino**: le
+             * visualizzazioni date restano date anche se poi la riga si toglie,
+             * e non contarle farebbe consegnare più di quanto comprato.
+             */
+            ->when($withinGoal, fn (Builder $q) => $q
+                ->where(function (Builder $obiettivo): void {
+                    $obiettivo->whereNull('sponsorships.impressions_goal')
+                        ->orWhereColumn('sponsorships.impressions', '<', 'sponsorships.impressions_goal');
+                })
+                ->where(fn (Builder $q) => $q->whereNull('sponsorship_grant_id')
+                    ->orWhereNotIn('sponsorship_grant_id', SponsorshipGrant::query()->select('sponsorship_grants.id')->goalReached())));
+    }
+
+    /**
+     * La chiave dell'unità di consegna a cui appartiene la riga: `g:12` per le
+     * righe dell'abilitazione 12, `s:45` per la campagna singola 45.
+     *
+     * È la stessa chiave per tutte le righe di un'abilitazione: chi sceglie
+     * prima l'unità e poi l'evento raggruppa per lei.
+     */
+    public function unitKey(): string
+    {
+        return $this->sponsorship_grant_id !== null
+            ? 'g:'.$this->sponsorship_grant_id
+            : 's:'.$this->getKey();
     }
 
     /**
@@ -246,6 +315,8 @@ class Sponsorship extends Model
             'weight' => 'integer',
             'impressions_cap' => 'integer',
             'clicks_cap' => 'integer',
+            'impressions_goal' => 'integer',
+            'pacing' => SponsorshipPacing::class,
             'amount_cents' => 'integer',
             'impressions' => 'integer',
             'clicks' => 'integer',

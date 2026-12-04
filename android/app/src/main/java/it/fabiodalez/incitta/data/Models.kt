@@ -3,6 +3,9 @@ package it.fabiodalez.incitta.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 @Serializable
 data class ApiEnvelope<T>(
@@ -15,12 +18,20 @@ data class PageMeta(
     @SerialName("next_page") val nextPage: Int? = null,
     @SerialName("next_cursor") val nextCursor: String? = null,
     @SerialName("has_more") val hasMore: Boolean = false,
+    /* Solo in `GET /v1/me/bookings` (D60): le prenotazioni recenti a cui la persona non si è presentata. */
+    @SerialName("no_shows") val noShows: Int? = null,
 )
 
 @Serializable
 data class Occurrence(
+    @SerialName("recommendation_reasons") val recommendationReasons: List<String> = emptyList(),
+    @SerialName("capacity_left") val capacityLeft: Int? = null,
     @SerialName("booking_enabled") val bookingEnabled: Boolean = false,
+    /** Quando aprono le prenotazioni, se la data ha la biglietteria attiva e un'apertura fissata. */
+    @SerialName("booking_opens_at") val bookingOpensAt: String? = null,
     @SerialName("occurrence_id") val occurrenceId: Long,
+    @SerialName("url_number") val urlNumber: Int? = null,
+    @SerialName("date_url") val dateUrl: String? = null,
     @SerialName("event_id") val eventId: Long,
     @SerialName("event_slug") val eventSlug: String,
     @SerialName("starts_at") val startsAt: String,
@@ -44,6 +55,8 @@ data class Occurrence(
     @SerialName("is_outdoor") val isOutdoor: Boolean = false,
     val url: String? = null,
     @SerialName("is_saved") val isSaved: Boolean = false,
+    @SerialName("interested_count") val interestedCount: Int = 0,
+    @SerialName("content_details") val contentDetails: JsonElement? = null,
 )
 
 @Serializable
@@ -76,17 +89,33 @@ data class Venue(
     val phone: String? = null,
     val email: String? = null,
     val website: String? = null,
-    val socials: Map<String, String> = emptyMap(),
+    @Serializable(with = EmptyStringMapSerializer::class) val socials: Map<String, String> = emptyMap(),
     @SerialName("opening_hours") val openingHours: JsonElement? = null,
     val transit: List<TransitLine> = emptyList(),
     val capacity: Int? = null,
-    val accessibility: Map<String, Boolean> = emptyMap(),
+    @Serializable(with = EmptyBooleanMapSerializer::class) val accessibility: Map<String, Boolean> = emptyMap(),
     val info: List<Fact> = emptyList(),
     @SerialName("requires_membership") val requiresMembership: Boolean = false,
     @SerialName("membership_notes") val membershipNotes: String? = null,
-    val cover: String? = null,
+    @Serializable(with = CoverUrlSerializer::class) val cover: String? = null,
+    @Serializable(with = CoverUrlSerializer::class) val logo: String? = null,
+    @SerialName("is_nonprofit") val isNonprofit: Boolean = false,
     @SerialName("upcoming_occurrences") val upcomingOccurrences: Int? = null,
+    /** `null` quando il locale non ha orari: non è «chiuso», è «non si sa». */
+    @SerialName("open_now") val openNow: Boolean? = null,
+    @SerialName("open_until") val openUntil: String? = null,
+    /** La chiusura straordinaria in corso, se c'è, e quelle in arrivo: giorni nel fuso della città. */
+    @SerialName("closure_now") val closureNow: VenueClosure? = null,
+    val closures: List<VenueClosure> = emptyList(),
+    /* Solo nella scheda del locale (D60): l'avviso in vista oggi, se c'è. */
+    val notice: VenueNotice? = null,
+    /* «Gestisci questo locale?» (P13): pubblico e senza referente, nemmeno invitato. `claim_url` è il modulo del sito, che l'app apre nativo. */
+    val claimable: Boolean = false,
+    @SerialName("claim_url") val claimUrl: String? = null,
 )
+
+@Serializable
+data class VenueClosure(val from: String, val to: String, val note: String? = null)
 
 @Serializable
 data class CustomLocation(
@@ -115,6 +144,7 @@ data class Tag(
 
 @Serializable
 data class Price(
+    @SerialName("is_partial") val isPartial: Boolean = false,
     val type: String? = null,
     val min: Double? = null,
     val max: Double? = null,
@@ -141,7 +171,7 @@ data class ExternalBooking(
 )
 
 @Serializable
-data class Organizer(val name: String? = null, val url: String? = null)
+data class Organizer(val name: String? = null, val url: String? = null, val id: Long? = null, val slug: String? = null, @SerialName("host_fallback") val hostFallback: Boolean = false)
 
 @Serializable
 data class ExternalLink(val label: String, val url: String)
@@ -176,9 +206,31 @@ data class EventDetail(
     @SerialName("external_links") val externalLinks: List<ExternalLink> = emptyList(),
     val facts: List<Fact> = emptyList(),
     @SerialName("verification_status") val verificationStatus: String? = null,
+    /** Vero quando l'evento non ha più date in programma: si può chiedere l'avviso della prossima edizione. */
+    @SerialName("edition_alert_offered") val editionAlertOffered: Boolean = false,
     val occurrences: List<Occurrence> = emptyList(),
     val url: String? = null,
+    /* D60: foto dell'evento (stessa forma della locandina), video come semplice descrizione e co-organizzatori. */
+    val gallery: List<Poster> = emptyList(),
+    val video: EventVideo? = null,
+    val organizers: List<Organizer> = emptyList(),
 )
+
+/**
+ * Il video di un evento: solo la descrizione. L'app non incorpora il lettore
+ * e non contatta il fornitore finché chi legge non tocca il riquadro.
+ */
+@Serializable
+data class EventVideo(
+    val provider: String,
+    @SerialName("embed_url") val embedUrl: String,
+    @SerialName("watch_url") val watchUrl: String,
+)
+
+/** I co-organizzatori da mostrare: senza doppioni e senza ripetere l'organizzatore principale. */
+fun EventDetail.coOrganizers(): List<Organizer> = organizers
+    .filter { !it.name.isNullOrBlank() && !it.slug.isNullOrBlank() && it.slug != organizer.slug }
+    .distinctBy { it.slug }
 
 @Serializable
 data class AuthPayload(
@@ -187,7 +239,24 @@ data class AuthPayload(
     @SerialName("expires_at") val expiresAt: String? = null,
     val user: User,
     val message: String? = null,
+    /* Solo dallo scambio del collegamento: vero quando chiude la registrazione chiesta da questo telefono (Q2). */
+    val registration: Boolean = false,
 )
+
+@Serializable
+data class CommunityAccessState(
+    val eligible: Boolean = false,
+    val reason: String? = null,
+    @SerialName("required_step") val requiredStep: String? = null,
+    @SerialName("whatsapp_exempt") val whatsappExempt: Boolean = false,
+    @SerialName("can_publish") val canPublish: Boolean = false,
+    @SerialName("can_comment") val canComment: Boolean = false,
+    @SerialName("can_attend") val canAttend: Boolean = false,
+    @SerialName("can_follow") val canFollow: Boolean = false,
+)
+
+@Serializable
+data class CarpoolAccessState(val eligible: Boolean = false, val reason: String? = null)
 
 @Serializable
 data class User(
@@ -195,6 +264,22 @@ data class User(
     val name: String? = null,
     val email: String,
     @SerialName("email_verified") val emailVerified: Boolean = false,
+    @SerialName("whatsapp_verified") val whatsappVerified: Boolean = false,
+    @SerialName("community_access") val communityAccess: CommunityAccessState = CommunityAccessState(),
+    @SerialName("carpool_access") val carpoolAccess: CarpoolAccessState = CarpoolAccessState(),
+    @SerialName("community_handle") val communityHandle: String? = null,
+    @SerialName("whatsapp_prompted") val whatsappPrompted: Boolean = false,
+    @SerialName("role_label") val roleLabel: String? = null,
+    val appearance: String = "dark",
+    /* La vista degli elenchi, condivisa col sito: `full`, `grid`, `list`, oppure null se il profilo non ne ha una. */
+    @SerialName("card_layout") val cardLayout: String? = null,
+    val timezone: String = "Europe/Rome",
+    @SerialName("management_links") val managementLinks: List<ManagementLink> = emptyList(),
+    /* `management{venues, organizers, checkin}`: quanti locali, organizzazioni e
+       date da controllare all'ingresso. Resta un elemento JSON grezzo perché
+       un server vecchio non lo manda e uno nuovo potrebbe mandare `[]` o dei
+       booleani: lo legge `managementCounts()`, senza mai far fallire il profilo. */
+    val management: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable
@@ -210,6 +295,7 @@ data class MergeResult(
 
 @Serializable
 data class SearchResults(
+    val organizers: List<Organizer> = emptyList(),
     val events: List<Occurrence> = emptyList(),
     val venues: List<Venue> = emptyList(),
     val tags: List<Tag> = emptyList(),
@@ -246,3 +332,13 @@ data class Session(
     val user: User,
     val expiresAt: String?,
 )
+
+@Serializable
+data class ManagementLink(val label: String, val url: String, val icon: String)
+
+fun Occurrence.placeName(): String? {
+    venue?.name?.let { return it }
+    val place = customLocation as? JsonObject ?: return null
+    return (place["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        ?: (place["address"] as? JsonPrimitive)?.contentOrNull
+}

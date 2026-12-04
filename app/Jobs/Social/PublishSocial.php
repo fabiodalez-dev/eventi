@@ -10,6 +10,8 @@ use App\Models\SocialConnection;
 use App\Models\SocialPublication;
 use App\Services\Social\SocialPublisher;
 use App\Services\Social\SocialStudio;
+use App\Services\Social\TelegramPublisher;
+use App\Support\Social\SocialErrorMessage;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -38,8 +40,21 @@ class PublishSocial implements ShouldQueue
             return;
         }
         $connection = SocialConnection::findOrFail($publication->social_connection_id);
-        $batch = SocialBatch::findOrFail($publication->social_batch_id);
+        $batch = $publication->social_batch_id === null ? null : SocialBatch::find($publication->social_batch_id);
+        if ($batch === null) {
+            // Senza pacchetto non ci sono immagini da mandare: la pubblicazione resta nello storico come non pubblicata.
+            SocialPublication::whereKey($publication->id)->whereIn('status', [Status::Queued->value, Status::Processing->value])
+                ->update(['status' => Status::Failed->value, 'error' => __('social.studio.batch_gone')]);
+
+            return;
+        }
         try {
+            if ($publication->platform === 'telegram') {
+                $publisher->assertFresh($batch);
+                app(TelegramPublisher::class)->publish($publication, $connection, $batch);
+
+                return;
+            }
             if (! $connection->verified_at || ! $connection->{$publication->platform.'_enabled'}) {
                 throw new \RuntimeException(__('social.not_connected'));
             }
@@ -114,7 +129,15 @@ class PublishSocial implements ShouldQueue
             $publication->update(['status' => Status::Published, 'external_id' => (string) $result['id'], 'error' => null]);
         } catch (Throwable $e) {
             if ($publication->fresh()->status !== Status::Uncertain) {
-                $publication->update(['status' => Status::Failed, 'error' => $e instanceof \RuntimeException ? $e->getMessage() : __('social.verify_failed')]);
+                /* Il messaggio di una regola sì; quello di un errore del database no: lo storico lo mostra a chi pubblica. */
+                $message = SocialErrorMessage::forPeople($e);
+                if ($message === null && ! $e instanceof \RuntimeException) {
+                    $message = __('social.verify_failed');
+                } elseif ($message === null) {
+                    report($e);
+                    $message = __('social.internal_error');
+                }
+                $publication->update(['status' => Status::Failed, 'error' => $message]);
             }
         }
     }

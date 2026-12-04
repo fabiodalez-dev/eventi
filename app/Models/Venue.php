@@ -7,12 +7,18 @@ namespace App\Models;
 use App\Casts\AsAccessibilityProfile;
 use App\Casts\AsFacts;
 use App\Casts\AsTransitGuide;
+use App\Enums\ContactMode;
 use App\Enums\VenuePlan;
 use App\Enums\VenueRole;
 use App\Enums\VenueStatus;
 use App\Enums\VenueType;
+use App\Models\Concerns\HasCatalogReviews;
+use App\Models\Concerns\HasConfirmedContactEmail;
 use App\Models\Concerns\HasEditorialContent;
 use App\Models\Concerns\HasImageVariants;
+use App\Models\Concerns\HasSafeEditorContent;
+use App\Support\Eloquent\VenueMembers;
+use App\Support\OpeningHours;
 use Database\Factories\VenueFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,6 +28,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Laravel\Scout\Attributes\SearchUsingFullText;
 use Laravel\Scout\Searchable;
 use MatanYadaev\EloquentSpatial\Objects\Point;
@@ -39,14 +46,21 @@ use Spatie\Sluggable\SlugOptions;
  * latitudine prima — mentre il database riceve `POINT(lng lat)` con SRID 0,
  * perché la conversione la fa `Point::getWktData()`. Verificato in `docs/SCHEMA.md` §3.2.
  */
+/** @property ContactMode $contact_mode
+ * @property string|null $contact_email
+ * @property Carbon|null $contact_email_verified_at
+ */
 class Venue extends Model implements HasMedia
 {
+    use HasCatalogReviews;
+    use HasConfirmedContactEmail;
     use HasEditorialContent;
 
     /** @use HasFactory<VenueFactory> */
     use HasFactory;
 
     use HasImageVariants;
+    use HasSafeEditorContent;
     use HasSlug;
     use HasSpatial;
     use InteractsWithMedia;
@@ -54,8 +68,10 @@ class Venue extends Model implements HasMedia
     use Searchable;
     use SoftDeletes;
 
+    protected $attributes = ['contact_mode' => 'disabled'];
+
     /** @var list<string> */
-    protected $fillable = [
+    protected $fillable = ['contact_mode', 'contact_email',
         'city_id',
         'name',
         'slug',
@@ -76,6 +92,7 @@ class Venue extends Model implements HasMedia
         'website',
         'socials',
         'opening_hours',
+        'closures',
         'transit',
         'capacity',
         'accessibility',
@@ -132,7 +149,9 @@ class Venue extends Model implements HasMedia
     {
         return LogOptions::defaults()
             ->useLogName('venue')
-            ->logOnly(['status', 'is_verified', 'plan', 'auto_publish', 'ticketing_enabled', 'approved_at', 'approved_by', 'rejection_reason'])
+            ->logOnly(['status', 'is_verified', 'plan', 'auto_publish', 'ticketing_enabled', 'approved_at', 'approved_by', 'rejection_reason',
+                'name', 'description', 'short_description', 'address', 'address_extra', 'postal_code', 'municipality', 'zone', 'phone', 'email',
+                'website', 'socials', 'opening_hours', 'closures', 'transit', 'capacity', 'accessibility', 'info', 'requires_membership', 'membership_notes', 'type'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges();
     }
@@ -172,11 +191,40 @@ class Venue extends Model implements HasMedia
         return $this->hasMany(Event::class);
     }
 
-    /** @return BelongsToMany<User, $this> */
+    /**
+     * Chi gestisce il locale: solo chi ha **accettato** (D64). È la relazione
+     * da cui partono le email dello staff (commenti, provvedimenti, resoconti)
+     * e il controllo «chi è del locale non lo recensisce»: un invito in
+     * sospeso non è nessuna delle due cose.
+     *
+     * @return BelongsToMany<User, $this>
+     */
     public function members(): BelongsToMany
     {
-        return $this->belongsToMany(User::class, 'venue_user')
-            ->withPivot(['role', 'invited_at', 'accepted_at'])
+        return $this->membersIncludingInvited()->wherePivotNotNull('accepted_at');
+    }
+
+    /**
+     * Anche gli inviti in sospeso: per l'elenco dei collaboratori, per la
+     * redazione e per ogni scrittura sulla pivot.
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function membersIncludingInvited(): BelongsToMany
+    {
+        $relation = new VenueMembers(
+            User::query(),
+            $this,
+            'venue_user',
+            'venue_id',
+            'user_id',
+            $this->getKeyName(),
+            (new User)->getKeyName(),
+            'members',
+        );
+
+        return $relation
+            ->withPivot(['role', 'invited_at', 'accepted_at', 'accepts_on_password'])
             ->withTimestamps();
     }
 
@@ -184,6 +232,76 @@ class Venue extends Model implements HasMedia
     public function owners(): BelongsToMany
     {
         return $this->members()->wherePivot('role', VenueRole::Owner->value);
+    }
+
+    /**
+     * Se il locale ha già un referente, anche solo invitato e non ancora
+     * entrato: per la rivendicazione conta chi ha già ricevuto le chiavi.
+     */
+    public function hasOwnerOrInvitedOwner(): bool
+    {
+        return $this->membersIncludingInvited()->wherePivot('role', VenueRole::Owner->value)->exists();
+    }
+
+    /**
+     * Se il locale si può rivendicare: pubblico e senza un referente, nemmeno
+     * invitato. È la stessa domanda per la scheda, la pagina dell'evento, il
+     * modulo e l'app: una sola risposta, scritta qui.
+     */
+    public function isClaimable(): bool
+    {
+        if ($this->status !== VenueStatus::Approved) {
+            return false;
+        }
+
+        /* Negli elenchi la risposta arriva già dalla query (`withClaimState()`):
+           niente query per riga. */
+        $known = $this->getAttribute('has_owner_or_invited_owner');
+
+        return $known !== null ? ! (bool) $known : ! $this->hasOwnerOrInvitedOwner();
+    }
+
+    /**
+     * Aggiunge a ogni locale se ha già un referente, anche solo invitato, per
+     * chiedere `isClaimable()` su un elenco senza una query per riga.
+     *
+     * @param  Builder<Venue>  $query
+     */
+    public function scopeWithClaimState(Builder $query): void
+    {
+        $query->withExists(['membersIncludingInvited as has_owner_or_invited_owner' => static function (Builder $members): void {
+            $members->where('venue_user.role', VenueRole::Owner->value);
+        }]);
+    }
+
+    /**
+     * Lo stesso stato di `withClaimState()` per locali già caricati (per
+     * esempio quelli delle date di un elenco): una sola query per tutti.
+     *
+     * @param  iterable<int, Venue|null>  $venues
+     */
+    public static function loadClaimState(iterable $venues): void
+    {
+        $missing = [];
+        foreach ($venues as $venue) {
+            if ($venue instanceof self && $venue->getAttribute('has_owner_or_invited_owner') === null) {
+                $missing[] = $venue;
+            }
+        }
+
+        if ($missing === []) {
+            return;
+        }
+
+        $known = self::query()->withoutGlobalScopes()
+            ->whereKey(array_map(static fn (self $venue): mixed => $venue->getKey(), $missing))
+            ->withClaimState()
+            ->pluck('has_owner_or_invited_owner', 'id');
+
+        foreach ($missing as $venue) {
+            $venue->setAttribute('has_owner_or_invited_owner', (bool) ($known[$venue->getKey()] ?? false));
+            $venue->syncOriginalAttribute('has_owner_or_invited_owner');
+        }
     }
 
     /** @return BelongsToMany<User, $this> */
@@ -220,6 +338,28 @@ class Venue extends Model implements HasMedia
     public function followers(): MorphMany
     {
         return $this->morphMany(Follow::class, 'followable');
+    }
+
+    /** @return HasMany<VenueNotice, $this> */
+    public function notices(): HasMany
+    {
+        return $this->hasMany(VenueNotice::class);
+    }
+
+    /**
+     * Aperto adesso, secondo gli orari dichiarati, nel fuso della città.
+     *
+     * @return array{open: bool|null, until: string|null}
+     */
+    public function openingState(?\DateTimeInterface $at = null): array
+    {
+        return OpeningHours::state(is_array($this->opening_hours) ? $this->opening_hours : null, $at ?? now(), $this->city->timezone ?? config()->string('app.timezone'), is_array($this->closures) ? $this->closures : null);
+    }
+
+    /** L'avviso in vista oggi sulla scheda pubblica, se ce n'è uno. */
+    public function currentNotice(): ?VenueNotice
+    {
+        return $this->notices()->current()->latest('id')->first();
     }
 
     /** @return MorphMany<Report, $this> */
@@ -297,11 +437,12 @@ class Venue extends Model implements HasMedia
             'type' => VenueType::class,
             'status' => VenueStatus::class,
             'plan' => VenuePlan::class,
-            'location' => Point::class,
+            'contact_mode' => ContactMode::class, 'location' => Point::class,
             'lat' => 'decimal:7',
             'lng' => 'decimal:7',
             'socials' => 'array',
             'opening_hours' => 'array',
+            'closures' => 'array',
             'transit' => AsTransitGuide::class,
             'accessibility' => AsAccessibilityProfile::class,
             'info' => AsFacts::class,

@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Providers\Filament;
 
 use App\Filament\Admin\Pages\Dashboard;
-use Filament\Http\Middleware\Authenticate;
-use Filament\Http\Middleware\AuthenticateSession;
+use App\Filament\Support\PanelNavigation;
+use App\Http\Middleware\AuthenticatePanel;
+use App\Http\Middleware\AuthenticatePanelSession;
+use App\Http\Middleware\RevalidateImpersonation;
+use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
-use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationBuilder;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -21,7 +24,6 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Blade;
-use Illuminate\Support\Facades\Vite;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /**
@@ -32,9 +34,9 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
  * file — lo decidono le Policy di `app/Policies`, che Filament interroga da sé
  * su ogni risorsa, riga e azione.
  *
- * Nessuna etichetta è scritta qui: i gruppi di navigazione, come tutto il
- * resto, arrivano da `lang/it/admin.php`. Il nome del prodotto arriva sempre
- * da `config('app.name')` (D10).
+ * Nessuna etichetta è scritta qui: il menu lo costruisce `PanelNavigation`
+ * con i nomi delle pagine, i gruppi arrivano da `lang/it/pannelli-impianto.php`.
+ * Il nome del prodotto arriva sempre da `config('app.name')` (D10).
  */
 class AdminPanelProvider extends PanelProvider
 {
@@ -44,41 +46,68 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
-            ->login()
             /*
-             * Un amministratore che dimentica la password restava fuori: non
-             * c'e' registrazione da rifare e nessuno a cui chiedere, perche'
-             * chi potrebbe rimediare e' lui. Il pannello dei locali lo aveva
-             * gia'; questo no, e la differenza non era voluta.
+             * Nessuna pagina di accesso propria: si entra da `/accedi`, il
+             * login unico, e da lì ognuno arriva nella propria area o alla
+             * pagina da cui era partito (`PostLoginDestination`). Anche il
+             * recupero della password è quello del sito; i vecchi indirizzi
+             * `/admin/login` e `/admin/password-reset/*` rimandano lì
+             * (`routes/account.php`). Chi è dentro ma non è della redazione
+             * riceve un 403 che lo dice (`AuthenticatePanel`).
              */
-            ->passwordReset()
             ->brandName(fn (): string => (string) config('app.name'))
             /*
              * Lo stesso carattere del sito, servito dal nostro dominio: e' gia'
              * in `@fontsource`, quindi non aggiunge una richiesta a Google.
              */
-            ->font('Archivo Variable')
+            ->font('Manrope Variable', provider: LocalFontProvider::class)
             /*
-             * Il foglio che porta qui dentro l'identita' del sito — spigoli
-             * vivi, neutri caldi, bordi visibili — senza portarne l'intensita':
+             * Il menu della persona è lo stesso nei tre pannelli: chi è dentro,
+             * «Area personale», «Tema chiaro o scuro», «Esci». Vedi
+             * `PanelNavigation::userMenu()`.
+             */
+            ->userMenuItems(PanelNavigation::userMenu())
+            ->renderHook(PanelsRenderHook::USER_MENU_PROFILE_BEFORE, fn () => view('filament.partials.user-menu-identity'))
+            /*
+             * Il tema è quello scelto sul sito (`/aspetto`): lo script in testa
+             * alla pagina lo scrive dove Filament lo legge, prima che la pagina
+             * si disegni. Il commutatore di Filament è spento: il tema si
+             * sceglie in un posto solo. Vedi `filament.partials.theme-bootstrap`.
+             */
+            ->darkMode(true)
+            ->themeSwitcher(false)
+            ->renderHook(PanelsRenderHook::HEAD_START, fn () => view('filament.partials.theme-bootstrap'))
+            ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.partials.topbar-actions'))
+            /*
+             * La campanella della redazione: mostra solo le notifiche scritte
+             * nella forma di Filament, oggi l'avviso del mattino sulle
+             * sponsorizzazioni in ritardo (`sponsorships:pacing-check`, D70).
+             * Nessun aggiornamento periodico: l'avviso arriva una volta al
+             * giorno e una richiesta ogni 30 secondi per ogni scheda aperta
+             * costerebbe più di quanto serve sull'hosting condiviso.
+             */
+            ->databaseNotifications()
+            ->databaseNotificationsPolling(null)
+            /*
+             * Il foglio che porta qui dentro l'identita' del sito — titoli Bricolage,
+             * superfici chiare e bordi sottili — senza portarne l'intensita':
              * il perche' di ogni scelta sta scritto li'.
              */
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->colors([
                 /*
-                 * Il lime del sito al posto dell'indaco predefinito. Filament
+                 * L'arancione del tema chiaro del sito. Filament
                  * ne ricava una scala completa: serve per gli stati, dove un
                  * colore solo non basta.
                  */
-                'primary' => Color::hex('#ccff00'),
+                'primary' => Color::hex('#b54d23'),
             ])
-            ->navigationGroups([
-                NavigationGroup::make(fn (): string => __('admin.navigation.content')),
-                NavigationGroup::make(fn (): string => __('admin.navigation.places')),
-                NavigationGroup::make(fn (): string => __('admin.navigation.moderation')),
-                NavigationGroup::make(fn (): string => __('admin.navigation.people')),
-                NavigationGroup::make(fn (): string => __('admin.navigation.system')),
-            ])
+            /*
+             * Ordine, gruppi e icone del menu stanno in un file solo,
+             * `PanelNavigation`, uguale per i tre pannelli; il nome di ogni
+             * voce lo dà la pagina.
+             */
+            ->navigation(fn (NavigationBuilder $builder): NavigationBuilder => PanelNavigation::admin($builder))
             ->discoverResources(in: app_path('Filament/Admin/Resources'), for: 'App\Filament\Admin\Resources')
             ->discoverPages(in: app_path('Filament/Admin/Pages'), for: 'App\Filament\Admin\Pages')
             ->discoverWidgets(in: app_path('Filament/Admin/Widgets'), for: 'App\Filament\Admin\Widgets')
@@ -120,7 +149,8 @@ class AdminPanelProvider extends PanelProvider
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
-                AuthenticateSession::class,
+                AuthenticatePanelSession::class,
+                RevalidateImpersonation::class,
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
                 SubstituteBindings::class,
@@ -128,7 +158,7 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->authMiddleware([
-                Authenticate::class,
+                AuthenticatePanel::class,
             ]);
     }
 }

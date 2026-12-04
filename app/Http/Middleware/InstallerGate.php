@@ -11,6 +11,7 @@ use App\Services\Installer\InstallLock;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -46,10 +47,17 @@ class InstallerGate
             $problems = $this->diagnose();
 
             if ($problems !== []) {
+                /* La pagina la vede chiunque, senza accesso: il percorso
+                   assoluto del marcatore resta qui, nel log. */
+                Log::warning('Installer: marcatore presente ma database non pronto', [
+                    'lock' => $this->lock->path(),
+                    'problems' => $problems,
+                ]);
+
                 return response()->view('installer.diagnosis', [
                     'title' => __('installer.diagnosis.title'),
                     'problems' => $problems,
-                    'lock' => $this->lock->path(),
+                    'lock' => $this->lock->displayPath(),
                 ], Response::HTTP_SERVICE_UNAVAILABLE);
             }
 
@@ -67,10 +75,23 @@ class InstallerGate
             abort(404);
         }
 
-        if (! $this->state->hasStarted() && $this->diagnose() === []) {
-            $this->markExistingInstallation();
+        if (! $this->state->hasStarted()) {
+            if ($this->diagnose() === []) {
+                $this->markExistingInstallation();
 
-            abort(404);
+                abort(404);
+            }
+
+            /*
+             * Marcatore assente e database irraggiungibile su un sistema in
+             * produzione: non e' una prima installazione, e' un guasto. Il
+             * wizard resta chiuso — aperto, chiunque potrebbe puntarlo al
+             * proprio database e riscrivere `.env`. `APP_ENV=production` lo
+             * scrive l'installazione stessa quando finisce.
+             */
+            if (app()->isProduction()) {
+                abort(404);
+            }
         }
 
         return $next($request);

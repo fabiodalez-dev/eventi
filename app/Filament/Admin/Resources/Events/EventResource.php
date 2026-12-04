@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Resources\Events;
 
+use App\Actions\MergeEventsAction;
 use App\Enums\EventSource;
 use App\Enums\EventStatus;
 use App\Enums\PriceType;
@@ -11,25 +12,41 @@ use App\Enums\VerificationStatus;
 use App\Filament\Admin\Resources\Events\Pages\CreateEvent;
 use App\Filament\Admin\Resources\Events\Pages\EditEvent;
 use App\Filament\Admin\Resources\Events\Pages\ListEvents;
+use App\Filament\Admin\Resources\Events\Pages\ViewEvent;
 use App\Filament\Admin\Resources\Events\RelationManagers\ActivityRelationManager;
 use App\Filament\Admin\Resources\Events\RelationManagers\OccurrencesRelationManager;
+use App\Filament\Admin\Support\EventModeration;
 use App\Filament\Admin\Support\StructuredFields;
+use App\Filament\Concerns\HasSentenceCaseNavigationLabel;
 use App\Filament\Forms\Components\MapPicker;
+use App\Filament\Support\BeforeGoingFields;
+use App\Filament\Support\BulkActions;
+use App\Filament\Support\DescriptionEditor;
 use App\Filament\Support\EditorialFields;
 use App\Filament\Support\EventStatusPresentation;
+use App\Filament\Support\EventTicketingActions;
 use App\Filament\Support\ExternalLinksField;
 use App\Filament\Support\FactsField;
 use App\Filament\Support\ImageUpload;
+use App\Filament\Support\PanelDate;
+use App\Filament\Support\PosterColumn;
 use App\Filament\Support\SharedEventTags;
 use App\Filament\Support\TicketTiersField;
 use App\Models\City;
 use App\Models\Event;
-use App\Queries\EditorialDashboardQuery;
+use App\Models\Venue;
+use App\Rules\RecurrenceRuleText;
+use App\Services\Editorial\EditorialEvents;
+use App\Services\Management\ManagementOptions;
+use App\Support\BeforeGoingDefaults;
 use App\Support\CurrentCity;
+use App\Support\VideoEmbed;
 use BackedEnum;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
+use Carbon\CarbonInterface;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -37,16 +54,25 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\IconPosition;
+use Filament\Support\Enums\TextSize;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\Layout\Split;
+use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -55,6 +81,8 @@ use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * §9.2 — l'evento: la scheda editoriale, non una data.
@@ -79,6 +107,11 @@ use Illuminate\Database\Eloquent\SoftDeletingScope;
  */
 class EventResource extends Resource
 {
+    use HasSentenceCaseNavigationLabel;
+
+    /** Titoli e briciole in italiano: «Commenti agli eventi», non «Commenti Agli Eventi». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $model = Event::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalendarDays;
@@ -104,7 +137,7 @@ class EventResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $pending = Event::query()->where('status', EventStatus::Pending)->count();
+        $pending = Cache::remember('nav-badge:events-pending', 60, fn (): int => Event::query()->where('status', EventStatus::Pending)->count());
 
         return $pending > 0 ? (string) $pending : null;
     }
@@ -125,8 +158,6 @@ class EventResource extends Resource
                     ->required()
                     ->default(EventStatus::Draft->value)
                     ->columnSpanFull(),
-                EditorialFields::content(true, false),
-                EditorialFields::seo(),
                 /*
                  * **Schede, non dodici riquadri su due colonne.**
                  *
@@ -167,9 +198,8 @@ class EventResource extends Resource
                                             ->rows(2)
                                             ->columnSpanFull(),
 
-                                        Textarea::make('description')
+                                        DescriptionEditor::make('description')
                                             ->label(__('admin.fields.description'))
-                                            ->rows(8)
                                             ->columnSpanFull(),
                                     ]),
 
@@ -207,7 +237,21 @@ class EventResource extends Resource
                                             ->label(__('admin.fields.gallery'))
                                             ->collection('gallery')
                                             ->multiple()
+                                            // Lo stesso tetto della gestione e dell'app (`EditorialEventMedia::addToGallery`).
+                                            ->maxFiles(ManagementOptions::GALLERY_MAX)
                                             ->reorderable(),
+
+                                        TextInput::make('video_url')
+                                            ->label(__('admin.fields.video_url'))
+                                            ->helperText(__('admin.hints.video_url'))
+                                            ->url()
+                                            ->maxLength(2048)
+                                            ->rule(fn (): \Closure => static function (string $attribute, mixed $value, \Closure $fail): void {
+                                                if (filled($value) && VideoEmbed::from((string) $value) === null) {
+                                                    $fail(__('admin.hints.video_url_invalid'));
+                                                }
+                                            })
+                                            ->columnSpanFull(),
                                     ]),
                             ]),
 
@@ -263,6 +307,8 @@ class EventResource extends Resource
                                                     ->helperText(__('admin.hints.rrule'))
                                                     ->required()
                                                     ->maxLength(500)
+                                                    // La stessa regola dell'app e di «Genera date»: al più una volta al giorno, con un tetto di date.
+                                                    ->rule(new RecurrenceRuleText)
                                                     ->columnSpanFull(),
 
                                                 DateTimePicker::make('until')
@@ -315,7 +361,16 @@ class EventResource extends Resource
                                                     ->orderBy('name'),
                                             )
                                             ->searchable()
-                                            ->preload(),
+                                            ->preload()->live()
+                                            ->afterStateUpdated(function ($state, $old, Get $get, Set $set): void {
+                                                $previous = BeforeGoingDefaults::forVenue(Venue::find($old));
+                                                $next = BeforeGoingDefaults::forVenue(Venue::find($state));
+                                                foreach (BeforeGoingDefaults::FIELDS as $field) {
+                                                    $own = BeforeGoingDefaults::override($field, $get('content_details.'.$field), $previous[$field] ?? null);
+                                                    $merged = BeforeGoingDefaults::merge($next, [$field => $own]);
+                                                    $set('content_details.'.$field, $merged[$field] ?? null);
+                                                }
+                                            }),
 
                                         /*
                                          * **Il luogo che non e' un locale.**
@@ -375,8 +430,16 @@ class EventResource extends Resource
                                     ]),
 
                                 Section::make(__('admin.sections.organizer'))
-                                    ->columns(2)
+                                    ->columns(1)
                                     ->schema([
+                                        Select::make('organizer_id')->label('Organizzatore registrato')->relationship('organizer', 'name', fn ($query) => $query->where('is_active', true))->searchable()->helperText('Se vuoto, il locale ospitante è anche l’organizzatore.'),
+                                        Select::make('organizers')
+                                            ->label(__('admin.fields.co_organizers'))
+                                            ->helperText(__('admin.hints.co_organizers'))
+                                            ->relationship('organizers', 'name', fn ($query) => $query->where('is_active', true))
+                                            ->multiple()
+                                            ->searchable()
+                                            ->preload(),
                                         TextInput::make('organizer_name')
                                             ->label(__('admin.fields.organizer_name'))
                                             ->maxLength(255),
@@ -401,11 +464,13 @@ class EventResource extends Resource
                                             ->live(),
 
                                         TextInput::make('price_min')
+                                            ->visible(fn (Get $get): bool => in_array($get('price_type') instanceof PriceType ? $get('price_type')->value : $get('price_type'), ['ticket', 'membership'], true))
                                             ->label(__('admin.fields.price_min'))
                                             ->numeric()
                                             ->minValue(0),
 
                                         TextInput::make('price_max')
+                                            ->visible(fn (Get $get): bool => in_array($get('price_type') instanceof PriceType ? $get('price_type')->value : $get('price_type'), ['ticket', 'membership'], true))
                                             ->label(__('admin.fields.price_max'))
                                             ->numeric()
                                             ->minValue(0),
@@ -416,13 +481,14 @@ class EventResource extends Resource
                                             ->columnSpan(['default' => 1, 'lg' => 2]),
 
                                         TextInput::make('currency')
+                                            ->visible(fn (Get $get): bool => in_array($get('price_type') instanceof PriceType ? $get('price_type')->value : $get('price_type'), ['ticket', 'membership'], true))
                                             ->label(__('admin.fields.currency'))
                                             ->required()
                                             ->default('EUR')
                                             ->maxLength(3),
 
                                         TextInput::make('ticket_url')
-                                            ->label(__('admin.fields.ticket_url'))
+                                            ->label('Acquisto biglietti su sito esterno')
                                             ->url()
                                             ->maxLength(255)
                                             ->columnSpan(['default' => 1, 'lg' => 2]),
@@ -450,12 +516,21 @@ class EventResource extends Resource
                          * si può dire — `OccurrenceStatus::SoldOut` marca l'intera
                          * serata e non lo sa fare.
                          */
+                                Section::make('Ticketing inCittà')
+                                    ->description(fn (Get $get): string => in_array($get('price_type'), ['free', PriceType::Free], true) ? 'Biglietti gratuiti: prenotazione e QR per l’ingresso.' : 'Prenotazione gratuita con pagamento al locale, all’ingresso.')
+                                    ->visible(fn (Get $get): bool => in_array($get('price_type') instanceof PriceType ? $get('price_type')->value : $get('price_type'), ['free', 'ticket', 'membership'], true))
+                                    ->schema([View::make('filament.events.ticketing-links'), Actions::make(fn (?Event $record): array => EventTicketingActions::forEvent($record))]),
                                 Section::make(__('admin.sections.ticket_tiers'))
+                                    ->visible(fn (Get $get): bool => in_array($get('price_type') instanceof PriceType ? $get('price_type')->value : $get('price_type'), ['ticket', 'membership'], true))
                                     ->schema([
                                         TicketTiersField::make('admin'),
                                     ]),
                             ]),
 
+                        Tab::make('Prima di andare')
+                            ->schema([BeforeGoingFields::make()]),
+                        Tab::make('Contenuti e SEO')
+                            ->schema([EditorialFields::content(true, false), EditorialFields::seo()]),
                         Tab::make(__('admin.form_tabs.extra'))
                             ->schema([
                                 Section::make(__('admin.sections.facts'))
@@ -474,6 +549,7 @@ class EventResource extends Resource
                                 Section::make(__('admin.sections.publication'))
                                     ->columns(['default' => 1, 'lg' => 2])
                                     ->schema([
+                                        View::make('filament.events.publication-status')->columnSpanFull(),
                                         Select::make('source')
                                             ->label(__('admin.fields.source'))
                                             ->options(EventSource::options())
@@ -483,6 +559,7 @@ class EventResource extends Resource
                                         Select::make('verification_status')
                                             ->label(__('admin.fields.verification_status'))
                                             ->options(VerificationStatus::options())
+                                            ->helperText('Confermato dal locale deriva automaticamente dalla verifica del locale. Solo la redazione può impostare Verificato dalla redazione.')
                                             ->required()
                                             ->default(VerificationStatus::Unverified->value),
 
@@ -520,64 +597,83 @@ class EventResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            /*
+             * Locandina, luogo, categoria e città in una sola query: senza
+             * il precaricamento ogni riga ne chiederebbe quattro. La prossima
+             * e l'ultima data arrivano dalla stessa query (`withMin`/`withMax`):
+             * chi modera riconosce una riga da quando si fa, non dal titolo.
+             */
+            ->modifyQueryUsing(fn (Builder $query) => EditorialEvents::prepare($query, self::listCity()))
             ->columns([
-                TextColumn::make('title')
-                    ->label(__('admin.fields.title'))
-                    ->searchable()
-                    ->sortable()
-                    ->limit(60)
-                    /*
-                     * Da dove arriva questo evento.
-                     *
-                     * Nel sito pubblico un evento importato ha la stessa
-                     * dignita di uno inserito a mano: chi cerca cosa fare
-                     * stasera non deve chiedersi da quale tubo sia passato.
-                     * Qui dentro no: chi modera deve riconoscere a colpo
-                     * d'occhio cio che nessuno ha letto prima di pubblicarlo,
-                     * ed e la meta operativa di §14.1.
-                     *
-                     * Sta sotto al titolo e non in una colonna propria perche
-                     * la stragrande maggioranza degli eventi e inserita a mano:
-                     * una colonna quasi sempre vuota ruba spazio a quelle che
-                     * si leggono davvero.
-                     */
-                    ->description(fn (Event $record): ?string => $record->source->isImported()
-                        ? $record->source->label()
-                        : null)
-                    ->icon(fn (Event $record): ?Heroicon => $record->source->isImported()
-                        ? Heroicon::OutlinedArrowDownTray
-                        : null)
-                    ->iconPosition(IconPosition::After)
-                    ->iconColor('gray'),
+                /*
+                 * **Una riga che si legge anche sul telefono.**
+                 *
+                 * Sette colonne affiancate a 390 px si tagliavano, e la sola
+                 * cosa leggibile era l'inizio del titolo. Ora la riga è la
+                 * locandina con accanto titolo, luogo, data e stato; i numeri
+                 * da redazione (date in cartellone, pubblicazione) si
+                 * aggiungono a destra solo dove c'è spazio.
+                 */
+                Split::make([
+                    PosterColumn::make('poster_media'),
 
-                TextColumn::make('venue.name')
-                    ->label(__('admin.fields.venue'))
-                    ->searchable()
-                    ->placeholder(__('admin.placeholders.none')),
+                    Stack::make([
+                        TextColumn::make('title')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.title'))
+                            ->searchable()
+                            ->sortable()
+                            ->weight(FontWeight::SemiBold)
+                            ->wrap()
+                            ->lineClamp(2)
+                            /*
+                             * Da dove arriva questo evento.
+                             *
+                             * Nel sito pubblico un evento importato ha la stessa
+                             * dignita di uno inserito a mano. Qui dentro no: chi
+                             * modera deve riconoscere a colpo d'occhio cio che
+                             * nessuno ha letto prima di pubblicarlo (§14.1).
+                             */
+                            ->description(fn (Event $record): ?string => $record->source->isImported()
+                                ? $record->source->label()
+                                : null)
+                            ->icon(fn (Event $record): ?Heroicon => $record->source->isImported()
+                                ? Heroicon::OutlinedArrowDownTray
+                                : null)
+                            ->iconPosition(IconPosition::After)
+                            ->iconColor('gray'),
 
-                TextColumn::make('category.name')
-                    ->label(__('admin.fields.category')),
+                        /* «dom 22 nov, 08:30 · Rocca di Monselice»: quando e dove in una riga. */
+                        TextColumn::make('venue.name')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.venue'))
+                            ->searchable()
+                            ->color('gray')
+                            ->wrap()
+                            ->icon(Heroicon::OutlinedCalendar)
+                            ->state(fn (Event $record): string => self::whenLine($record).' · '.self::placeLine($record)),
 
-                TextColumn::make('status')
-                    ->label(__('admin.fields.status'))
-                    ->badge()
-                    ->formatStateUsing(fn (EventStatus $state): string => $state->label())
-                    ->color(fn (EventStatus $state): string => EventStatusPresentation::color($state)),
+                        TextColumn::make('status')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.status'))
+                            ->badge()
+                            ->formatStateUsing(fn (EventStatus $state): string => $state->label())
+                            ->color(fn (EventStatus $state): string => EventStatusPresentation::color($state)),
+                    ])->space(1),
 
-                TextColumn::make('occurrences_count')
-                    ->label(__('admin.fields.occurrences_count'))
-                    ->counts('occurrences'),
+                    Stack::make([
+                        TextColumn::make('occurrences_count')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.occurrences_count'))
+                            ->counts('occurrences')
+                            ->size(TextSize::Small)
+                            ->formatStateUsing(fn (int $state): string => trans_choice('admin.event_list.dates_count', $state, ['count' => $state])),
 
-                TextColumn::make('published_at')
-                    ->label(__('admin.fields.published_at'))
-                    ->dateTime('d/m/Y H:i')
-                    ->placeholder(__('admin.placeholders.never'))
-                    ->sortable(),
-
-                IconColumn::make('is_featured')
-                    ->label(__('admin.fields.is_featured'))
-                    ->boolean()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                        TextColumn::make('published_at')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.published_at'))
+                            ->size(TextSize::Small)
+                            ->color('gray')
+                            ->formatStateUsing(fn (CarbonInterface $state): string => __('pannelli-eventi.list.published', ['when' => PanelDate::moment($state)]))
+                            ->placeholder(__('admin.event_list.never_published'))
+                            ->sortable(),
+                    ])->space(1)->alignment(Alignment::End)->grow(false)->visibleFrom('lg'),
+                ]),
             ])
             ->defaultSort('created_at', 'desc')
             ->filters([
@@ -607,34 +703,126 @@ class EventResource extends Resource
 
                 Filter::make('published_today')
                     ->label(__('admin.dashboard.published_today'))
-                    ->query(fn (Builder $query) => self::dashboard()->applyPublishedToday($query)),
+                    ->query(fn (Builder $query) => EditorialEvents::applyFlag($query, 'published_today', self::listCity())),
 
                 Filter::make('published_this_week')
                     ->label(__('admin.dashboard.published_this_week'))
-                    ->query(fn (Builder $query) => self::dashboard()->applyPublishedThisWeek($query)),
+                    ->query(fn (Builder $query) => EditorialEvents::applyFlag($query, 'published_this_week', self::listCity())),
 
                 Filter::make('missing_poster')
                     ->label(__('admin.dashboard.missing_poster'))
-                    ->query(fn (Builder $query) => EditorialDashboardQuery::missingPosterScope($query)),
+                    ->query(fn (Builder $query) => EditorialEvents::applyFlag($query, 'missing_poster', self::listCity())),
 
                 Filter::make('incomplete')
                     ->label(__('admin.dashboard.incomplete'))
-                    ->query(fn (Builder $query) => EditorialDashboardQuery::incompleteScope($query)),
+                    ->query(fn (Builder $query) => EditorialEvents::applyFlag($query, 'incomplete', self::listCity())),
 
                 Filter::make('possible_duplicates')
                     ->label(__('admin.dashboard.possible_duplicates'))
-                    ->query(fn (Builder $query) => self::dashboard()->applyPossibleDuplicates($query)),
+                    ->query(fn (Builder $query) => EditorialEvents::applyFlag($query, 'possible_duplicates', self::listCity())),
 
                 TrashedFilter::make(),
             ])
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()->button(),
+                /*
+                 * La moderazione nella riga, dentro un menu con un nome: chi
+                 * smaltisce la coda «In attesa» pubblica o rifiuta senza
+                 * aprire la scheda, e chi non può modificare (il moderatore)
+                 * trova comunque «Apri la scheda» e le decisioni che gli
+                 * spettano. Ogni voce chiede il suo permesso alla Policy.
+                 */
+                ActionGroup::make([
+                    ViewAction::make()->label(__('admin.actions.open_record')),
+                    ...EventModeration::rowActions(),
+                    self::mergeAction(),
+                ])
+                    ->label(__('admin.actions.more'))
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->button()
+                    ->color('gray')
+                    ->dropdown(),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                BulkActions::make(),
             ]);
+    }
+
+    /** Il luogo, dopo la data nella seconda riga della card. */
+    private static function placeLine(Event $event): string
+    {
+        return $event->venue->name ?? data_get($event->custom_location, 'name') ?? __('admin.event_list.no_place');
+    }
+
+    /**
+     * «Prossima data», oppure «Ultima data» per chi ha solo date passate, nel
+     * fuso della città dell'evento.
+     */
+    private static function whenLine(Event $event): string
+    {
+        $timezone = $event->city->timezone ?? FilamentTimezone::get();
+        $next = $event->getAttribute('next_starts_at');
+        $last = $event->getAttribute('last_starts_at');
+
+        if (filled($next)) {
+            return PanelDate::event((string) $next, $timezone);
+        }
+
+        if (filled($last)) {
+            return __('pannelli-eventi.list.was', ['date' => PanelDate::event((string) $last, $timezone)]);
+        }
+
+        return __('admin.event_list.no_dates');
+    }
+
+    /** La città da cui si misura «oggi» per la prossima data dell'elenco. */
+    private static function listCity(): City
+    {
+        return app(CurrentCity::class)->get() ?? City::query()->orderBy('id')->firstOrFail();
+    }
+
+    /**
+     * «Unisci con un doppione»: la scheda su cui si agisce resta, quella
+     * scelta nel modulo viene assorbita. La logica sta in `MergeEventsAction`;
+     * qui c'è solo il modulo che chiede quale scheda far sparire, limitato
+     * alla stessa città e alle schede non cancellate.
+     */
+    public static function mergeAction(): Action
+    {
+        return Action::make('merge')
+            ->label(__('admin.events.merge'))
+            ->icon(Heroicon::OutlinedArrowsPointingIn)
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalHeading(__('admin.events.merge_heading'))
+            ->modalDescription(__('admin.events.merge_description'))
+            ->authorize(fn (Event $record): bool => auth()->user()?->can('delete', $record) ?? false)
+            ->schema([
+                Select::make('absorbed')
+                    ->label(__('admin.events.merge_target'))
+                    ->helperText(__('admin.events.merge_hint'))
+                    ->required()
+                    ->searchable()
+                    ->getSearchResultsUsing(fn (string $search, Event $record): array => Event::query()
+                        ->where('city_id', $record->city_id)->whereKeyNot($record->getKey())
+                        ->where('title', 'like', '%'.$search.'%')->orderBy('title')->limit(20)
+                        ->get(['id', 'title', 'slug'])->mapWithKeys(fn (Event $event): array => [$event->id => $event->title.' ('.$event->slug.')'])->all())
+                    ->getOptionLabelUsing(fn (mixed $value): ?string => Event::query()->find($value)?->title),
+            ])
+            ->action(function (Event $record, array $data): void {
+                $absorbed = Event::query()->where('city_id', $record->city_id)->findOrFail($data['absorbed']);
+                /* L'assorbito finisce nel cestino e i suoi salvataggi e prenotazioni
+                   passano all'altro: serve il permesso di eliminarlo, non solo quello
+                   sull'evento che resta. */
+                Gate::authorize('delete', $absorbed);
+                $report = app(MergeEventsAction::class)->execute($record, $absorbed, auth()->user());
+
+                Notification::make()
+                    ->title(__('admin.events.merged', ['title' => $absorbed->title]))
+                    ->body(__('admin.events.merged_body', $report))
+                    ->success()
+                    ->send();
+            });
     }
 
     public static function getEloquentQuery(): Builder
@@ -661,6 +849,7 @@ class EventResource extends Resource
         return [
             'index' => ListEvents::route('/'),
             'create' => CreateEvent::route('/create'),
+            'view' => ViewEvent::route('/{record}'),
             'edit' => EditEvent::route('/{record}/edit'),
         ];
     }
@@ -670,13 +859,6 @@ class EventResource extends Resource
         $city = app(CurrentCity::class)->get() ?? City::query()->orderBy('id')->first();
 
         return $city?->getKey();
-    }
-
-    private static function dashboard(): EditorialDashboardQuery
-    {
-        $city = app(CurrentCity::class)->get() ?? City::query()->orderBy('id')->firstOrFail();
-
-        return EditorialDashboardQuery::for($city);
     }
 
     /**

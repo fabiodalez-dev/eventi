@@ -7,6 +7,9 @@ namespace App\Http\Resources\V1;
 use App\Models\Venue;
 use App\Services\Seo\EditorialContent;
 use App\Support\Api\ApiDate;
+use App\Support\Description;
+use App\Support\OpeningHours;
+use App\Support\VenueClosures;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
 
 /**
@@ -50,9 +53,9 @@ final class VenueResource
             ...self::summary($venue),
             'type' => $venue->type->value,
             'status' => $venue->status->value,
-            'description' => $venue->description,
+            'description' => Description::plain($venue->description),
             'short_description' => $venue->short_description,
-            'content_details' => app(EditorialContent::class)->details($venue),
+            'content_details' => Description::plainValues(app(EditorialContent::class)->details($venue)),
             'address' => (string) $venue->address,
             'address_extra' => $venue->address_extra,
             'postal_code' => $venue->postal_code,
@@ -60,8 +63,14 @@ final class VenueResource
             'phone' => $venue->phone,
             'email' => $venue->email,
             'website' => $venue->website,
-            'socials' => $venue->socials,
+            'socials' => (object) $venue->socials,
             'opening_hours' => $venue->opening_hours,
+            ...(static function (array $state): array {
+                return ['open_now' => $state['open'], 'open_until' => $state['until']];
+            })(OpeningHours::state(is_array($venue->opening_hours) ? $venue->opening_hours : null, now(), $timezone, is_array($venue->closures) ? $venue->closures : null)),
+            // Chiusure straordinarie: quella in corso e quelle in arrivo, giorni nel fuso della città.
+            'closure_now' => VenueClosures::covering(is_array($venue->closures) ? $venue->closures : null, $timezone),
+            'closures' => VenueClosures::upcoming(is_array($venue->closures) ? $venue->closures : null, $timezone),
             // «Come arrivare»: lista di `{mode, text}`, dove `mode` è un
             // valore chiuso (`transit_mode` di §13.6) e non testo libero.
             'transit' => $venue->transit->toArray(),
@@ -71,19 +80,52 @@ final class VenueResource
              * dichiarate. Una chiave assente significa "non dichiarato", che
              * non è `false` — la differenza conta più qui che altrove.
              */
-            'accessibility' => $venue->accessibility->toArray(),
+            'accessibility' => (object) $venue->accessibility->toArray(),
             'info' => $venue->info->toArray(),
             'requires_membership' => (bool) $venue->requires_membership,
-            'membership_notes' => $venue->membership_notes,
-            'cover' => self::cover($venue),
+            'membership_notes' => Description::plain($venue->membership_notes),
+            'is_nonprofit' => (bool) $venue->is_nonprofit,
+            'logo' => self::image($venue, 'logo'),
+            'cover' => self::image($venue, 'cover'),
             'updated_at' => ApiDate::attribute($venue, 'updated_at', $timezone),
+            /*
+             * «È il tuo locale? Rivendicalo»: vero per un locale pubblico
+             * senza referente, nemmeno invitato. L'app apre `claim_url` nel
+             * browser, dove si accede o si crea l'account. Negli elenchi lo
+             * stato arriva già calcolato (`withClaimState()` nei locali,
+             * `Venue::loadClaimState()` nelle date con `include=venue`):
+             * altrimenti costerebbe una query per riga.
+             */
+            ...(static function (Venue $venue): array {
+                $claimable = $venue->isClaimable();
+
+                return ['claimable' => $claimable, 'claim_url' => $claimable ? route('venues.claim.create', $venue) : null];
+            })($venue),
+        ];
+    }
+
+    /**
+     * L'avviso del locale in vista oggi (pausa, chiusura, riapertura,
+     * comunicazione), come sulla scheda del sito; `null` se non ce n'è uno.
+     * Solo per la scheda del locale: nelle liste costerebbe una query per riga.
+     *
+     * @return array{kind: string, body: string, until: string|null}|null
+     */
+    public static function notice(Venue $venue): ?array
+    {
+        $notice = $venue->currentNotice();
+
+        return $notice === null ? null : [
+            'kind' => $notice->kind->value,
+            'body' => (string) $notice->body,
+            'until' => $notice->until?->toDateString(),
         ];
     }
 
     /** @return array<string, mixed>|null */
-    private static function cover(Venue $venue): ?array
+    private static function image(Venue $venue, string $collection): ?array
     {
-        $media = $venue->getFirstMedia('cover');
+        $media = $venue->getFirstMedia($collection);
 
         if (! $media instanceof Media) {
             return null;

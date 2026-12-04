@@ -14,6 +14,7 @@ return [
         'unauthenticated' => 'Serve un accesso per questa richiesta.',
         'invalid_credentials' => 'Email o password non corrispondono.',
         'forbidden' => 'Questa richiesta non è consentita.',
+        'email_confirmation_pending' => 'Prima conferma l\'indirizzo: ti ho appena scritto un collegamento per entrare. Aprilo da questo telefono.',
         'not_found' => 'La risorsa richiesta non esiste.',
         'city_not_found' => 'Nessuna città attiva corrisponde a questa richiesta.',
         'conflict' => 'La richiesta è in conflitto con lo stato attuale della risorsa.',
@@ -25,10 +26,13 @@ return [
         'idempotency_conflict' => 'La stessa chiave di idempotenza è già stata usata con dati diversi.',
         'rate_limited' => 'Troppe richieste: riprova fra poco.',
         'server_error' => 'Errore interno del server.',
+        'editorial_locked' => 'La redazione è bloccata: scrivi la password del tuo account per sbloccarla.',
+        'password_required' => 'Per questa azione serve di nuovo la password del tuo account.',
     ],
 
     'auth' => [
         'registered' => 'Registrazione completata.',
+        'registration_sent' => 'Ti ho scritto: apri il messaggio per entrare.',
         'logged_in' => 'Accesso effettuato.',
         'logged_out' => 'Sessione chiusa.',
         'password_link_sent' => 'Se l\'indirizzo è registrato, riceverai un messaggio con le istruzioni.',

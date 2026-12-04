@@ -1,0 +1,23 @@
+{
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": [
+            "app/Support",
+            // Le formule della consegna delle sponsorizzazioni (piano, P1):
+            // `composer mutation:sponsorship` le prova con i loro test.
+            "app/Services/Sponsorship/Delivery"
+        ]
+    },
+    "phpUnit": {
+        "customPath": "tools/testing/pest-infection.php"
+    },
+    "timeout": 20,
+    "logs": {
+        "text": "storage/logs/infection.log",
+        "html": "storage/logs/infection.html",
+        "summaryJson": "storage/logs/infection-summary.json"
+    },
+    "mutators": {
+        "@default": true
+    }
+}

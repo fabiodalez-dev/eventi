@@ -4,19 +4,29 @@ declare(strict_types=1);
 
 namespace App\Filament\Venue\Pages;
 
+use App\Actions\PublishVenueNotice;
+use App\Actions\UpdateVenueProfile;
+use App\Enums\VenueNoticeKind;
 use App\Enums\VenueType;
 use App\Filament\Admin\Support\StructuredFields;
 use App\Filament\Forms\Components\MapPicker;
 use App\Filament\Support\AccessibilityField;
+use App\Filament\Support\BeforeGoingFields;
+use App\Filament\Support\ContactFields;
+use App\Filament\Support\DescriptionEditor;
 use App\Filament\Support\EditorialFields;
 use App\Filament\Support\FactsField;
 use App\Filament\Support\ImageUpload;
 use App\Filament\Support\TransitField;
+use App\Filament\Support\VenueClosuresField;
+use App\Filament\Support\VenueGeographyFields;
 use App\Filament\Venue\Support\CurrentVenue;
 use App\Models\Venue;
+use App\Services\Management\ManagementOptions;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Repeater;
@@ -32,6 +42,8 @@ use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 /**
  * «Il tuo locale» — i dati della **scheda pubblica** del locale, compilati da
@@ -58,7 +70,7 @@ class VenueProfile extends Page implements HasSchemas
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingStorefront;
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
 
     protected static ?string $slug = 'locale';
 
@@ -99,7 +111,7 @@ class VenueProfile extends Page implements HasSchemas
 
         $this->venueForm()->fill([
             ...$venue->only([
-                'content_details', 'seo',
+                'contact_mode', 'contact_email', 'content_details', 'seo',
                 'short_description', 'description', 'address', 'address_extra',
                 'postal_code', 'municipality', 'zone', 'lat', 'lng', 'phone', 'email', 'website',
                 'capacity', 'requires_membership', 'membership_notes',
@@ -111,6 +123,7 @@ class VenueProfile extends Page implements HasSchemas
             // Gli orari si compilano come righe piatte e si salvano come mappa
             // per giorno (D19): la traduzione sta al confine del modulo.
             'opening_hours' => StructuredFields::openingHoursToRows($venue->opening_hours),
+            'closures' => $venue->closures ?? [],
         ]);
     }
 
@@ -129,6 +142,8 @@ class VenueProfile extends Page implements HasSchemas
             ->model(CurrentVenue::get())
             ->components([
                 EditorialFields::content(false, true),
+                BeforeGoingFields::make(true),
+                ContactFields::make(),
                 EditorialFields::seo(),
                 Section::make(__('manage.sections.venue_identity'))
                     ->schema([
@@ -153,9 +168,8 @@ class VenueProfile extends Page implements HasSchemas
                             ->rows(2)
                             ->columnSpanFull(),
 
-                        Textarea::make('description')
+                        DescriptionEditor::make('description')
                             ->label(__('manage.fields.description'))
-                            ->rows(5)
                             ->columnSpanFull(),
                     ])
                     ->columns(2),
@@ -184,6 +198,7 @@ class VenueProfile extends Page implements HasSchemas
                             ->collection('gallery')
                             ->helperText(__('manage.fields.gallery_help'))
                             ->multiple()
+                            ->maxFiles(ManagementOptions::GALLERY_MAX)
                             ->reorderable(),
 
                         /* La copertina prende una riga sua: messa in mezzo
@@ -236,8 +251,8 @@ class VenueProfile extends Page implements HasSchemas
                          * numero non serve: chi gestisce un locale sa dov'e'
                          * la porta, non la sua latitudine.
                          */
-                        Hidden::make('lat'),
-                        Hidden::make('lng'),
+                        Hidden::make('lat')->rules(['nullable', 'numeric', 'between:-90,90']),
+                        Hidden::make('lng')->rules(['nullable', 'numeric', 'between:-180,180']),
 
                         TextInput::make('address')
                             ->label(__('manage.fields.address'))
@@ -252,21 +267,14 @@ class VenueProfile extends Page implements HasSchemas
                             ->label(__('manage.fields.postal_code'))
                             ->maxLength(10),
 
-                        TextInput::make('municipality')
-                            ->label(__('manage.fields.municipality'))
-                            ->required()
-                            ->maxLength(255),
-
-                        TextInput::make('zone')
-                            ->label(__('manage.fields.zone'))
-                            ->helperText(__('manage.hints.zone'))
-                            ->maxLength(255)
-                            ->columnSpanFull(),
+                        VenueGeographyFields::municipality(),
+                        VenueGeographyFields::district(),
                     ]),
 
                 Section::make(__('manage.sections.venue_hours'))
                     ->schema([
                         Repeater::make('opening_hours')
+                            ->maxItems(28)
                             ->hiddenLabel()
                             ->columns(['default' => 1, 'lg' => 2])
                             ->defaultItems(0)
@@ -288,17 +296,21 @@ class VenueProfile extends Page implements HasSchemas
                                     ->required(),
                             ]),
 
+                        VenueClosuresField::make(),
+
                         TextInput::make('capacity')
                             ->label(__('manage.fields.capacity'))
                             ->helperText(__('manage.hints.capacity'))
-                            ->numeric()
-                            ->minValue(0),
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(1000000),
                     ]),
 
                 Section::make(__('manage.sections.venue_contacts'))
                     ->columns(['default' => 1, 'lg' => 2])
                     ->schema([
                         TextInput::make('phone')
+                            ->regex('/^\+?[0-9 ()\/.\-]{5,40}$/')
                             ->label(__('manage.fields.phone'))
                             ->tel()
                             ->maxLength(40),
@@ -315,6 +327,16 @@ class VenueProfile extends Page implements HasSchemas
 
                         KeyValue::make('socials')
                             ->label(__('manage.fields.socials'))
+                            ->rules(['nullable', 'array', 'max:12'])
+                            ->rule(static fn (): \Closure => static function (string $attribute, mixed $value, \Closure $fail): void {
+                                if (Validator::make(['socials' => $value], [
+                                    'socials.*' => ['array:key,value'],
+                                    'socials.*.key' => ['required', 'string', 'max:50', 'regex:/^[\pL\pN _-]+$/u'],
+                                    'socials.*.value' => ['nullable', 'string', 'url:http,https', 'max:2048'],
+                                ])->fails()) {
+                                    $fail('Ogni social deve contenere un indirizzo http:// o https:// valido, lungo al massimo 2048 caratteri.');
+                                }
+                            })
                             ->columnSpanFull(),
                     ]),
 
@@ -338,9 +360,8 @@ class VenueProfile extends Page implements HasSchemas
                         Toggle::make('requires_membership')
                             ->label(__('manage.fields.requires_membership')),
 
-                        Textarea::make('membership_notes')
-                            ->label(__('manage.fields.membership_notes'))
-                            ->rows(2),
+                        DescriptionEditor::make('membership_notes')
+                            ->label(__('manage.fields.membership_notes')),
                     ]),
             ]);
     }
@@ -354,9 +375,13 @@ class VenueProfile extends Page implements HasSchemas
         /** @var array<string, mixed> $state */
         $state = $this->venueForm()->getState();
 
-        $state['opening_hours'] = StructuredFields::openingHoursToMap($state['opening_hours'] ?? null);
+        /* Orari in righe, chiusure da normalizzare: la traduzione la fa
+           l'azione, la stessa che usa l'app. Qui i campi ci sono sempre
+           tutti, anche vuoti. */
+        $state['opening_hours'] ??= null;
+        $state['closures'] ??= null;
 
-        $venue->fill($state)->save();
+        app(UpdateVenueProfile::class)->handle($venue, $state);
 
         Notification::make()
             ->title(__('manage.venue.saved'))
@@ -389,6 +414,57 @@ class VenueProfile extends Page implements HasSchemas
                 ->label(__('manage.actions.save_venue'))
                 ->icon(Heroicon::OutlinedCheck)
                 ->action('save'),
+
+            /*
+             * «Avvisa chi ti segue»: pausa, chiusura, riapertura. Non è un
+             * campo del profilo — un profilo descrive il locale, un avviso
+             * racconta un momento — quindi sta in un'azione a parte, con la
+             * sua memoria (`venue_notices`) e il suo tetto settimanale.
+             */
+            Action::make('notify_followers')
+                ->label(__('manage.notices.action'))
+                ->authorize(fn (): bool => auth()->user()?->can('update', CurrentVenue::get()) ?? false)
+                ->icon(Heroicon::OutlinedMegaphone)
+                ->color('gray')
+                ->modalHeading(__('manage.notices.heading'))
+                ->modalDescription(__('manage.notices.description', ['days' => PublishVenueNotice::MIN_DAYS_BETWEEN]))
+                ->modalSubmitActionLabel(__('manage.notices.submit'))
+                ->schema([
+                    Select::make('kind')
+                        ->label(__('manage.notices.kind'))
+                        ->options(VenueNoticeKind::options())
+                        ->default(VenueNoticeKind::Info->value)
+                        ->required(),
+                    Textarea::make('body')
+                        ->label(__('manage.notices.body'))
+                        ->helperText(__('manage.notices.body_hint'))
+                        ->rows(4)
+                        ->maxLength(500)
+                        ->required(),
+                    DatePicker::make('until')
+                        ->label(__('manage.notices.until'))
+                        ->helperText(__('manage.notices.until_hint'))
+                        ->minDate(now()->toDateString())
+                        ->native(false),
+                ])
+                ->action(function (array $data): void {
+                    $venue = CurrentVenue::get();
+                    try {
+                        app(PublishVenueNotice::class)->handle(
+                            $venue,
+                            auth()->user(),
+                            VenueNoticeKind::from((string) $data['kind']),
+                            (string) $data['body'],
+                            filled($data['until'] ?? null) ? CarbonImmutable::parse((string) $data['until']) : null,
+                        );
+                    } catch (ValidationException $exception) {
+                        Notification::make()->title($exception->validator->errors()->first())->danger()->send();
+
+                        return;
+                    }
+                    $count = $venue->followers()->where('notify', true)->count();
+                    Notification::make()->title(__('manage.notices.published', ['count' => $count]))->success()->send();
+                }),
         ];
     }
 

@@ -25,22 +25,22 @@
     $id = 'locandina-'.$event->getKey();
 @endphp
 
-<figure class="flex flex-col gap-2">
+<figure class="event-poster-original flex flex-col gap-2">
     <button
         type="button"
         data-apre-dialogo="{{ $id }}"
-        class="group relative block w-full overflow-hidden border-2 border-line bg-canvas transition-colors hover:border-accent"
+        class="group relative block w-full overflow-hidden"
         aria-label="{{ __('events.poster.open') }}"
     >
         <x-media-image
             :set="$set"
             :alt="$titolo"
-            width="800"
-            height="1131"
+            width="{{ $set->width ?? 800 }}"
+            height="{{ $set->height ?? 1131 }}"
             sizes="(min-width: 1024px) 22rem, 100vw"
-            :color="true"
+            :color="true" :show-placeholder="false"
             data-poster-reveal
-            class="poster-reveal w-full"
+            class="poster-reveal"
         />
 
         {{-- L'invito compare al passaggio, ma su un telefono il passaggio non
@@ -48,7 +48,7 @@
              si accende quando serve. --}}
         <span
             aria-hidden="true"
-            class="absolute right-0 bottom-0 bg-accent px-3 py-2 font-display text-[0.594rem] leading-none font-extrabold tracking-[0.14em] text-on-accent uppercase transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100"
+            class="ui-tag absolute right-0 bottom-0 bg-accent px-3 py-2 font-display text-[0.594rem] leading-none font-extrabold tracking-[0.14em] text-on-accent uppercase transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100"
         >
             {{ __('events.poster.open') }}
         </span>
@@ -73,7 +73,7 @@
 --}}
 <dialog
     id="{{ $id }}"
-    class="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-0 backdrop:bg-[rgba(11,11,11,0.92)]"
+    class="poster-lightbox fixed inset-0 m-0 max-w-none bg-transparent p-0 backdrop:bg-[rgba(11,11,11,0.92)]"
     aria-label="{{ $titolo }}"
 >
     {{-- **La × in alto a destra.**
@@ -90,14 +90,14 @@
         type="button"
         data-chiude-dialogo
         aria-label="{{ __('common.actions.close') }}"
-        class="absolute top-3 right-3 z-10 flex size-11 items-center justify-center border-2 border-ink bg-canvas text-ink transition-colors hover:bg-accent hover:text-on-accent"
+        class="poster-lightbox-close absolute z-10 flex size-12 items-center justify-center border-2 border-ink bg-canvas text-ink transition-colors hover:bg-accent hover:text-on-accent"
     >
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" class="size-5" aria-hidden="true">
             <path d="M4 4l12 12M16 4L4 16" stroke-linecap="square" />
         </svg>
     </button>
 
-    <div class="flex h-full w-full flex-col items-center justify-center gap-3 p-4">
+    <div data-dialog-backdrop class="poster-lightbox-frame">
         {{-- Senza ritaglio: `object-contain` e non `cover`, perché una
              locandina tagliata è una locandina non letta. --}}
         {{-- Larghezza e altezza dichiarate anche qui, dove sembrano
@@ -110,7 +110,9 @@
             alt="{{ $titolo }}"
             width="{{ $set->width ?? 800 }}"
             height="{{ $set->height ?? 1131 }}"
-            class="max-h-[calc(100dvh-6rem)] w-auto max-w-full object-contain"
+            loading="lazy"
+            decoding="async"
+            class="poster-lightbox-image"
         />
     </div>
 </dialog>

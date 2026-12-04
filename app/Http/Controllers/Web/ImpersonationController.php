@@ -6,7 +6,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use Filament\Facades\Filament;
+use App\Support\SecurityLog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 
@@ -25,10 +25,8 @@ use Illuminate\Support\Facades\Auth;
  * 3. **La sessione cambia identificatore** a ogni cambio di identità, perché
  *    due utenti diversi non devono mai condividere la stessa sessione.
  *
- * Chi non è autenticato viene mandato all'accesso del pannello di redazione e
- * non a una rotta `login` del sito pubblico: quella nascerà con gli account
- * degli utenti (§15.2), e inventarla qui vorrebbe dire scriverne il nome
- * prima che esista.
+ * Chi non è autenticato viene mandato al login unico del sito (`/accedi`),
+ * da cui entra anche la redazione: i pannelli non hanno più un accesso loro.
  */
 class ImpersonationController extends Controller
 {
@@ -42,8 +40,13 @@ class ImpersonationController extends Controller
             return redirect(self::loginUrl());
         }
 
+        // Un'impersonificazione alla volta: avviarne una seconda sovrascriverebbe
+        // il marcatore, e l'uscita riporterebbe all'account impersonato invece
+        // che a quello di partenza, senza più marcatore.
+        abort_if(session()->has(self::SESSION_KEY), 403);
         abort_unless($impersonator->can('impersonate', $user), 403);
 
+        SecurityLog::scrivi('impersonificazione_iniziata', $user, causa: $impersonator);
         session()->put(self::SESSION_KEY, $impersonator->getKey());
 
         // `Auth::login()` rigenera già l'identificatore di sessione
@@ -60,14 +63,25 @@ class ImpersonationController extends Controller
             return redirect(self::loginUrl());
         }
 
-        $impersonatorId = session()->pull(self::SESSION_KEY);
+        $impersonatorId = session()->get(self::SESSION_KEY);
 
         abort_if($impersonatorId === null, 403);
 
         $impersonator = User::query()->find($impersonatorId);
 
-        abort_unless($impersonator instanceof User, 403);
+        // Se chi impersonava non esiste più, la sessione si chiude: togliere il
+        // marcatore e restare dentro lascerebbe una sessione piena a nome
+        // dell'impersonato.
+        if (! $impersonator instanceof User) {
+            Auth::logout();
+            session()->invalidate();
+            session()->regenerateToken();
 
+            abort(403);
+        }
+
+        session()->forget(self::SESSION_KEY);
+        SecurityLog::scrivi('impersonificazione_terminata', Auth::user(), causa: $impersonator);
         Auth::login($impersonator);
 
         return redirect('/admin');
@@ -75,6 +89,6 @@ class ImpersonationController extends Controller
 
     private static function loginUrl(): string
     {
-        return Filament::getPanel('admin')->getLoginUrl() ?? url('/');
+        return route('login');
     }
 }

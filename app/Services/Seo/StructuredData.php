@@ -11,6 +11,7 @@ use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\Venue;
 use App\Support\DateFormatter;
+use App\Support\EventUrl;
 use App\Support\Poster;
 use App\Support\SafeUrl;
 use Illuminate\Support\Collection;
@@ -49,7 +50,10 @@ final class StructuredData
      */
     public function event(Event $event, EventOccurrence $occurrence): array
     {
-        $url = route('events.show', $event);
+        $organizer = $this->organizer($event);
+        $event = clone $event;
+        $event->setRelation('venue', $occurrence->locationVenue());
+        $url = EventUrl::occurrence($occurrence);
         $poster = Poster::absoluteUrl($event);
         $details = app(EditorialContent::class)->details($event);
         $mode = AttendanceMode::tryFrom($details['attendance_mode'] ?? '') ?? AttendanceMode::Offline;
@@ -57,7 +61,7 @@ final class StructuredData
         $node = [
             '@context' => 'https://schema.org',
             '@type' => 'Event',
-            '@id' => $url.'#data-'.$occurrence->getKey(),
+            '@id' => $url.'#event',
             'url' => $url,
             'name' => $event->title,
             'startDate' => $occurrence->is_all_day
@@ -66,7 +70,7 @@ final class StructuredData
             'eventStatus' => $this->status($occurrence->status),
             'eventAttendanceMode' => $mode->schema(),
             'location' => $this->location($event),
-            'organizer' => $this->organizer($event),
+            'organizer' => $organizer,
         ];
         $online = SafeUrl::href($details['online_url'] ?? null);
         if ($node['organizer'] === []) {
@@ -101,7 +105,7 @@ final class StructuredData
         }
 
         if ($poster !== null) {
-            $node['image'] = [$poster];
+            $node['image'] = Poster::schemaImages($event);
         }
 
         $offers = app(PublicOffers::class)->for($event, $occurrence);
@@ -253,6 +257,14 @@ final class StructuredData
             'name' => config()->string('app.name'),
             'legalName' => config()->string('seo.organization.legal_name'),
             'url' => url('/'),
+            /*
+             * Il logo è uno dei cinque requisiti che i motori guardano per
+             * costruire un pannello di conoscenza, e senza di esso il nodo
+             * resta un nome con un indirizzo. È l'icona da 512 pixel che serve
+             * già l'installazione dell'applicazione web: un logo solo, in un
+             * posto solo.
+             */
+            'logo' => url('/icon-512.png'),
             'email' => config()->string('seo.organization.email'),
             'sameAs' => $sameAs,
         ], static fn (mixed $value): bool => filled($value));
@@ -279,7 +291,7 @@ final class StructuredData
      */
     private function location(Event $event): array
     {
-        $venue = $event->venue;
+        $venue = $event->locationVenue();
 
         if ($venue !== null) {
             return [
@@ -295,7 +307,10 @@ final class StructuredData
 
         return array_filter([
             '@type' => 'Place',
-            'name' => is_string($custom['name'] ?? null) ? $custom['name'] : $event->city->name,
+            'name' => is_string($custom['name'] ?? null) ? $custom['name'] : null,
+            'geo' => isset($custom['lat'], $custom['lng']) ? [
+                '@type' => 'GeoCoordinates', 'latitude' => (float) $custom['lat'], 'longitude' => (float) $custom['lng'],
+            ] : null,
             'address' => array_filter([
                 '@type' => 'PostalAddress',
                 'streetAddress' => is_string($custom['address'] ?? null) ? $custom['address'] : null,
@@ -338,6 +353,10 @@ final class StructuredData
      */
     public function organizer(Event $event): array
     {
+        if ($event->organizer?->is_active) {
+            return ['@type' => 'Organization', '@id' => route('organizers.show', $event->organizer).'#organizer',
+                'name' => $event->organizer->name, 'url' => route('organizers.show', $event->organizer)];
+        }
         $registered = $event->content_details['organizer_venue_id'] ?? null;
         $organizer = $registered === null ? null : Venue::query()->approved()->whereKey($registered)->first();
         if ($organizer !== null) {
@@ -351,18 +370,11 @@ final class StructuredData
             ], static fn (mixed $value): bool => filled($value));
         }
 
-        $venue = $event->venue;
-
-        if ($venue !== null) {
-            return array_filter([
-                '@type' => 'Organization',
-                'name' => $venue->name,
-                /* Il sito del locale lo scrive chi lo gestisce: passa da
-                   `SafeUrl` come ovunque, e se lo schema non e' http(s) si
-                   ricade sulla scheda qui sul sito — che e' comunque
-                   l'indirizzo giusto per quel locale. */
-                'url' => SafeUrl::href($venue->website) ?? route('venues.show', $venue),
-            ], static fn (mixed $value): bool => filled($value));
+        // Product rule: absent an explicit organizer, the original event venue organizes.
+        // The effective venue of a moved occurrence must not change this identity.
+        if ($event->venue !== null) {
+            return ['@type' => 'Organization', 'name' => $event->venue->name,
+                'url' => SafeUrl::href($event->venue->website) ?? route('venues.show', $event->venue)];
         }
 
         return [];

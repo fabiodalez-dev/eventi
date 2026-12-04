@@ -1,6 +1,6 @@
 ---
 name: "inCittà Mobile"
-description: "Il tabellone urbano degli eventi, scuro, tipografico e immediato."
+description: "Il tabellone urbano degli eventi: scuro nero/lime o chiaro bianco/grafite, tipografico e immediato."
 colors:
   canvas-night: "#0B0B0B"
   canvas-deep: "#060606"
@@ -78,7 +78,9 @@ components:
     padding: "8px 10px"
 ---
 
-# Design System: inCittà Mobile
+# Design System: inCittà — web e Android
+
+Aggiornato all’11 settembre 2026. I token YAML e le sezioni iniziali descrivono il **tema scuro**. Le sezioni «Tema chiaro» e «Backend» definiscono le varianti e prevalgono per quelle superfici. I valori eseguibili sono in `resources/css/appearance.css`, `resources/css/app.css` e nel tema Compose in `android/`.
 
 ## Overview
 
@@ -90,7 +92,7 @@ Su Android il sistema conserva questa identità senza combattere le convenzioni 
 
 **Key Characteristics:**
 
-- Fondo scuro permanente e contrasto alto.
+- Primo accesso secondo il sistema; scelta chiaro/scuro persistente.
 - Archivo per ogni ruolo, con titoli molto pesanti e compatti.
 - Griglia modulare, allineamento a sinistra, divisori forti da 2 px.
 - Un solo accento elettrico, usato per azioni e stato corrente.
@@ -175,7 +177,7 @@ Barra superiore e navigazione inferiore nere, separate da una regola da 2 dp. Br
 
 ### Event Card
 
-Componente tipografico numerato. Categoria in un box da 2 dp, titolo maiuscolo, luogo e data, prezzo, stato e controllo wishlist. Nelle liste non usa la locandina. L'intera card apre il dettaglio, mentre il segnalibro ha un target indipendente da 48 dp.
+Componente tipografico numerato. Categoria in un box da 2 dp, titolo maiuscolo, luogo e data, prezzo, stato e controllo wishlist. Sul web ogni elenco mostra una copertina a colori in formato verticale 3:4, a tutta larghezza della card, senza margini o bande: object-fit cover mantiene le proporzioni e riempie il riquadro. Le immagini della stessa griglia hanno uguale altezza. La locandina integrale nel dettaglio segue invece le proporzioni naturali, con ingrandimento disponibile. L'intera card apre il dettaglio, mentre il segnalibro ha un target indipendente da 48 dp.
 
 ## Do's and Don'ts
 
@@ -196,3 +198,63 @@ Componente tipografico numerato. Categoria in un box da 2 dp, titolo maiuscolo, 
 - **Don't** nascondere informazioni o azioni essenziali dietro animazioni.
 - **Don't** usare strisce laterali colorate maggiori di 1 px come decorazione delle card.
 - **Don't** confondere sponsorizzazioni e catalogo editoriale: ogni contenuto pagato porta una label visibile.
+
+## Tema chiaro: Bianco e grafite
+
+Il sito pubblico offre un comando a icona che alterna Scuro / Chiaro, senza popup: ultimo elemento a destra su desktop, compatto su mobile. La scelta è presente anche nel profilo e nella pagina Aspetto. Alla prima visita il sito rileva il tema di sistema e lo memorizza;
+la selezione si salva nel profilo per gli autenticati e nel cookie necessario `incitta_appearance` (un anno) per i
+visitatori, con memoria locale di supporto. Il profilo prevale sulle preferenze locali durante gli accessi.
+
+Sul web il chiaro usa bianco morbido `oklch(98.8% 0.002 80)`, superfici
+`oklch(96.5% 0.003 80)`, grafite #262624, testo secondario #686863 e
+accento #B54D23. Il testo di terzo livello (`--ink-subtle`) è #6D6C67: passa WCAG AA sul fondo (5,00:1), sulle superfici rialzate (5,13:1), nei riquadri e nei campi (4,61:1) e sul grigio del passaggio del puntatore (4,74:1); sul fondo incassato e sul terracotta tenue non passa, e lì si usa il testo secondario. Fra secondo e terzo livello AA lascia meno di mezzo punto di contrasto: la gerarchia la portano corpo e peso, non il grigio. I contrasti sono verificati da `tests/Feature/Design/LightThemeContrastTest.php`. Bordi neutri da 1 px e controlli con raggio 6–8 px. Sul web Bricolage Grotesque variabile, ospitato localmente, distingue i titoli
+con peso 700 e dimensione ottica adattiva. Manrope resta per testo,
+metadati e comandi. Il titolo della homepage usa la dimensione ottica 96,
+interlinea 0,94, fino a 132 px e tre righe: città, promessa, scelta. Tutte le righe
+del titolo principale hanno peso 800. Le dimensioni
+si adattano a desktop, tablet e telefono senza cambiare il contenuto.
+Fondi quasi bianchi e grigi neutri a bassissima cromaticità. Nessuna fascia
+arancione: il colore è limitato a parole chiave, azioni e selezioni.
+La fotografia di apertura ha raggio 12 px; su tablet si dispone sotto il titolo.
+I dati del catalogo formano una riga discreta: numeri da 22 px e descrizioni
+grigie da 11 px, affiancati senza riquadri. Le scorciatoie sono capsule bordate.
+Le card mantengono la griglia continua, con titoli Bricolage Grotesque 700, categorie
+neutre e date leggibili. L'hover applica un grigio tenue senza spostare il testo.
+Il tema scuro conserva Archivo e la sua impaginazione. Le fotografie con
+testo sovrapposto mantengono un contrasto locale indipendente dal tema.
+Le mappe usano lo stile Positron nel tema chiaro e marcatori terracotta.
+
+Queste regole sostituiscono nel solo tema chiaro le prescrizioni precedenti
+su lime, raggio zero e divisori da 2 px. Android offre lo stesso selettore nel profilo, con persistenza locale da ospite e
+sincronizzazione della preferenza attraverso GET/PATCH /api/v1/me.
+
+## Backend, nel tema scelto sul sito
+
+Amministrazione, gestione locali e organizzatori seguono il tema scelto sul sito (`/aspetto`): la scelta del profilo; se il profilo non ne ha, quella fatta nel browser; altrimenti il sistema. Il commutatore di Filament è spento: il tema si cambia in un posto solo, e uno script in testa alla pagina lo applica prima che si disegni (`resources/views/filament/partials/theme-bootstrap.blade.php`). Decisione del 19 novembre 2026 («mantieni i temi in tutte le modifiche»), che sostituisce la regola precedente del backend sempre chiaro.
+
+In entrambi i temi i pannelli conservano la loro forma: Manrope nei controlli e nelle tabelle, Bricolage Grotesque 700–800 nei titoli, bordi da 1 px e raggi 6–8 px. Nel chiaro: fondi neutri quasi bianchi e accento #B54D23. Nello scuro: le superfici, l'inchiostro e i fili del tema scuro del sito (#0b0b0b, #141413, #f5f5f0); l'accento resta terracotta, schiarito dove è testo, icona o filo, pieno #B54D23 con testo bianco nei pulsanti. Il lime resta il segno del sito pubblico e non entra nei pannelli.
+
+Ogni colore del pannello passa da un token `--fi-*` di `resources/css/filament/admin/theme.css`, con il valore scuro nel blocco `:root.dark`. Le viste dei pannelli usano componenti Filament o classi con la variante `dark:`; nessun colore scritto a mano. I font sono serviti localmente.
+
+## Coerenza dei controlli e movimento
+
+Nel chiaro tag, prezzi, stati, condivisione e collegamenti calendario/PDF condividono raggio 6 px, bordo neutro sottile e tipografia Manrope. La coerenza non impone la stessa altezza: badge compatti non interattivi, azioni di utilità da 36 px su desktop e almeno 44 px sui puntatori touch. Android conserva target accessibili secondo le convenzioni native.
+
+Le card chiare applicano il fondo hover all’intero contenitore, senza traslare solo il titolo. Il foglio mappa mantiene padding interno; l’elenco sovrapposto alla mappa ha un fondo opaco anche negli spazi vuoti. I cambi di filtro web usano fade out/in da 120/200 ms; Android usa una transizione da 180 ms. Il movimento non ritarda l’accesso ai contenuti e rispetta la riduzione delle animazioni.
+
+Android include localmente Bricolage Grotesque 700/800 per i titoli e Manrope per testo e controlli nel chiaro, con superfici quasi bianche e controlli da 6 dp. «Solo pesi grossi» si riferisce a Bricolage, non a tutto il testo dell’applicazione.
+
+### Coerenza dei controlli nel tema chiaro
+
+I link che svolgono il ruolo visivo di pulsanti usano `ui-action` (inclusa nei componenti `button` e `filter-chip`). Pulsanti, azioni, badge e campi condividono `--radius-control: 6px`; dimensioni e spaziatura restano specifiche del contesto. I link testuali, le righe di elenco e le schede non vanno trasformati in pulsanti. Il controllo di ricerca composto conserva gli angoli esterni condivisi.
+
+
+### Home, mappa e testata evento responsive
+
+Su mobile i quattro accessi rapidi della home occupano una griglia 2×2. Le azioni seguono l’ordine catalogo, mappa, wizard: quest’ultimo occupa tutta la seconda riga quando lo spazio non permette tre colonne. Nei contatori chiari numero e descrizione sono centrati verticalmente. I filtri della mappa aggiornano marker ed elenco insieme; su mobile, dopo un filtro applicato, il focus e lo scorrimento portano all’elenco.
+
+La testata evento usa la copertina come sfondo a tutta larghezza, con overlay scuro e informazioni sovrapposte leggibili in entrambi i temi. La home mantiene lo stesso trattamento fotografico e sceglie il prossimo evento disponibile quando non restano eventi di oggi. Il locale compare sotto il titolo e nelle card fuori dalla pagina del locale.
+
+### Barra operativa dei pannelli
+
+La barra superiore di amministrazione e locali usa una superficie terracotta (chiara nel tema chiaro, bruna nello scuro) e un pulsante pieno per «Nuovo evento». Il colore distingue il contesto di lavoro senza cambiare il tema dei contenuti. Nome del locale e ruolo del pannello sono sempre riconoscibili. Le azioni rapide seguono le autorizzazioni esistenti; ricerca e menu utente rimangono disponibili. Su tablet e telefono le scorciatoie occupano una riga dedicata, con aree di tocco di almeno 48 px e menu «Altre azioni» per le operazioni secondarie.

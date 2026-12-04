@@ -11,6 +11,7 @@ use App\DTOs\ImportReport;
 use App\Enums\EventStatus;
 use App\Enums\ImportRunStatus;
 use App\Enums\OccurrenceStatus;
+use App\Enums\VenueStatus;
 use App\Enums\VerificationStatus;
 use App\Exceptions\ImportException;
 use App\Models\Category;
@@ -19,12 +20,17 @@ use App\Models\EventOccurrence;
 use App\Models\EventRecurrence;
 use App\Models\ImportRun;
 use App\Models\ImportSource;
+use App\Services\Sponsorship\GrantCampaigns;
 use App\Support\Import\SourceRef;
 use App\Support\VenueEventDefaults;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\Lock as RefreshableLock;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Il core dell'import (§14.2): `fetch → map → filtro → deduplica → scrittura`,
@@ -64,12 +70,37 @@ final class ImportRunner
     public function __construct(
         private readonly ImportDriverFactory $drivers,
         private readonly GenerateOccurrencesAction $generate,
+        private readonly GrantCampaigns $campaigns,
     ) {}
 
     /**
      * @throws ImportException quando la sorgente è irraggiungibile o illeggibile
      */
     public function run(ImportSource $source): ImportReport
+    {
+        /*
+         * Una sorgente, una lettura alla volta, da qualunque parte arrivi: il
+         * lavoro di coda, `import:run --sync`, «Leggi adesso» del pannello.
+         * `ShouldBeUnique` sul lavoro non basta: scade a tempo dall'accodamento
+         * e non sa niente delle letture fatte fuori dalla coda.
+         */
+        $lock = Cache::lock('import:sorgente:'.$source->getKey(), config()->integer('import.lock_seconds'));
+
+        if (! $lock->get()) {
+            throw ImportException::alreadyRunning();
+        }
+
+        try {
+            return $this->import($source, $lock);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @throws ImportException quando la sorgente è irraggiungibile o illeggibile
+     */
+    private function import(ImportSource $source, Lock $lock): ImportReport
     {
         $report = new ImportReport;
 
@@ -82,6 +113,7 @@ final class ImportRunner
             throw $exception;
         }
 
+        $this->keepAlive($lock);
         $candidates = $this->candidates($driver, $raw, $source, $report);
         $category = $this->categoryId($source);
 
@@ -94,6 +126,7 @@ final class ImportRunner
 
         foreach ($candidates as $ref => $dto) {
             $this->persist($source, $dto, $ref, $category, $report);
+            $this->keepAlive($lock);
         }
 
         if ($report->errorCount() === 0) {
@@ -106,6 +139,24 @@ final class ImportRunner
     }
 
     /**
+     * Rinnova il lock della sorgente: finché l'import scrive, resta suo anche
+     * oltre `import.lock_seconds`. Un driver di cache che non sa rinnovare
+     * lascia il lock alla sua scadenza, che copre comunque il download.
+     */
+    private function keepAlive(Lock $lock): void
+    {
+        if (! $lock instanceof RefreshableLock) {
+            return;
+        }
+
+        try {
+            $lock->refresh();
+        } catch (RuntimeException) {
+            // Nessun rinnovo con questo driver: vale la durata iniziale.
+        }
+    }
+
+    /**
      * L'anteprima di §14.2: percorre `fetch` e `map`, applica il filtro e **non
      * scrive niente**. Restituisce le prime date che entrerebbero, in ordine di
      * inizio, perché è così che le si legge — e perché un fuso interpretato
@@ -113,19 +164,52 @@ final class ImportRunner
      *
      * @return list<ImportedEventDto>
      *
+     * Si legge dentro la richiesta web, quindi con i tempi corti di
+     * `import.preview` (15 secondi in tutto, un solo redirect), rimessi come
+     * erano subito dopo.
+     *
      * @throws ImportException quando la sorgente è irraggiungibile o illeggibile
      */
     public function preview(ImportSource $source, ?int $limit = null): array
     {
         $limit ??= config()->integer('import.preview_size');
         $driver = $this->drivers->for($source);
-        $candidates = $this->candidates($driver, $driver->fetch($source), $source, new ImportReport);
+        $candidates = $this->candidates($driver, self::withPreviewLimits(fn (): array => $driver->fetch($source)), $source, new ImportReport);
 
         $dtos = array_values($candidates);
 
         usort($dtos, static fn (ImportedEventDto $a, ImportedEventDto $b): int => $a->startsAt <=> $b->startsAt);
 
         return array_slice($dtos, 0, max(0, $limit));
+    }
+
+    /**
+     * `$fetch` con i tempi dell'anteprima al posto di quelli dell'esecuzione.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $fetch
+     * @return T
+     */
+    private static function withPreviewLimits(callable $fetch): mixed
+    {
+        $limits = [
+            'import.timeout' => config()->integer('import.preview.timeout'),
+            'import.connect_timeout' => config()->integer('import.preview.connect_timeout'),
+            'import.max_redirects' => config()->integer('import.preview.max_redirects'),
+            'import.total_timeout' => config()->integer('import.preview.timeout'),
+        ];
+        $previous = [];
+        foreach (array_keys($limits) as $key) {
+            $previous[$key] = config($key);
+        }
+
+        config($limits);
+        try {
+            return $fetch();
+        } finally {
+            config($previous);
+        }
     }
 
     // ------------------------------------------------------ mappatura e filtro
@@ -213,9 +297,15 @@ final class ImportRunner
      * pubblicato perché è la decisione del committente, non verificato perché
      * §14.1 impone che il sito e l'API sappiano distinguerlo da un evento
      * confermato dal locale.
+     *
+     * Vale solo per un calendario senza locale o di un locale approvato: è la
+     * stessa condizione che EventPolicy::publish chiede a chi pubblica a mano.
+     * Il calendario di un locale in bozza o in attesa crea eventi in attesa,
+     * che passano dalla redazione come gli altri.
      */
     private function create(ImportSource $source, ImportedEventDto $dto, string $ref, int $category, ImportReport $report): void
     {
+        $publishable = $source->venue_id === null || $source->venue?->status === VenueStatus::Approved;
         $event = new Event([
             'city_id' => $source->city_id,
             'venue_id' => $source->venue_id,
@@ -227,13 +317,23 @@ final class ImportRunner
             'source' => $source->type->eventSource(),
             'source_ref' => $ref,
             'verification_status' => VerificationStatus::Unverified,
-            'status' => EventStatus::Published,
-            'published_at' => Carbon::now(),
+            'status' => $publishable ? EventStatus::Published : EventStatus::Pending,
+            'published_at' => $publishable ? Carbon::now() : null,
         ]);
 
         $event->save();
 
         $this->syncDates($event, $dto, $report);
+
+        /*
+         * Un evento importato nasce pubblicato e con le sue date: se
+         * un'abilitazione automatica copre il locale, la campagna nasce con
+         * lui (`EventObserver` guarda solo i passaggi di stato, e qui non ce
+         * n'è uno). A transazione chiusa.
+         */
+        if ($publishable) {
+            DB::afterCommit(fn () => $this->campaigns->syncEvent($event));
+        }
     }
 
     /**

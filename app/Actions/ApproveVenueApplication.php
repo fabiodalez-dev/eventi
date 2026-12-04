@@ -4,17 +4,25 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Actions\Account\ClaimMailbox;
+use App\Enums\ApplicationKind;
 use App\Enums\ApplicationStatus;
 use App\Enums\VenueRole;
 use App\Enums\VenueStatus;
 use App\Enums\VenueType;
 use App\Models\City;
+use App\Models\Organizer;
 use App\Models\User;
 use App\Models\Venue;
 use App\Models\VenueApplication;
+use App\Notifications\OrganizerAccessGranted;
+use App\Notifications\VenueApplicationApproved;
 use App\Services\Geo\AddressGeocoder;
+use App\Support\EditorContent;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Da richiesta di iscrizione a locale vero, in un gesto solo.
@@ -39,13 +47,47 @@ final class ApproveVenueApplication
         private readonly AddressGeocoder $geocoder,
     ) {}
 
-    public function handle(VenueApplication $richiesta, User $moderatore): Venue
+    public function handle(VenueApplication $richiesta, User $moderatore): Venue|Organizer
     {
+        if ($richiesta->kind() === ApplicationKind::Organizer) {
+            return $this->organizzatore($richiesta, $moderatore);
+        }
+
+        /* Una richiesta che aspetta ancora la conferma dell'email non è in
+           coda: nessuno l'ha vista, e chi l'ha scritta può ancora ritirarla. */
+        if ($richiesta->isAwaitingEmail()) {
+            throw ValidationException::withMessages(['status' => __('venue_applications.awaiting_email')]);
+        }
+
         return DB::transaction(function () use ($richiesta, $moderatore): Venue {
             /* Una richiesta gia' collegata a un locale non ne crea un secondo:
                due schede per lo stesso posto sono un guaio che si scopre mesi
                dopo, quando gli eventi sono divisi fra le due. */
             $citta = City::query()->orderBy('id')->firstOrFail();
+
+            /*
+             * Una rivendicazione si approva una volta sola. Due persone
+             * possono rivendicare lo stesso locale nello stesso pomeriggio:
+             * la prima approvata vince, e il controllo sta qui, sotto lock,
+             * perche' la pagina da cui si approva l'ha letto un minuto prima.
+             * Le altre rivendicazioni pendenti dello stesso locale si chiudono
+             * da sole, con il motivo scritto.
+             */
+            if ($richiesta->kind() === ApplicationKind::Claim) {
+                $locale = $richiesta->venue_id === null ? null : Venue::query()->lockForUpdate()->find($richiesta->venue_id);
+                if (! $locale instanceof Venue) {
+                    throw ValidationException::withMessages(['venue_id' => __('venue_applications.claim_missing_venue')]);
+                }
+                /* Conta anche un referente invitato e non ancora entrato: la
+                   rivendicazione approvata prima ha già consegnato le chiavi,
+                   e una seconda non deve consegnarle di nuovo a un altro. */
+                if ($locale->hasOwnerOrInvitedOwner()) {
+                    throw ValidationException::withMessages(['venue_id' => __('venue_applications.claim_already_managed')]);
+                }
+                VenueApplication::query()->where('venue_id', $locale->getKey())->where('kind', ApplicationKind::Claim)
+                    ->whereKeyNot($richiesta->getKey())->where('status', ApplicationStatus::Pending)
+                    ->update(['status' => ApplicationStatus::Rejected, 'reviewed_by' => $moderatore->getKey(), 'reviewed_at' => now(), 'notes' => __('venue_applications.claim_superseded')]);
+            }
 
             /*
              * L'indirizzo scritto nella richiesta diventa un punto vero, se
@@ -59,8 +101,8 @@ final class ApproveVenueApplication
              * anche il motivo per cui il locale nasce in bozza.
              */
             $punto = $this->geocoder->coordinate(
-                (string) ($richiesta->address ?? ''),
-                $citta->name,
+                trim((string) ($richiesta->address ?? '').' '.($richiesta->venueDatum('postal_code') ?? '')),
+                (string) ($richiesta->venueDatum('municipality') ?? $citta->name),
             );
 
             $locale = $richiesta->venue ?? Venue::query()->create([
@@ -85,7 +127,6 @@ final class ApproveVenueApplication
                  * largo dell'Africa. L'ha visto l'analisi statica, non una
                  * prova.
                  */
-                'municipality' => $citta->name,
                 'province_code' => $citta->province_code,
                 'lat' => $punto['lat'] ?? $citta->center_lat,
                 'lng' => $punto['lng'] ?? $citta->center_lng,
@@ -93,11 +134,13 @@ final class ApproveVenueApplication
                 'slug' => $this->slug($richiesta->venue_name),
                 'type' => $this->tipo($richiesta),
                 'address' => (string) ($richiesta->address ?? ''),
-                'email' => $richiesta->contact_email,
-                'phone' => $richiesta->contact_phone,
-                'socials' => $richiesta->socials,
+                ...$this->datiPubblici($richiesta, $citta),
                 'status' => VenueStatus::Draft,
             ]);
+
+            if ($locale->wasRecentlyCreated) {
+                $this->immagine($richiesta, $locale);
+            }
 
             $richiesta->forceFill([
                 'venue_id' => $locale->getKey(),
@@ -109,16 +152,149 @@ final class ApproveVenueApplication
             /*
              * L'invito arriva a chi ha scritto la richiesta, col suo nome:
              * e' l'unica porta per `/gestione`, e senza di essa avremmo
-             * creato un locale che il suo referente non puo' toccare.
+             * creato un locale che il suo referente non puo' toccare. Entra
+             * subito solo se la richiesta l'ha mandata proprio lui, da
+             * collegato e con quella casella confermata: il modulo e' pubblico
+             * e l'email di contatto e' un campo libero, quindi chiunque
+             * potrebbe scriverci l'indirizzo di un altro e farlo agganciare
+             * senza consenso. Negli altri casi parte l'invito da accettare
+             * (D65).
              */
+            $mittente = $richiesta->user;
+            $richiestaDaLui = $mittente instanceof User && $mittente->hasVerifiedEmail()
+                && mb_strtolower(trim($mittente->email)) === mb_strtolower(trim((string) $richiesta->contact_email));
             $this->invito->execute(
                 $locale,
                 (string) $richiesta->contact_email,
                 (string) $richiesta->contact_name,
                 VenueRole::Owner,
+                requested: $richiestaDaLui,
+                notify: ! $richiestaDaLui,
             );
 
+            /* Chi entra subito riceve «la tua richiesta è stata accolta» con
+               il pannello a portata di clic, invece dell'invito generico. */
+            if ($richiestaDaLui) {
+                $mittente->notify(new VenueApplicationApproved($locale, $richiesta->kind()));
+            }
+
             return $locale;
+        });
+    }
+
+    /**
+     * I contatti **pubblici** del locale vengono dai dati del locale scritti
+     * nella richiesta, mai dai contatti di chi scrive: email e telefono del
+     * referente sono suoi, non del locale, e finivano sulla scheda pubblica.
+     * Il sito, scritto nella richiesta, diventa il sito del locale (prima
+     * restava fra i social e si perdeva).
+     *
+     * @return array<string, mixed>
+     */
+    private function datiPubblici(VenueApplication $richiesta, City $citta): array
+    {
+        $website = $richiesta->venueDatum('website') ?? (is_array($richiesta->socials) ? ($richiesta->socials['website'] ?? null) : null);
+        $social = array_filter([
+            'instagram' => $richiesta->venueDatum('instagram'),
+            'facebook' => $richiesta->venueDatum('facebook'),
+        ], static fn (mixed $url): bool => is_string($url) && $url !== '');
+        $capienza = $richiesta->venueDatum('capacity');
+
+        return [
+            'municipality' => $richiesta->venueDatum('municipality') ?? $citta->name,
+            'postal_code' => $richiesta->venueDatum('postal_code'),
+            'email' => $richiesta->venueDatum('public_email'),
+            'phone' => $richiesta->venueDatum('public_phone'),
+            'website' => is_string($website) && $website !== '' ? $website : null,
+            'socials' => $social === [] ? null : $social,
+            'capacity' => is_numeric($capienza) ? (int) $capienza : null,
+            'description' => $richiesta->venueDatum('description'),
+        ];
+    }
+
+    /**
+     * L'immagine della richiesta, se c'è, diventa la copertina della scheda in
+     * bozza. Sta sul disco privato e lì resta (la copia va nella libreria dei
+     * media): un'immagine che non si riesce a leggere non ferma
+     * l'approvazione, la copertina si carica dal pannello.
+     */
+    private function immagine(VenueApplication $richiesta, Venue $locale): void
+    {
+        $percorso = $richiesta->image_path;
+
+        if (! is_string($percorso) || $percorso === '' || ! Storage::disk('local')->exists($percorso)) {
+            return;
+        }
+
+        rescue(static fn () => $locale->addMediaFromDisk($percorso, 'local')->preservingOriginal()->toMediaCollection('cover'), report: true);
+    }
+
+    /**
+     * Un organizzatore senza sede: un'associazione, un collettivo, una
+     * rassegna. Nasce attivo, perché non ha una scheda pubblica da completare
+     * come un locale: ciò che pubblica passa comunque dalla moderazione degli
+     * eventi. Chi ha scritto la richiesta ne diventa il referente e riceve le
+     * chiavi di `/organizza`.
+     */
+    private function organizzatore(VenueApplication $richiesta, User $moderatore): Organizer
+    {
+        return DB::transaction(function () use ($richiesta, $moderatore): Organizer {
+            $citta = City::query()->orderBy('id')->firstOrFail();
+            $email = mb_strtolower(trim((string) $richiesta->contact_email));
+            $utente = User::query()->where('email', $email)->first();
+            $nuovo = ! $utente instanceof User;
+
+            /*
+             * Come per i locali (D65): l'email di contatto e' un campo libero
+             * del modulo pubblico, quindi un account esistente entra in
+             * `/organizza` solo se la richiesta l'ha mandata lui, da
+             * collegato e con quella casella confermata. Altrimenti chiunque
+             * potrebbe scrivere l'indirizzo di un altro e farlo diventare
+             * referente di un organizzatore inventato.
+             */
+            $mittente = $richiesta->user;
+            $richiestaDaLui = $mittente instanceof User && $mittente->is($utente) && $mittente->hasVerifiedEmail();
+            // Un account con la casella non dimostrata non è un altro da proteggere: le credenziali
+            // si azzerano più sotto e decide chi legge la casella. Una seconda approvazione della
+            // stessa richiesta non cambia referente.
+            if (! $nuovo && $utente->hasVerifiedEmail() && ! $richiestaDaLui && $richiesta->organizer === null) {
+                throw ValidationException::withMessages(['contact_email' => __('venue_applications.organizer_needs_requester')]);
+            }
+
+            if ($nuovo) {
+                $utente = User::query()->create([
+                    'name' => EditorContent::clean('name', (string) $richiesta->contact_name) ?: $email,
+                    'email' => $email,
+                    'password' => Str::password(32),
+                ]);
+            }
+
+            $organizzatore = $richiesta->organizer ?? Organizer::query()->create([
+                'city_id' => $citta->getKey(),
+                'owner_id' => $utente->getKey(),
+                'name' => $richiesta->venue_name,
+                'description' => $richiesta->message,
+                'website' => is_array($richiesta->socials) ? ($richiesta->socials['website'] ?? null) : null,
+                'email' => $email,
+                'is_active' => true,
+            ]);
+            $organizzatore->users()->syncWithoutDetaching([$utente->getKey()]);
+
+            $richiesta->forceFill([
+                'organizer_id' => $organizzatore->getKey(),
+                'status' => ApplicationStatus::Approved,
+                'reviewed_by' => $moderatore->getKey(),
+                'reviewed_at' => now(),
+            ])->save();
+
+            // Come per l'invito in un locale: un account con la casella non
+            // dimostrata perde le credenziali e riceve il collegamento per
+            // sceglierne una, invece di trovarsi chi l'ha registrato dentro
+            // `/organizza`.
+            $sceltaPassword = $nuovo || app(ClaimMailbox::class)->revocaPerAccessoConcesso($utente, $moderatore);
+            $utente->notify(new OrganizerAccessGranted($organizzatore, $sceltaPassword));
+
+            return $organizzatore;
         });
     }
 

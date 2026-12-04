@@ -16,7 +16,7 @@ use Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumStorageInMegabytes;
 use Spatie\DbDumper\Compressors\GzipCompressor;
 
 /*
- * Il backup di §16: database più storage, conservazione 30 giorni, e la
+ * Il backup di §16: database più storage, conservazione della sola copia più recente, e la
  * notifica di backup fallito — che §16 chiede esplicitamente, perché «un
  * backup che non gira e non avvisa è peggio di nessun backup».
  *
@@ -30,6 +30,37 @@ use Spatie\DbDumper\Compressors\GzipCompressor;
  * la procedura sta in `docs/RUNBOOK.md`, sezione «Restore del database».
  */
 return [
+
+    /*
+     * L'interruttore del backup **programmato**.
+     *
+     * Spento il 15 settembre 2026 su richiesta esplicita del proprietario,
+     * dopo che il backup notturno ha saturato la quota dell'account e messo
+     * il sito a 500 per la seconda volta in due settimane.
+     *
+     * **Il conto che non torna.** La quota è di 10 GB, l'account ne usa quasi
+     * 9, e un backup completo ne vuole circa due in contemporanea — uno per
+     * l'archivio temporaneo e uno per quello finale, che convivono finché il
+     * primo non viene rimosso. Non è un margine stretto: non c'è.
+     *
+     * **Perché la guardia esistente non è bastata.** `SpazioSufficiente`
+     * prova a scrivere un file della dimensione attesa prima di lasciar
+     * partire il backup, ed è nata proprio dopo l'incidente del 2 settembre.
+     * Ha misurato uno spazio che bastava all'inizio e non alla fine: fra la
+     * prova e la fine della scrittura il backup è cresciuto — 10.650 file,
+     * 1,04 GB — e la quota è finita a metà strada. Una prova puntuale non può
+     * garantire un processo che dura due ore.
+     *
+     * Quando si riaccende, prima va risolto il conto: escludere dal backup
+     * ciò che è rigenerabile (le conversioni delle locandine, le anteprime
+     * social), portarlo fuori dall'account, oppure alzare la quota. Riaccendere
+     * e basta significa rimettere il sito a terra alle 03:40.
+     *
+     * NON governa il backup del **solo database** che `deploy` esegue prima di
+     * ogni pubblicazione: quello pesa meno di due megabyte ed è la rete che
+     * si vuole avere proprio mentre si cambia qualcosa.
+     */
+    'scheduled' => env('BACKUP_SCHEDULED', false),
 
     'backup' => [
         /*
@@ -280,18 +311,9 @@ return [
     'cleanup' => [
         'strategy' => DefaultStrategy::class,
 
-        /*
-         * §16: conservazione **30 giorni**. Tutti i backup dei primi 30 giorni
-         * restano; oltre non resta nulla, perché è quanto il piano chiede e
-         * perché la shared hosting ha un disco condiviso e non elastico.
-         *
-         * I quattro periodi successivi sono a zero di proposito: la strategia
-         * predefinita del pacchetto conserverebbe una copia settimanale per due
-         * mesi, una mensile per quattro e una annuale per due anni — che è una
-         * politica ragionevole, ma non è quella scritta nel piano.
-         */
+        // Richiesta del proprietario: conservare solo il backup più recente.
         'default_strategy' => [
-            'keep_all_backups_for_days' => 30,
+            'keep_all_backups_for_days' => 0,
 
             'keep_daily_backups_for_days' => 0,
 

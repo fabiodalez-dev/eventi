@@ -2,12 +2,19 @@
 
 package it.fabiodalez.incitta.ui
 
+import it.fabiodalez.incitta.data.placeName
 import android.content.Intent
+import androidx.compose.material3.MaterialTheme
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +42,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.automirrored.outlined.Accessible
@@ -46,11 +54,13 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +87,10 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import it.fabiodalez.incitta.data.isAhead
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,12 +108,14 @@ import it.fabiodalez.incitta.data.Occurrence
 import it.fabiodalez.incitta.data.Price
 import it.fabiodalez.incitta.data.Tag
 import it.fabiodalez.incitta.data.Venue
+import it.fabiodalez.incitta.data.coOrganizers
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -109,17 +125,19 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.IconFactory
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLngBounds
+import androidx.core.view.doOnLayout
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import kotlin.math.roundToInt
 
 private const val MAP_STYLE = "https://tiles.openfreemap.org/styles/dark"
 
 @Composable
 fun CompleteEventDetailScreen(
     detail: EventDetail,
+    loadWeather: suspend (Long) -> it.fabiodalez.incitta.data.EventWeather,
     related: List<Occurrence>,
     savedIds: Set<Long>,
     onBack: () -> Unit,
@@ -128,63 +146,103 @@ fun CompleteEventDetailScreen(
     onTag: (Tag) -> Unit,
     onOpenEvent: (Occurrence) -> Unit,
     onReserve: (Occurrence) -> Unit,
+    onOrganizer: (String) -> Unit = {},
+    carpoolVerified: Boolean = false,
+    onCarpool: (Long, Boolean) -> Unit = { _, _ -> },
+    community: @Composable (Long) -> Unit = {},
+    comments: @Composable () -> Unit = {},
+    dateActions: @Composable (Occurrence) -> Unit = {},
+    editionAction: @Composable () -> Unit = {},
+    session: it.fabiodalez.incitta.data.Session? = null,
+    onLogin: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    var collectionFor by remember(detail.id) { mutableStateOf<Long?>(null) }
+    var carpoolPrompt by remember(detail.id) { mutableStateOf<Pair<Long,Boolean>?>(null) }
+    carpoolPrompt?.let { (id, offer) -> AlertDialog(onDismissRequest={carpoolPrompt=null}, title={Text(cpText("free"))}, text={Text(cpText("onboarding"))}, confirmButton={CpButton("requirements"){carpoolPrompt=null;onCarpool(id,offer)}}, dismissButton={CpButton("back"){carpoolPrompt=null}}) }
     var posterLightbox by remember(detail.id) { mutableStateOf(false) }
+    var galleryLightbox by remember(detail.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(detail.id) { scrollState.scrollTo(0) }
     Box(Modifier.fillMaxSize()) {
         Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Paper) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            DetailBar("IN CITTÀ / EVENTO", onBack) {
-                detail.occurrences.firstOrNull()?.let { occurrence ->
-                    IconButton(onClick = { onSave(occurrence.occurrenceId) }) {
-                        Icon(
-                            if (occurrence.occurrenceId in savedIds) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            if (occurrence.occurrenceId in savedIds) "Rimuovi dai salvati" else "Salva questa data",
-                            tint = Ink,
-                        )
-                    }
-                }
-            }
             Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
                 val posterUrl = detail.poster?.full ?: detail.poster?.card
-                val posterRatio = if ((detail.poster?.width ?: 0) > 0 && (detail.poster?.height ?: 0) > 0) {
-                    detail.poster!!.width!!.toFloat() / detail.poster.height!!.toFloat()
-                } else 3f / 4f
-                key(detail.id) {
-                    EventPoster(
-                        url = posterUrl,
-                        revealKey = detail.id,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(posterRatio),
-                        onClick = { posterLightbox = true },
-                    )
-                }
-                Column(Modifier.padding(18.dp)) {
-                    Eyebrow(detail.category?.name ?: "EVENTO")
-                    Text(detail.title.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.displayMedium)
-                    detail.subtitle?.takeIf(String::isNotBlank)?.let {
-                        Text(it, color = Muted, style = androidx.compose.material3.MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+                Box(Modifier.fillMaxWidth().heightIn(min = 440.dp)) {
+                    PosterImage(posterUrl, Modifier.matchParentSize())
+                    Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x18171412), Color(0xEB171412)))))
+                    Column(Modifier.fillMaxWidth().heightIn(min = 440.dp).padding(24.dp), verticalArrangement = Arrangement.Bottom) {
+                        Text(detail.category?.name.orEmpty(), color = Color(0xFFEDE7DF))
+                        detail.occurrences.firstOrNull()?.let { Text("${shortDate(it.startsAt)} · ${clock(it.startsAt)}", color = Color(0xFFEDE7DF), modifier = Modifier.padding(top = 10.dp)) }
+                        Text(detail.title, color = Color(0xFFFAF8F4), style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(top = 10.dp))
+                        detail.venue?.let { venue -> Text(venue.name, color = Color(0xFFEDE7DF), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).clickable { onVenue(venue) }) }
+                        detail.subtitle?.takeIf(String::isNotBlank)?.let { Text(it, color = Color(0xFFEDE7DF)) }
+                        EventShareActions(detail.title, detail.url ?: "https://eventi.fabiodalez.it/eventi/${detail.slug}", Modifier.padding(top = 16.dp))
                     }
-                    if (detail.verificationStatus != null) {
-                        Text("INFORMAZIONI VERIFICATE", color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
+                }
+                if (posterUrl != null) {
+                    DetailSection("LOCANDINA") {
+                        EventPoster(posterUrl, detail.id, Modifier.fillMaxWidth(), naturalAspect = true, onClick = { posterLightbox = true })
+                        Text("Tocca per vedere la locandina a schermo intero.", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
-                DetailSection("TUTTE LE DATE") {
+                EventGallerySection(detail.gallery) { galleryLightbox = it }
+                detail.video?.let { EventVideoSection(it) }
+
+                val coOrganizers = detail.coOrganizers()
+                if (detail.organizer.name != null || detail.externalLinks.isNotEmpty() || coOrganizers.isNotEmpty()) {
+                    DetailSection("LINK E ORGANIZZATORE") {
+                        detail.organizer.name?.let { name ->
+                            LabeledValue("Organizza", name)
+                            if (detail.organizer.slug != null) SmallLink("TUTTI GLI EVENTI DELL'ORGANIZZATORE") { onOrganizer(detail.organizer.slug) }
+                            else if (detail.organizer.hostFallback && detail.venue != null) SmallLink("TUTTI GLI EVENTI DEL LOCALE") { onVenue(detail.venue) }
+                            else detail.organizer.url?.let { url -> SmallLink("SITO DELL'ORGANIZZATORE") { openUrl(context, url) } }
+                        }
+                        coOrganizers.forEach { coOrganizer ->
+                            SmallLink(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_coorganizer, coOrganizer.name.orEmpty())) { coOrganizer.slug?.let(onOrganizer) }
+                        }
+                        detail.externalLinks.forEach { link -> SmallLink(link.label.uppercase()) { openUrl(context, link.url) } }
+                    }
+                }
+
+                DetailSection("QUANDO") {
                     if (detail.occurrences.isEmpty()) Text("Nessuna data futura disponibile.", color = Muted)
                     detail.occurrences.forEachIndexed { index, occurrence ->
                         if (index > 0) HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Rule)
-                        OccurrenceDateBlock(detail, occurrence, occurrence.occurrenceId in savedIds, onSave)
-                        if (occurrence.bookingEnabled) {
-                            Button(onClick = { onReserve(occurrence) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = androidx.compose.ui.graphics.RectangleShape) {
+                        OccurrenceDateBlock(detail, occurrence, occurrence.occurrenceId in savedIds, onSave) { collectionFor = it }
+                        // Prenotazione, passaggi e «chi ci va» solo per una data che si terrà e non è finita, come sul sito.
+                        val ahead = occurrence.isAhead()
+                        if (occurrence.bookingEnabled && ahead) {
+                            Button(onClick = { onReserve(occurrence) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), shape = ControlShape) {
                                 Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.ticket_reserve))
+                            }
+                        }
+                        dateActions(occurrence)
+                        /* «Chi ci va» e i passaggi si aprono subito solo per la
+                           prima data. Caricarli per ogni data di una rassegna
+                           settimanale faceva una richiesta per data tutte
+                           insieme, e il server rispondeva «Troppe richieste». */
+                        var social by remember(occurrence.occurrenceId) { mutableStateOf(index == 0) }
+                        if (!ahead) {
+                            // niente: la data è annullata, rinviata o già finita
+                        } else if (!social) {
+                            TextButton(onClick = { social = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.community_attendance_title) + " e passaggi")
+                            }
+                        } else {
+                            community(occurrence.occurrenceId)
+                            // Prima l'azione principale dell'evento, poi i passaggi per arrivarci.
+                            Text(cpText("subtitle"), modifier=Modifier.padding(top=22.dp, bottom=10.dp), style=MaterialTheme.typography.bodySmall)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                CpButton("seek") {if(carpoolVerified) onCarpool(occurrence.occurrenceId,false) else carpoolPrompt=occurrence.occurrenceId to false}
+                                CpButton("offer") {if(carpoolVerified) onCarpool(occurrence.occurrenceId,true) else carpoolPrompt=occurrence.occurrenceId to true}
                             }
                         }
                     }
                 }
 
-                EditorialInformation(detail.contentDetails)
                 detail.description?.takeIf(String::isNotBlank)?.let { description ->
                     DetailSection("DESCRIZIONE") {
                         Text(
@@ -206,7 +264,8 @@ fun CompleteEventDetailScreen(
                     }
                 }
 
-                DetailSection("PREZZO") {
+                if (detail.occurrences.all { it.price == detail.price } || detail.booking.url != null || detail.price?.ticketUrl != null || detail.booking.phone != null) DetailSection("PREZZO") {
+                    if (detail.occurrences.all { it.price == detail.price }) {
                     Text(priceText(detail.price), style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Acid)
                     detail.price?.notes?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 8.dp)) }
                     if (detail.tiers.isNotEmpty()) {
@@ -218,6 +277,7 @@ fun CompleteEventDetailScreen(
                             tier.url?.let { url -> SmallLink("ACQUISTA") { openUrl(context, url) } }
                         }
                     }
+                    }
                     val bookingUrl = detail.booking.url ?: detail.price?.ticketUrl
                     if (bookingUrl != null) {
                         Spacer(Modifier.height(12.dp))
@@ -228,7 +288,7 @@ fun CompleteEventDetailScreen(
 
                 detail.venue?.takeIf { (detail.contentDetails as? JsonObject)?.get("attendance_mode")?.jsonPrimitive?.contentOrNull != "online" }?.let { venue ->
                     DetailSection("DOVE") {
-                        Text(venue.name.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, modifier = Modifier.clickable { onVenue(venue) })
+                        Text(venue.name.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, modifier = Modifier.heightIn(min = 48.dp).clickable { onVenue(venue) })
                         venue.type?.let { Text(it.replace('_', ' ').uppercase(), color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelMedium) }
                         venue.description?.let { Text(it, modifier = Modifier.padding(top = 10.dp)) }
                         Text(address(venue), color = Muted, modifier = Modifier.padding(top = 10.dp))
@@ -239,22 +299,18 @@ fun CompleteEventDetailScreen(
                         OutlinedButton(
                             onClick = { onVenue(venue) },
                             modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = androidx.compose.ui.graphics.RectangleShape,
+                            shape = ControlShape,
                             border = BorderStroke(2.dp, Acid),
                         ) { Text("SCOPRI IL LOCALE") }
                         if (venue.lat != null && venue.lng != null) {
                             Spacer(Modifier.height(14.dp))
-                            InteractiveMap(
-                                points = listOf(MapPoint(venue.lat, venue.lng, venue.name)),
-                                modifier = Modifier.fillMaxWidth().height(250.dp),
-                                zoom = 15.5,
-                            ) { onVenue(venue) }
+                            PinnedMap(MapPoint(venue.lat, venue.lng, venue.name), Modifier.fillMaxWidth().height(250.dp)) { onVenue(venue) }
                             MapCaption("${venue.name} · TOCCA IL PUNTO PER APRIRE IL LOCALE")
                             Spacer(Modifier.height(10.dp))
                             ActionButton("INDICAZIONI", Icons.Outlined.Map) { directions(context, venue.lat, venue.lng, venue.name) }
                         }
                     }
-                    AccessibilitySection(venue)
+                    if ((detail.contentDetails as? JsonObject)?.get("practical_items") == null) AccessibilitySection(venue)
                 }
 
                 if (detail.venue == null && detail.customLocation != null && (detail.contentDetails as? JsonObject)?.get("attendance_mode")?.jsonPrimitive?.contentOrNull != "online") {
@@ -264,7 +320,7 @@ fun CompleteEventDetailScreen(
                         Text(listOfNotNull(place.address, place.municipality).joinToString(" · "), color = Muted, modifier = Modifier.padding(top = 8.dp))
                         if (place.lat != null && place.lng != null) {
                             Spacer(Modifier.height(14.dp))
-                            InteractiveMap(listOf(MapPoint(place.lat, place.lng, place.name ?: detail.title)), Modifier.fillMaxWidth().height(250.dp), 15.5) {
+                            PinnedMap(MapPoint(place.lat, place.lng, place.name ?: detail.title), Modifier.fillMaxWidth().height(250.dp)) {
                                 directions(context, place.lat, place.lng, place.name ?: detail.title)
                             }
                             MapCaption("${place.name ?: detail.title} · TOCCA IL PUNTO PER LE INDICAZIONI")
@@ -274,37 +330,48 @@ fun CompleteEventDetailScreen(
                     }
                 }
 
+                /*
+                 * Lo stesso filo della scheda sul sito: prima la serata (meteo e
+                 * «prima di andare» subito dopo «dove»), poi i tag e la comunità
+                 * (commenti), e in fondo «Condividi», che non dice
+                 * niente della serata. Prima condividere stava prima di meteo e
+                 * informazioni pratiche, come sul sito dal telefono.
+                 *
+                 * Il meteo è una sezione sua, non una riga dentro «Quando», e
+                 * `EventWeatherSection` non disegna niente quando la previsione
+                 * non c'è, quindi qui non resta un riquadro vuoto.
+                 */
+                detail.occurrences.firstOrNull()?.let { EventWeatherSection(it.occurrenceId, loadWeather) }
+
+                if (detail.occurrences.none { it.contentDetails != null }) EditorialInformation(detail.contentDetails)
+
                 if (detail.tags.isNotEmpty()) {
                     DetailSection("TAG") {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PeekTabRow {
                             detail.tags.forEach { tag -> TagButton(tag) { onTag(tag) } }
                         }
                     }
                 }
 
-                if (detail.organizer.name != null || detail.externalLinks.isNotEmpty()) {
-                    DetailSection("LINK E ORGANIZZATORE") {
-                        detail.organizer.name?.let { name ->
-                            LabeledValue("Organizza", name)
-                            detail.organizer.url?.let { url -> SmallLink("SITO DELL'ORGANIZZATORE") { openUrl(context, url) } }
-                        }
-                        detail.externalLinks.forEach { link -> SmallLink(link.label.uppercase()) { openUrl(context, link.url) } }
-                    }
+                comments()
+
+                editionAction()
+
+                DetailSection("CONDIVIDI") {
+                    ActionButton("CONDIVIDI QUESTO EVENTO", Icons.Outlined.Share) { share(context, detail.title, detail.url ?: "https://eventi.fabiodalez.it/eventi/${detail.slug}") }
                 }
 
                 if (related.isNotEmpty()) {
                     DetailSection("EVENTI SIMILI") {
-                        related.forEach { event -> CompactEventRow(event, event.occurrenceId in savedIds, onOpenEvent, onSave) }
+                        EventCards(related, savedIds, onOpenEvent, onSave)
                     }
                 }
 
                 Column(Modifier.padding(18.dp)) {
-                    ActionButton("CONDIVIDI", Icons.Outlined.Share) { share(context, detail.title, detail.url ?: "https://eventi.fabiodalez.it/eventi/${detail.slug}") }
-                    Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = { openUrl(context, "https://eventi.fabiodalez.it/eventi/${detail.slug}/segnala") },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
-                        shape = androidx.compose.ui.graphics.RectangleShape,
+                        shape = ControlShape,
                         border = BorderStroke(2.dp, Rule),
                     ) { Text("SEGNALA UN ERRORE") }
                     Spacer(Modifier.height(24.dp))
@@ -319,40 +386,159 @@ fun CompleteEventDetailScreen(
                 onClose = { posterLightbox = false },
             )
         }
+        collectionFor?.let { occurrenceId ->
+            AddToCollectionSheet(session, occurrenceId, onDismiss = { collectionFor = null }, onLogin = onLogin)
+        }
+        galleryLightbox?.let { url ->
+            PosterLightbox(
+                url = url,
+                title = androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_gallery_full, detail.title),
+                onClose = { galleryLightbox = null },
+            )
+        }
     }
 }
 
+/**
+ * Le foto dell'evento in due colonne. Al tocco si apre la versione grande
+ * nello stesso riquadro a schermo intero della locandina.
+ */
 @Composable
-private fun OccurrenceDateBlock(detail: EventDetail, occurrence: Occurrence, saved: Boolean, onSave: (Long) -> Unit) {
+private fun EventGallerySection(gallery: List<it.fabiodalez.incitta.data.Poster>, onOpen: (String) -> Unit) {
+    val photos = gallery.filter { (it.card ?: it.full ?: it.thumb) != null }
+    if (photos.isEmpty()) return
+    DetailSection(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_gallery)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            photos.chunked(2).forEachIndexed { row, pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEachIndexed { column, photo ->
+                        val position = row * 2 + column + 1
+                        val description = androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_gallery_photo, position, photos.size)
+                        val large = photo.full ?: photo.card ?: photo.thumb
+                        Box(
+                            Modifier.weight(1f).aspectRatio(1f).clipToBounds()
+                                .background(if (isLightTheme) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF202020))
+                                .clickable(onClickLabel = description) { large?.let(onOpen) }
+                                .semantics { contentDescription = description },
+                        ) {
+                            AsyncImage(photo.card ?: photo.thumb ?: photo.full, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Il video come riquadro nostro: icona, fornitore e una riga che dice dove si
+ * apre. Niente WebView e nessuna richiesta al fornitore prima del tocco: al
+ * tocco si apre `watch_url` nel browser o nell'app del fornitore.
+ */
+@Composable
+private fun EventVideoSection(video: it.fabiodalez.incitta.data.EventVideo) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val provider = when (video.provider.lowercase(Locale.ROOT)) {
+        "youtube" -> androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_video_youtube)
+        "vimeo" -> androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_video_vimeo)
+        else -> video.provider.replaceFirstChar { it.titlecase(Locale.ITALIAN) }
+    }
+    DetailSection(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_video)) {
+        Surface(
+            onClick = { runCatching { uriHandler.openUri(video.watchUrl) } },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+            shape = CardShape,
+            color = if (isLightTheme) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF202020),
+            border = BorderStroke(1.dp, Rule),
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Acid, modifier = Modifier.size(48.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_video_watch, provider), style = MaterialTheme.typography.titleMedium)
+                    Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.event_video_note, provider), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                }
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = Acid)
+            }
+        }
+    }
+}
+
+/** Lo stato di una data quando non è «in programma», con le parole del sito. */
+internal fun occurrenceStatusLabel(status: String): String? = when (status) {
+    "cancelled" -> "ANNULLATO"
+    "postponed" -> "RINVIATO"
+    "sold_out" -> "ESAURITO"
+    "moved" -> "SPOSTATO"
+    else -> null
+}
+
+@Composable
+private fun OccurrenceDateBlock(detail: EventDetail, occurrence: Occurrence, saved: Boolean, onSave: (Long) -> Unit, onCollect: (Long) -> Unit) {
     val context = LocalContext.current
-    Text(fullDate(occurrence.startsAt), style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-    Text(timeRange(occurrence), color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 5.dp))
+    InterestedBadge(occurrence.interestedCount)
+    // La data risponde a «quando»: in grande, come sul sito.
+    Text(
+        fullDate(occurrence.startsAt),
+        style = androidx.compose.material3.MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 31.sp, letterSpacing = (-0.6).sp),
+        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+    )
+    // Prima quando (data e ora), poi dove.
+    Text(timeRange(occurrence), color = Acid, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+    occurrenceStatusLabel(occurrence.status)?.let { Text(it, color = Acid, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
+    occurrence.placeName()?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 4.dp)) }
     occurrence.statusNote?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 6.dp)) }
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(priceText(occurrence.price), color = Acid, modifier = Modifier.padding(top = 6.dp))
+    occurrence.capacityLeft?.let { remaining -> Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.known_remaining, remaining), color = Muted, modifier = Modifier.padding(top = 4.dp)) }
+    if (occurrence.contentDetails != null) {
+        var showPractical by remember(occurrence.occurrenceId) { mutableStateOf(detail.occurrences.size == 1) }
+        TextButton(onClick = { showPractical = !showPractical }, contentPadding = PaddingValues(0.dp), modifier = Modifier.padding(top = 6.dp)) {
+            Text(androidx.compose.ui.res.stringResource(if (showPractical) it.fabiodalez.incitta.R.string.decision_hide_details else it.fabiodalez.incitta.R.string.decision_show_details))
+        }
+        if (showPractical) EditorialInformation(occurrence.contentDetails)
+    }
+
+    // Calendario e salvataggio solo per una data che si terrà e non è finita.
+    if (occurrence.isAhead()) Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
             onClick = { addToCalendar(context, detail, occurrence) },
             modifier = Modifier.weight(1f),
-            shape = androidx.compose.ui.graphics.RectangleShape,
+            shape = ControlShape,
             border = BorderStroke(2.dp, Rule),
         ) { Text("CALENDARIO", fontSize = 11.sp) }
         Button(
             onClick = { onSave(occurrence.occurrenceId) },
             modifier = Modifier.weight(1f),
-            shape = androidx.compose.ui.graphics.RectangleShape,
+            shape = ControlShape,
             colors = ButtonDefaults.buttonColors(containerColor = if (saved) Acid else Paper, contentColor = Ink),
         ) { Text(if (saved) "SALVATA" else "SALVA", fontSize = 11.sp) }
     }
+    TextButton(onClick = { onCollect(occurrence.occurrenceId) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.collections_add))
+    }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun VenueDetailScreen(
     venue: Venue,
+    loadReviews: suspend (Int) -> it.fabiodalez.incitta.data.VenueReviewPage,
+    submitReview: suspend (Int?, String, Int) -> Unit,
+    deleteReview: suspend () -> Unit,
+    onVerifyReviews: () -> Unit = {},
+    reportReview: suspend (Long, String) -> Unit = { _, _ -> },
+    /* Per chi gestisce il locale: «Rispondi alle recensioni» apre la gestione. */
+    onOpenManagement: ((String) -> Unit)? = null,
     events: List<Occurrence>,
     pastEvents: List<Occurrence>,
     savedIds: Set<Long>,
     onBack: () -> Unit,
     onOpenEvent: (Occurrence) -> Unit,
     onSave: (Long) -> Unit,
+    session: it.fabiodalez.incitta.data.Session? = null,
+    onLogin: () -> Unit = {},
+    hidden: Boolean = false,
+    onHiddenChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
@@ -362,11 +548,50 @@ fun VenueDetailScreen(
             DetailBar("IN CITTÀ / LOCALE", onBack)
             Column(Modifier.fillMaxSize().verticalScroll(scrollState)) {
                 RichImage(venue.cover, Modifier.fillMaxWidth().aspectRatio(16f / 10f))
+                venue.notice?.let { VenueNoticeBox(it) }
                 Column(Modifier.padding(18.dp)) {
-                    Eyebrow(venue.type?.replace('_', ' ') ?: "LOCALE")
-                    Text(venue.name.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.displayMedium)
-                    Text(address(venue), color = Muted, modifier = Modifier.padding(top = 10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+                        Box(Modifier.size(72.dp).border(1.dp, Rule).padding(4.dp), contentAlignment = Alignment.Center) {
+                            if (venue.logo != null) AsyncImage(venue.logo, "Logo di ${venue.name}", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            else Text(venue.name.split(" ").filter(String::isNotBlank).take(2).joinToString("") { it.take(1).uppercase() }, color = Acid)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(venue.name, style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
+                            Text(listOfNotNull(venue.type?.replace('_', ' '), venue.municipality).joinToString(" · "), color = Muted, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (venue.isVerified) VenueBadge("Verificato")
+                        if (venue.isNonprofit) VenueBadge("No profit")
+                        if (venue.requiresMembership) VenueBadge("Riservato ai soci")
+                        if (venue.accessibility["step_free_entrance"] == true) VenueBadge("Accessibile")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    VenueFollowButton(venue.id, session, onLogin)
+                    OpenNowLabel(venue, Modifier.padding(top = 12.dp))
+                    VenueClosuresList(venue, Modifier.padding(top = 10.dp))
+                    venue.slug?.let { slug ->
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { openUrl(context, it.fabiodalez.incitta.data.venueCalendarUrl(it.fabiodalez.incitta.BuildConfig.API_BASE_URL, slug)) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = ControlShape,
+                            border = BorderStroke(1.dp, Rule),
+                        ) {
+                            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.venue_calendar_ics), modifier = Modifier.padding(start = 8.dp).weight(1f))
+                        }
+                        Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.venue_calendar_ics_help), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Text(address(venue), color = Muted, modifier = Modifier.padding(top = 12.dp))
                     venue.description?.let { Text(it, style = androidx.compose.material3.MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 16.dp)) }
+                    // Solo per chi è dentro: nascondere è una preferenza del profilo.
+                    if (session != null) HideVenueAction(venue, hidden, onHiddenChange)
+                    /* «Gestisci questo locale?» (P13): apre il modulo nativo, anche all'ospite (Q2). */
+                    if (venue.claimable) VenueClaimCard(venue.name, modifier = Modifier.padding(top = 16.dp)) {
+                        venue.claimUrl?.let { url -> onOpenManagement?.invoke(url) }
+                    }
                     if (venue.requiresMembership) {
                         Text("TESSERA RICHIESTA", color = Ink, modifier = Modifier.padding(top = 14.dp).background(Acid).padding(10.dp), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
                         venue.membershipNotes?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 8.dp)) }
@@ -380,7 +605,7 @@ fun VenueDetailScreen(
                 }
                 if (venue.lat != null && venue.lng != null) {
                     DetailSection("MAPPA") {
-                        InteractiveMap(listOf(MapPoint(venue.lat, venue.lng, venue.name)), Modifier.fillMaxWidth().height(280.dp), 15.5) {
+                        PinnedMap(MapPoint(venue.lat, venue.lng, venue.name), Modifier.fillMaxWidth().height(280.dp)) {
                             directions(context, venue.lat, venue.lng, venue.name)
                         }
                         MapCaption("${venue.name} · TOCCA IL PUNTO PER LE INDICAZIONI")
@@ -402,13 +627,15 @@ fun VenueDetailScreen(
                         venue.info.forEach { LabeledValue(it.label, it.value) }
                     }
                 }
+                PublicContactSection("venues", venue.slug.orEmpty(), session, onLogin)
+                VenueReviewsSection(venue.slug.orEmpty(), session?.user?.id, onLogin, loadReviews, submitReview, deleteReview, onVerify = onVerifyReviews, report = reportReview, onManage = onOpenManagement)
                 DetailSection("TUTTI GLI EVENTI") {
                     if (events.isEmpty()) Text("Nessun evento futuro in calendario.", color = Muted)
-                    events.forEach { event -> CompactEventRow(event, event.occurrenceId in savedIds, onOpenEvent, onSave) }
+                    EventCards(events, savedIds, onOpenEvent, onSave)
                 }
                 if (pastEvents.isNotEmpty()) {
                     DetailSection("EVENTI PASSATI") {
-                        pastEvents.forEach { event -> CompactEventRow(event, event.occurrenceId in savedIds, onOpenEvent, onSave) }
+                        EventCards(pastEvents, savedIds, onOpenEvent, onSave)
                     }
                 }
                 Spacer(Modifier.height(28.dp))
@@ -418,7 +645,7 @@ fun VenueDetailScreen(
 }
 
 @Composable
-fun VenuesScreen(state: AppUiState, padding: PaddingValues, onVenue: (Venue) -> Unit, onBack: () -> Unit) {
+fun VenuesScreen(state: AppUiState, padding: PaddingValues, onVenue: (Venue) -> Unit, onOpenNow: (Boolean) -> Unit = {}, onOpenNowRetry: () -> Unit = {}, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf<String?>(null) }
     val canonicalTypes = listOf(
@@ -426,7 +653,9 @@ fun VenuesScreen(state: AppUiState, padding: PaddingValues, onVenue: (Venue) -> 
         "pub", "cinema", "libreria", "galleria", "spazio_pubblico", "ristorante", "altro",
     )
     val types = (canonicalTypes + state.venues.mapNotNull(Venue::type)).distinct()
-    val filtered = state.venues.filter { venue ->
+    // «Aperti adesso» chiede al server l'elenco filtrato: gli orari si calcolano là, nel fuso del locale.
+    val source = if (state.venuesOpenNow) state.openNowVenues.orEmpty() else state.venues
+    val filtered = source.filter { venue ->
         val needle = query.trim().lowercase(Locale.ITALIAN)
         val matchesText = needle.isBlank() || listOfNotNull(
             venue.name, venue.description, venue.shortDescription, venue.address,
@@ -445,7 +674,7 @@ fun VenuesScreen(state: AppUiState, padding: PaddingValues, onVenue: (Venue) -> 
                     singleLine = true,
                     label = { Text("FILTRA PER NOME, ZONA O INDIRIZZO") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    shape = androidx.compose.ui.graphics.RectangleShape,
+                    shape = ControlShape,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Paper,
                         unfocusedTextColor = Paper,
@@ -456,10 +685,10 @@ fun VenuesScreen(state: AppUiState, padding: PaddingValues, onVenue: (Venue) -> 
                         cursorColor = Acid,
                     ),
                 )
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OpenNowFilter(state, onOpenNow, onOpenNowRetry)
+                }
+                PeekTabRow(Modifier.padding(top = 12.dp)) {
                     VenueTypeFilter("TUTTI", selectedType == null) { selectedType = null }
                     types.forEach { type ->
                         VenueTypeFilter(venueTypeLabel(type), selectedType == type) { selectedType = type }
@@ -468,15 +697,19 @@ fun VenuesScreen(state: AppUiState, padding: PaddingValues, onVenue: (Venue) -> 
                 Text("${filtered.size} LOCALI", color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
             }
         }
-        if (filtered.isEmpty()) {
-            item { Text("Nessun locale corrisponde ai filtri.", color = Muted, modifier = Modifier.padding(24.dp)) }
+        if (filtered.isEmpty() && !(state.venuesOpenNow && (state.openNowLoading || state.openNowError != null))) {
+            item {
+                if (state.venuesOpenNow && state.openNowVenues?.isEmpty() == true) Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.venues_open_now_empty), color = Muted, modifier = Modifier.padding(24.dp))
+                else Text("Nessun locale corrisponde ai filtri.", color = Muted, modifier = Modifier.padding(24.dp))
+            }
         }
         items(filtered, key = { it.slug ?: it.id ?: it.name }) { venue ->
-            Row(Modifier.fillMaxWidth().height(132.dp).clickable { onVenue(venue) }) {
+            Row(Modifier.fillMaxWidth().height(156.dp).clickable { onVenue(venue) }) {
                 RichImage(venue.cover, Modifier.width(118.dp).fillMaxHeight())
                 Column(Modifier.weight(1f).padding(14.dp)) {
                     Eyebrow(venue.type?.let(::venueTypeLabel) ?: "LOCALE")
                     Text(venue.name.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    OpenNowLabel(venue)
                     Spacer(Modifier.weight(1f))
                     Text("${venue.municipality ?: "PADOVA"} · ${venue.upcomingOccurrences ?: 0} EVENTI", color = Muted, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
                 }
@@ -490,7 +723,7 @@ fun VenuesScreen(state: AppUiState, padding: PaddingValues, onVenue: (Venue) -> 
 private fun VenueTypeFilter(label: String, selected: Boolean, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        shape = androidx.compose.ui.graphics.RectangleShape,
+        shape = ControlShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) Acid else Ink,
             contentColor = if (selected) Ink else Paper,
@@ -500,18 +733,81 @@ private fun VenueTypeFilter(label: String, selected: Boolean, onClick: () -> Uni
     ) { Text(label, style = androidx.compose.material3.MaterialTheme.typography.labelMedium) }
 }
 
+/**
+ * Il Calendario come sul sito (`/calendario`): il mese in griglia con il
+ * numero di eventi per giorno, e sotto le date del giorno scelto. Si apre su
+ * oggi, oppure sul giorno toccato nel calendario della home.
+ */
 @Composable
-fun CalendarScreen(state: AppUiState, padding: PaddingValues, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit, onBack: () -> Unit) {
-    val grouped = state.occurrences.groupBy { it.startsAt.take(10) }.toSortedMap()
-    LazyColumn(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-        item { ScreenHeader("CALENDARIO", "LE PROSSIME DATE IN CITTÀ", onBack) }
-        if (grouped.isEmpty()) item { Text("Nessuna data disponibile.", color = Muted, modifier = Modifier.padding(24.dp)) }
-        grouped.forEach { (_, events) ->
-            item {
-                Text(fullDate(events.first().startsAt), color = Ink, modifier = Modifier.fillMaxWidth().background(Acid).padding(12.dp, 9.dp), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
-            }
-            items(events, key = { it.occurrenceId }) { event -> CompactEventRow(event, event.occurrenceId in state.savedIds, onOpen, onSave) }
+fun CalendarScreen(state: AppUiState, padding: PaddingValues, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit, onBack: () -> Unit, onSelectDay: (java.time.LocalDate) -> Unit = {}, onSetupShown: () -> Unit = {}) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api = it.fabiodalez.incitta.appContainer().api
+    val token = state.session?.token
+    val today = romeToday()
+    val selected = state.calendarDay?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: today
+    var month by remember(state.calendarDay) { mutableStateOf(java.time.YearMonth.from(selected)) }
+    val counts = rememberMonthCounts(month, token)?.days
+    var dayEvents by remember(selected, token) { mutableStateOf<List<Occurrence>?>(null) }
+    var dayFailed by remember(selected, token) { mutableStateOf(false) }
+    var dayRetry by remember(selected) { mutableStateOf(0) }
+    LaunchedEffect(selected, token, dayRetry) {
+        dayFailed = false
+        dayEvents = try {
+            // 50 è il massimo che l'API accetta per pagina: oltre risponde 422.
+            api.get<it.fabiodalez.incitta.data.ApiEnvelope<List<Occurrence>>>("events?date=$selected&limit=50", token).data
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            dayFailed = true
+            null
         }
+    }
+    val firstMonth = java.time.YearMonth.from(today)
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var setupOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    /* Dal banner della home: si scende alle opzioni del calendario e le si apre. */
+    LaunchedEffect(state.calendarSetup) {
+        if (!state.calendarSetup) return@LaunchedEffect
+        setupOpen = true
+        onSetupShown()
+        val count = androidx.compose.runtime.snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        listState.scrollToItem(count - 1)
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()), state = listState) {
+        item { ScreenHeader("CALENDARIO", "LE DATE IN CITTÀ, GIORNO PER GIORNO", onBack) }
+        item(key = "calendar-month") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { month = month.minusMonths(1) }, enabled = month.isAfter(firstMonth)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Mese precedente") }
+                    Text(monthTitle(month), style = androidx.compose.material3.MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    IconButton(onClick = { month = month.plusMonths(1) }) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Mese successivo") }
+                }
+                counts?.values?.sum()?.let { total -> Text(if (total == 1) "1 evento questo mese" else "$total eventi questo mese", color = Muted, modifier = Modifier.padding(bottom = 8.dp)) }
+                MonthCalendarGrid(month, counts, selected, onSelectDay)
+            }
+        }
+        item(key = "calendar-day-title") {
+            Text(
+                selected.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.ITALIAN)).uppercase(),
+                color = Ink, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).background(Acid).padding(12.dp, 9.dp),
+                style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+            )
+        }
+        val events = dayEvents
+        when {
+            dayFailed -> item {
+                Column(Modifier.padding(24.dp)) {
+                    Text("Non riesco a caricare le date di questo giorno.", color = Muted)
+                    TextButton(onClick = { dayRetry++ }) { Text("RIPROVA") }
+                }
+            }
+            events == null -> item { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(18.dp)) }
+            events.isEmpty() -> item { Text("Nessun evento in questo giorno.", color = Muted, modifier = Modifier.padding(24.dp)) }
+            else -> {
+                item(key = "calendar-layout") { CardLayoutBar() }
+                eventCards(events, state.cardLayout, state.savedIds, onOpen, onSave)
+            }
+        }
+        item(key = "calendar-subscribe") { androidx.compose.runtime.key(setupOpen) { CalendarSubscriptionPanel(initiallyExpanded = setupOpen) } }
     }
 }
 
@@ -521,21 +817,31 @@ fun MapScreen(
     padding: PaddingValues,
     onMarker: (List<MapMarker>) -> Unit,
     onFilter: (EventFilter) -> Unit,
+    onSearchFilters: (Map<String, String>) -> Unit,
     onOpen: (Occurrence) -> Unit,
     onDismissPreview: () -> Unit,
 ) {
+    var showMapFilters by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
         val venueCount = state.mapMarkers.distinctBy { "%.5f:%.5f".format(Locale.US, it.lat, it.lng) }.size
-        ScreenHeader("MAPPA", "${mapFilterLabel(state.mapFilter)} · $venueCount LUOGHI · ${state.mapMarkers.size} APPUNTAMENTI")
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            FilterLabel("OGGI", state.mapFilter == EventFilter.TODAY) { onFilter(EventFilter.TODAY) }
-            FilterLabel("DOMANI", state.mapFilter == EventFilter.TOMORROW) { onFilter(EventFilter.TOMORROW) }
-            FilterLabel("WEEKEND", state.mapFilter == EventFilter.WEEKEND) { onFilter(EventFilter.WEEKEND) }
-            FilterLabel("GRATIS", state.mapFilter == EventFilter.FREE) { onFilter(EventFilter.FREE) }
-            FilterLabel("TUTTI", state.mapFilter == EventFilter.ALL) { onFilter(EventFilter.ALL) }
+        ScreenHeader("MAPPA", "$venueCount LUOGHI · ${state.mapMarkers.size} APPUNTAMENTI")
+        OutlinedButton(onClick = { showMapFilters = !showMapFilters }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 48.dp)) {
+            Text(androidx.compose.ui.res.stringResource(if (showMapFilters) it.fabiodalez.incitta.R.string.map_filters_close else it.fabiodalez.incitta.R.string.map_filters_open))
+        }
+        if (showMapFilters) {
+            val active = state.mapSearchFilters ?: when (state.mapFilter) {
+                EventFilter.ALL -> emptyMap()
+                EventFilter.TODAY -> mapOf("preset" to "today")
+                EventFilter.TOMORROW -> mapOf("preset" to "tomorrow")
+                EventFilter.WEEKEND -> mapOf("preset" to "weekend")
+                EventFilter.FREE -> mapOf("price" to "free")
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                SearchFilters(state.copy(discoveryFilters = active)) { filters, _ ->
+                    showMapFilters = false
+                    onSearchFilters(filters)
+                }
+            }
         }
         if (state.isMapLoading && state.mapMarkers.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("CARICAMENTO MAPPA…", color = Muted) }
@@ -543,9 +849,12 @@ fun MapScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("NESSUN APPUNTAMENTO PER QUESTO FILTRO", color = Muted) }
         } else {
             val points = state.mapMarkers.map { MapPoint(it.lat, it.lng, it.title, it) }
+            val coordinates = state.mapSearchFilters?.get("near")?.split(',')?.mapNotNull { it.toDoubleOrNull() }
+            val userPosition = coordinates?.takeIf { it.size == 2 && it[0] in -90.0..90.0 && it[1] in -180.0..180.0 }?.let { LatLng(it[0], it[1]) }
+            val mapOpacity by rememberResultsAlpha(state.isMapLoading, state.mapMarkers)
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 key(state.mapFilter, state.mapMarkers.map(MapMarker::id)) {
-                    InteractiveMap(points, Modifier.fillMaxSize(), 11.2) { group ->
+                    InteractiveMap(points, Modifier.fillMaxSize().graphicsLayer { alpha = mapOpacity }, 11.2, userPosition) { group ->
                         onMarker(group.mapNotNull(MapPoint::payload))
                     }
                 }
@@ -559,7 +868,6 @@ fun MapScreen(
                     )
                 }
             }
-            Text("NUMERO = LUOGHI · PUNTO = EVENTI DEL LOCALE · © OPENFREEMAP · © OPENSTREETMAP", color = Ink, modifier = Modifier.fillMaxWidth().background(Acid).padding(12.dp), style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -579,12 +887,15 @@ private fun MapVenuePreview(events: List<Occurrence>, total: Int, onOpen: (Occur
             }
             events.forEach { event ->
                 HorizontalDivider(Modifier.padding(vertical = 9.dp), color = Rule)
-                Column(Modifier.fillMaxWidth().clickable { onOpen(event) }.padding(vertical = 3.dp)) {
-                    Text(event.category?.name?.uppercase() ?: "EVENTO", color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                    Text(event.title.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                    Text("${fullDate(event.startsAt)} · ${timeRange(event)}", color = Muted, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-                    Text(priceText(event.price).uppercase(), color = Acid, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-                    Text("APRI EVENTO →", modifier = Modifier.align(Alignment.End).padding(top = 5.dp), style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                Row(Modifier.fillMaxWidth().clickable { onOpen(event) }.padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PosterImage(event.poster?.card ?: event.poster?.full ?: event.poster?.thumb, Modifier.width(72.dp).height(96.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(event.category?.name?.uppercase() ?: "EVENTO", color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                        Text(event.title.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                        Text("${fullDate(event.startsAt)} · ${timeRange(event)}", color = Muted, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                        Text(priceText(event.price).uppercase(), color = Acid, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                        Text("APRI EVENTO →", modifier = Modifier.align(Alignment.End).padding(top = 5.dp), style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
             if (total > events.size) {
@@ -597,21 +908,22 @@ private fun MapVenuePreview(events: List<Occurrence>, total: Int, onOpen: (Occur
 @Composable
 fun ConsentOverlay(onChoice: (Boolean) -> Unit) {
     val context = LocalContext.current
-    Box(Modifier.fillMaxSize().background(Color(0xDD000000)), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().background(Paper).padding(20.dp).padding(bottom = 20.dp)) {
-            Text("DUE PAROLE SU COSA SALVIAMO", color = Ink, style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
+    val maxHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 48.dp
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .85f)), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(20.dp).padding(bottom = 20.dp)) {
+            Text("DUE PAROLE SU COSA SALVIAMO", color = Paper, style = MaterialTheme.typography.headlineMedium)
             Text(
                 "L'app conserva sul dispositivo sessione, preferenze e date salvate. Mappe, immagini e link esterni possono inviare dati tecnici ai rispettivi fornitori. Consulta le informative per sapere quali dati sono usati e come modificare la scelta.",
-                color = Color(0xFF353532),
+                color = Muted,
                 modifier = Modifier.padding(top = 12.dp),
             )
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onChoice(true) }, modifier = Modifier.weight(1f).height(50.dp), shape = androidx.compose.ui.graphics.RectangleShape, colors = ButtonDefaults.buttonColors(containerColor = Acid, contentColor = Ink)) { Text("ACCETTA") }
-                OutlinedButton(onClick = { onChoice(false) }, modifier = Modifier.weight(1f).height(50.dp), shape = androidx.compose.ui.graphics.RectangleShape, border = BorderStroke(2.dp, Ink)) { Text("RIFIUTA", color = Ink) }
+                Button(onClick = { onChoice(true) }, modifier = Modifier.weight(1f).height(50.dp), shape = ControlShape, colors = ButtonDefaults.buttonColors(containerColor = Acid, contentColor = MaterialTheme.colorScheme.onPrimary)) { Text("ACCETTA") }
+                OutlinedButton(onClick = { onChoice(false) }, modifier = Modifier.weight(1f).height(50.dp), shape = ControlShape, border = BorderStroke(2.dp, Rule)) { Text("RIFIUTA", color = Paper) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                TextButton(onClick = { openUrl(context, "https://eventi.fabiodalez.it/pagine/privacy") }) { Text("PRIVACY", color = Ink) }
-                TextButton(onClick = { openUrl(context, "https://eventi.fabiodalez.it/pagine/cookie") }) { Text("COOKIE POLICY", color = Ink) }
+                TextButton(onClick = { openUrl(context, "https://eventi.fabiodalez.it/pagine/privacy") }) { Text("PRIVACY", color = Paper) }
+                TextButton(onClick = { openUrl(context, "https://eventi.fabiodalez.it/pagine/cookie") }) { Text("COOKIE POLICY", color = Paper) }
             }
         }
     }
@@ -619,17 +931,68 @@ fun ConsentOverlay(onChoice: (Boolean) -> Unit) {
 
 private data class MapPoint(val lat: Double, val lng: Double, val title: String, val payload: MapMarker? = null)
 
+/**
+ * La mappa di un locale o di un evento, come sul sito: ferma sul punto, con
+ * + e − (e due dita) per lo zoom attorno al centro, e un pulsante per
+ * aprirla a tutto schermo. A schermo intero vale lo stesso: si guarda da
+ * vicino o da lontano, non ci si sposta.
+ */
+@Composable
+private fun PinnedMap(point: MapPoint, modifier: Modifier, zoom: Double = 15.5, onMarker: () -> Unit) {
+    var fullscreen by remember { mutableStateOf(false) }
+    var inline by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
+    val points = remember(point) { listOf(point) }
+    Box(modifier) {
+        InteractiveMap(points, Modifier.fillMaxSize(), zoom, pinned = true, onMapReady = { inline = it }) { onMarker() }
+        MapZoomControls(Modifier.align(Alignment.TopEnd).padding(10.dp), { inline }, onFullscreen = { fullscreen = true }, fullscreen = false)
+    }
+    if (fullscreen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { fullscreen = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            var large by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
+            Box(Modifier.fillMaxSize().background(Ink)) {
+                InteractiveMap(points, Modifier.fillMaxSize(), inline?.cameraPosition?.zoom ?: zoom, pinned = true, onMapReady = { large = it }) { onMarker() }
+                MapZoomControls(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp), { large }, onFullscreen = { fullscreen = false }, fullscreen = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapZoomControls(modifier: Modifier, map: () -> org.maplibre.android.maps.MapLibreMap?, onFullscreen: () -> Unit, fullscreen: Boolean) {
+    @Composable
+    fun Control(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp).background(androidx.compose.ui.graphics.Color.White)) {
+            Icon(icon, contentDescription = label, tint = androidx.compose.ui.graphics.Color(0xFF141413))
+        }
+    }
+    Column(modifier.border(2.dp, androidx.compose.ui.graphics.Color(0xFF141413)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Control(Icons.Outlined.Add, "Ingrandisci") { map()?.animateCamera(CameraUpdateFactory.zoomIn(), 250) }
+        Control(Icons.Outlined.Remove, "Rimpicciolisci") { map()?.animateCamera(CameraUpdateFactory.zoomOut(), 250) }
+        Control(if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, if (fullscreen) "Chiudi lo schermo intero" else "Mappa a schermo intero", onFullscreen)
+    }
+}
+
 @Suppress("DEPRECATION")
 @Composable
 private fun InteractiveMap(
     points: List<MapPoint>,
     modifier: Modifier,
     zoom: Double,
+    userPosition: LatLng? = null,
+    pinned: Boolean = false,
+    onMapReady: (org.maplibre.android.maps.MapLibreMap) -> Unit = {},
     onMarker: (List<MapPoint>) -> Unit = {},
 ) {
     val context = LocalContext.current
+    /* Da `LocalResources` e non da `LocalContext`: le misure dei segnaposto seguono un cambio di configurazione (lint `LocalContextResourcesRead`). */
+    val displayMetrics = androidx.compose.ui.platform.LocalResources.current.displayMetrics
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val mapView = remember(points) {
+    val light = isLightTheme
+    val positionLabel = androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.map_your_position)
+    val mapView = remember(points, light, userPosition, pinned) {
         MapLibre.getInstance(context)
         MapView(context).apply {
             onCreate(null)
@@ -640,43 +1003,47 @@ private fun InteractiveMap(
                 map.uiSettings.apply {
                     isCompassEnabled = true
                     isLogoEnabled = false
-                    isAttributionEnabled = false
+                    isAttributionEnabled = true
                     isZoomGesturesEnabled = true
-                    isScrollGesturesEnabled = true
+                    /* La mappa di un locale o di un evento resta sul punto:
+                       niente trascinamento, e lo zoom (due dita, doppio tocco)
+                       sempre attorno al centro, come sul sito. */
+                    isScrollGesturesEnabled = !pinned
                     isRotateGesturesEnabled = false
                     isTiltGesturesEnabled = false
+                    if (pinned) isCompassEnabled = false
                 }
-                map.setStyle(Style.Builder().fromUri(MAP_STYLE)) {
+                if (pinned) this@apply.doOnLayout { view -> map.uiSettings.focalPoint = android.graphics.PointF(view.width / 2f, view.height / 2f) }
+                onMapReady(map)
+                map.setStyle(Style.Builder().fromUri(if (light) "https://tiles.openfreemap.org/styles/positron" else MAP_STYLE)) {
                     val markerGroups = mutableMapOf<Long, List<MapPoint>>()
                     val groupPositions = mutableMapOf<Long, LatLng>()
                     val groupVenueCounts = mutableMapOf<Long, Int>()
                     val iconFactory = IconFactory.getInstance(context)
-
-                    fun cellSize(currentZoom: Double): Double = when {
-                        currentZoom < 12.5 -> 0.018
-                        currentZoom < 14.5 -> 0.0045
-                        currentZoom < 16.0 -> 0.0008
-                        else -> 0.00004
-                    }
 
                     fun renderMarkers() {
                         map.clear()
                         markerGroups.clear()
                         groupPositions.clear()
                         groupVenueCounts.clear()
-                        val cell = cellSize(map.cameraPosition.zoom)
+                        userPosition?.let { position ->
+                            map.addMarker(MarkerOptions().position(position).title(positionLabel).icon(iconFactory.fromBitmap(userLocationBitmap(displayMetrics))))
+                        }
                         val venueGroups = points.groupBy { point ->
                             "%.5f:%.5f".format(Locale.US, point.lat, point.lng)
-                        }
-                        val spatialGroups = venueGroups.values.groupBy { venueGroup ->
+                        }.values.toList()
+                        val screenPoints = venueGroups.map { venueGroup ->
                             val point = venueGroup.first()
-                            (point.lat / cell).roundToInt() to (point.lng / cell).roundToInt()
+                            val screen = map.projection.toScreenLocation(LatLng(point.lat, point.lng))
+                            screen.x to screen.y
                         }
-                        spatialGroups.values.forEach { venueGroupCluster ->
+                        val spacing = (markerDiameterDp(venueGroups.size) + 4) * displayMetrics.density
+                        clusterMapPoints(screenPoints, spacing).forEach { indices ->
+                            val venueGroupCluster = indices.map(venueGroups::get)
                             val group = venueGroupCluster.flatten()
                             val position = LatLng(group.map(MapPoint::lat).average(), group.map(MapPoint::lng).average())
                             val venueCount = venueGroupCluster.size
-                            val icon = iconFactory.fromBitmap(mapMarkerBitmap(venueCount))
+                            val icon = iconFactory.fromBitmap(mapMarkerBitmap(venueCount, displayMetrics, light))
                             val marker = map.addMarker(MarkerOptions().position(position).icon(icon))
                             markerGroups[marker.id] = group
                             groupPositions[marker.id] = position
@@ -696,10 +1063,18 @@ private fun InteractiveMap(
                         } else if (group.isNotEmpty()) {
                             onMarker(group)
                         }
-                        true
+                        group.isNotEmpty()
                     }
                     map.addOnCameraIdleListener(::renderMarkers)
                     renderMarkers()
+                    this@apply.doOnLayout {
+                        val locations = (points.map { LatLng(it.lat, it.lng) } + listOfNotNull(userPosition)).distinctBy { it.latitude to it.longitude }
+                        if (locations.size > 1) {
+                            map.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(locations).build(), (48 * displayMetrics.density).toInt()))
+                        } else if (locations.size == 1) {
+                            map.moveCamera(CameraUpdateFactory.newLatLngZoom(locations.first(), zoom.coerceAtLeast(14.0)))
+                        }
+                    }
                 }
             }
         }
@@ -721,49 +1096,67 @@ private fun InteractiveMap(
             mapView.onDestroy()
         }
     }
-    AndroidView(factory = { mapView }, modifier = modifier.background(Color(0xFF242424)))
+    androidx.compose.runtime.key(mapView) { AndroidView(factory = { mapView }, modifier = modifier.background(Ink)) }
 }
 
-private fun mapMarkerBitmap(count: Int): Bitmap {
-    val size = when {
-        count >= 50 -> 60
-        count >= 10 -> 54
-        count > 1 -> 48
-        else -> 42
-    }
-    val center = size / 2f
+private fun userLocationBitmap(metrics: android.util.DisplayMetrics): Bitmap {
+    val size = (48 * metrics.density).toInt()
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    bitmap.density = metrics.densityDpi
     val canvas = Canvas(bitmap)
+    canvas.scale(metrics.density, metrics.density)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.argb(45, 33, 86, 189)
+    canvas.drawCircle(24f, 24f, 23f, paint)
+    paint.color = android.graphics.Color.rgb(247, 249, 255)
+    canvas.drawCircle(24f, 24f, 18f, paint)
+    paint.color = android.graphics.Color.rgb(33, 86, 189)
+    canvas.drawCircle(24f, 24f, 15f, paint)
+    paint.color = android.graphics.Color.rgb(247, 249, 255)
+    canvas.drawCircle(24f, 19f, 4f, paint)
+    canvas.drawRoundRect(17f, 25f, 31f, 33f, 5f, 5f, paint)
+    return bitmap
+}
+
+internal fun mapMarkerBitmap(count: Int, metrics: android.util.DisplayMetrics, light: Boolean = false): Bitmap {
+    val size = markerDiameterDp(count)
+    val center = size / 2f
+    val pixels = (size * metrics.density).toInt().coerceAtLeast(size)
+    val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
+    bitmap.density = metrics.densityDpi
+    val canvas = Canvas(bitmap)
+    canvas.scale(metrics.density, metrics.density)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     if (count == 1) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 3f
-        paint.color = android.graphics.Color.argb(95, 204, 255, 0)
-        canvas.drawCircle(center, center, 18f, paint)
+        paint.color = if (light) android.graphics.Color.argb(95, 181, 77, 35) else android.graphics.Color.argb(95, 204, 255, 0)
+        canvas.drawCircle(center, center, 28f, paint)
         paint.style = Paint.Style.FILL
-        paint.color = android.graphics.Color.rgb(204, 255, 0)
-        canvas.drawCircle(center, center, 10f, paint)
+        paint.color = if (light) android.graphics.Color.rgb(181, 77, 35) else android.graphics.Color.rgb(204, 255, 0)
+        canvas.drawCircle(center, center, 20f, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 3f
-        paint.color = android.graphics.Color.rgb(11, 11, 11)
-        canvas.drawCircle(center, center, 10f, paint)
+        paint.color = if (light) android.graphics.Color.rgb(250, 249, 246) else android.graphics.Color.rgb(11, 11, 11)
+        canvas.drawCircle(center, center, 20f, paint)
     } else {
         paint.style = Paint.Style.FILL
-        paint.color = android.graphics.Color.rgb(204, 255, 0)
+        paint.color = if (light) android.graphics.Color.rgb(181, 77, 35) else android.graphics.Color.rgb(204, 255, 0)
         canvas.drawCircle(center, center, center - 3f, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 4f
-        paint.color = android.graphics.Color.rgb(11, 11, 11)
+        paint.color = if (light) android.graphics.Color.rgb(250, 249, 246) else android.graphics.Color.rgb(11, 11, 11)
         canvas.drawCircle(center, center, center - 3f, paint)
-        paint.style = Paint.Style.FILL
-        paint.color = android.graphics.Color.rgb(11, 11, 11)
-        paint.textAlign = Paint.Align.CENTER
-        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        paint.textSize = if (count >= 100) 16f else 18f
-        val baseline = center - (paint.ascent() + paint.descent()) / 2f
-        canvas.drawText(if (count > 99) "99+" else count.toString(), center, baseline, paint)
     }
+    // Keep the count visible after a cluster splits into individual venues.
+    paint.style = Paint.Style.FILL
+    paint.color = if (light) android.graphics.Color.rgb(250, 249, 246) else android.graphics.Color.rgb(11, 11, 11)
+    paint.textAlign = Paint.Align.CENTER
+    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    paint.textSize = if (count >= 100) 16f else 18f
+    val baseline = center - (paint.ascent() + paint.descent()) / 2f
+    canvas.drawText(if (count > 99) "99+" else count.toString(), center, baseline, paint)
     return bitmap
 }
 
@@ -804,8 +1197,34 @@ private fun ScreenHeader(title: String, subtitle: String, onBack: (() -> Unit)? 
     }
 }
 
+/*
+ * Una sezione della scheda evento, nei due impianti.
+ *
+ * Nello scuro la pagina e' un tabellone: le sezioni stanno tutte sullo stesso
+ * nero e a separarle e' il filo pieno da 2dp sotto il titolo. Nel chiaro sono
+ * riquadri incassati, con lo stesso colore del sito (--surface, #F1F0EC) e lo
+ * stesso raggio da pannello: li' a separare sono lo sfondo e lo spazio, e il
+ * filo nero da 2dp sarebbe una riga di troppo su un fondo gia' chiuso.
+ *
+ * `internal` e non `private` perche' la serve anche EventWeatherSection, che
+ * dal riordino e' una sezione a se'.
+ */
 @Composable
-private fun DetailSection(title: String, content: @Composable () -> Unit) {
+internal fun DetailSection(title: String, content: @Composable () -> Unit) {
+    if (isLightTheme) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
+            shape = CardShape,
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Text(title, color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(12.dp))
+                content()
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp)) {
         Text(title, color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
         HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 14.dp), thickness = 2.dp, color = Paper)
@@ -814,30 +1233,21 @@ private fun DetailSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun CompactEventRow(event: Occurrence, saved: Boolean, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(104.dp).clickable { onOpen(event) }, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            Text("${shortDate(event.startsAt)} · ${if (event.isAllDay) "TUTTO IL GIORNO" else clock(event.startsAt)}", color = Acid, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
-            Text(event.title.uppercase(), style = androidx.compose.material3.MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = { onSave(event.occurrenceId) }, modifier = Modifier.background(if (saved) Acid else Ink)) {
-            Icon(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (saved) "Rimuovi" else "Salva", tint = if (saved) Ink else Paper)
-        }
-    }
-    HorizontalDivider(color = Rule)
-}
-
-@Composable
 private fun RichImage(url: String?, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
+    /* Il bianco e nero appartiene al tema scuro, dove tutte le fotografie del
+       riferimento sono desaturate. Nel chiaro il colore c'e' da subito, come
+       sul sito. */
     val matrix = remember { ColorMatrix().apply { setToSaturation(0f) } }
-    Box(modifier.background(Color(0xFF202020)).clipToBounds()) {
-        if (url != null) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = contentScale, colorFilter = ColorFilter.colorMatrix(matrix))
+    val filtro = if (isLightTheme) null else ColorFilter.colorMatrix(matrix)
+    Box(modifier.background(if (isLightTheme) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF202020)).clipToBounds()) {
+        if (url != null) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = contentScale, colorFilter = filtro)
         else Text("IN CITTÀ", color = Acid, modifier = Modifier.align(Alignment.Center), style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
     }
 }
 
 @Composable
-private fun EventPoster(url: String?, revealKey: Any, modifier: Modifier, onClick: () -> Unit) {
+private fun EventPoster(url: String?, revealKey: Any, modifier: Modifier, naturalAspect: Boolean = false, onClick: () -> Unit) {
+    var naturalRatio by remember(url, revealKey) { mutableStateOf(3f / 4f) }
     var loaded by remember(url, revealKey) { mutableStateOf(false) }
     var revealColor by remember(url, revealKey) { mutableStateOf(false) }
     LaunchedEffect(loaded, url, revealKey) {
@@ -846,13 +1256,18 @@ private fun EventPoster(url: String?, revealKey: Any, modifier: Modifier, onClic
             revealColor = true
         }
     }
+    /* Nello scuro la locandina entra in bianco e nero e riprende colore in un
+       secondo e mezzo: e' la sua entrata in scena. Nel chiaro non c'e' nessuna
+       entrata da fare — il colore e' lo stato normale — e far comparire la
+       locandina grigia per poi colorarla sarebbe un effetto senza motivo. */
+    val chiaro = isLightTheme
     val saturation by animateFloatAsState(
-        targetValue = if (revealColor) 1f else 0f,
-        animationSpec = tween(durationMillis = 1500),
+        targetValue = if (chiaro || revealColor) 1f else 0f,
+        animationSpec = tween(durationMillis = if (chiaro) 0 else 1500),
         label = "poster-color-reveal",
     )
     val matrix = remember(saturation) { ColorMatrix().apply { setToSaturation(saturation) } }
-    Box(modifier.background(Color(0xFF202020)).clipToBounds().clickable(enabled = url != null, onClick = onClick)) {
+    Box(modifier.then(if (naturalAspect) Modifier.aspectRatio(naturalRatio) else Modifier).clipToBounds().clickable(enabled = url != null, onClick = onClick)) {
         if (url != null) {
             AsyncImage(
                 model = url,
@@ -860,7 +1275,7 @@ private fun EventPoster(url: String?, revealKey: Any, modifier: Modifier, onClic
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
                 colorFilter = ColorFilter.colorMatrix(matrix),
-                onSuccess = { loaded = true },
+                onSuccess = { loaded = true; val size = it.painter.intrinsicSize; if (size.width > 0 && size.height > 0) naturalRatio = size.width / size.height },
             )
         } else {
             Text("IN CITTÀ", color = Acid, modifier = Modifier.align(Alignment.Center), style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
@@ -898,15 +1313,17 @@ private fun PosterLightbox(url: String?, title: String, onClose: () -> Unit) {
 
 @Composable
 private fun LabeledValue(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Text(label.uppercase(), color = Muted, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-        Text(value, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+    /* Etichetta e valore sulla stessa linea di base: con l'allineamento in
+       alto l'etichetta, più piccola, stava più su del valore. */
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label.uppercase(), color = Muted, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp).alignByBaseline())
+        Text(value, modifier = Modifier.weight(1f).alignByBaseline(), fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun TagButton(tag: Tag, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, shape = androidx.compose.ui.graphics.RectangleShape, border = BorderStroke(2.dp, Rule)) { Text("#${tag.name}") }
+    OutlinedButton(onClick = onClick, shape = ControlShape, border = BorderStroke(1.dp, Rule)) { Text("#${tag.name}") }
 }
 
 @Composable
@@ -919,16 +1336,17 @@ private fun SmallLink(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun ActionButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(52.dp), shape = androidx.compose.ui.graphics.RectangleShape, colors = ButtonDefaults.buttonColors(containerColor = Paper, contentColor = Ink)) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(48.dp), shape = ControlShape, colors = ButtonDefaults.buttonColors(containerColor = Paper, contentColor = Ink)) {
         Text(text, modifier = Modifier.weight(1f))
         Icon(icon, null)
     }
 }
 
-private fun priceText(price: Price?): String = when (price?.type) {
+internal fun priceText(price: Price?): String = when (price?.type) {
     "free" -> "Ingresso gratuito"
     "donation" -> price.notes ?: "Offerta libera"
     "ticket", "paid" -> when {
+        price.isPartial && price.min != null -> "${formatEuro(price.min)} · ${price.notes.orEmpty()}"
         price.min != null && price.max != null && price.min != price.max -> "${formatEuro(price.min)} – ${formatEuro(price.max)}"
         price.min != null -> formatEuro(price.min)
         price.max != null -> "Fino a ${formatEuro(price.max)}"
@@ -976,9 +1394,9 @@ private val shortFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITA
 private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ITALIAN)
 private fun parsed(value: String): OffsetDateTime? = runCatching { OffsetDateTime.parse(value) }.getOrNull()
 private fun fullDate(value: String): String = parsed(value)?.format(fullFormatter)?.replaceFirstChar { it.uppercase() } ?: value.take(10)
-private fun shortDate(value: String): String = parsed(value)?.format(shortFormatter)?.uppercase() ?: value.take(10)
+internal fun shortDate(value: String): String = parsed(value)?.format(shortFormatter)?.uppercase() ?: value.take(10)
 private fun clock(value: String): String = parsed(value)?.format(clockFormatter) ?: "--:--"
-private fun timeRange(event: Occurrence): String {
+internal fun timeRange(event: Occurrence): String {
     if (event.isAllDay) return "Tutto il giorno"
     val end = event.endsAt ?: event.effectiveEndsAt
     val prefix = "Dalle ${clock(event.startsAt)}"
@@ -991,7 +1409,7 @@ private fun addToCalendar(context: android.content.Context, detail: EventDetail,
         event = occurrence,
         title = detail.title,
         description = detail.description ?: detail.shortDescription,
-        location = detail.venue?.let { "${it.name}, ${address(it)}" } ?: detail.customLocation?.let { listOfNotNull(it.name, it.address, it.municipality).joinToString(", ") },
+        location = (occurrence.venue ?: detail.venue)?.let { "${it.name}, ${address(it)}" } ?: detail.customLocation?.let { listOfNotNull(it.name, it.address, it.municipality).joinToString(", ") },
         url = detail.url ?: "https://eventi.fabiodalez.it/eventi/${detail.slug}",
     )
 }
@@ -1024,4 +1442,29 @@ private fun dial(context: android.content.Context, phone: String) = openUrl(cont
 private fun directions(context: android.content.Context, lat: Double, lng: Double, label: String) {
     val encoded = URLEncoder.encode(label, StandardCharsets.UTF_8.toString())
     openUrl(context, "geo:$lat,$lng?q=$lat,$lng($encoded)")
+}
+
+/** L'avviso del locale in alto nella scheda: tipo, testo e «fino al …». */
+@Composable
+private fun VenueNoticeBox(notice: it.fabiodalez.incitta.data.VenueNotice) {
+    val kind = androidx.compose.ui.res.stringResource(when (notice.kind) {
+        "pause" -> it.fabiodalez.incitta.R.string.venue_notice_pause
+        "closure" -> it.fabiodalez.incitta.R.string.venue_notice_closure
+        "reopening" -> it.fabiodalez.incitta.R.string.venue_notice_reopening
+        else -> it.fabiodalez.incitta.R.string.venue_notice_info
+    })
+    val until = notice.untilDate()?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN))
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp).border(2.dp, Acid, ControlShape).padding(14.dp)) {
+        Text(
+            if (until != null) androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.venue_notice_heading_until, kind, until) else kind,
+            color = Acid,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Text(notice.body, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun VenueBadge(label: String) {
+    Text(label, modifier = Modifier.border(1.dp, Rule, ControlShape).padding(horizontal = 10.dp, vertical = 6.dp), color = Muted, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
 }

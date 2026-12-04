@@ -1,10 +1,18 @@
 <resources>
     <string name="ticket_booker">Chi prenota</string>
+    <!-- Come sul sito: con l'email non confermata al posto del modulo c'è l'invito a confermarla. -->
+    <string name="ticket_verify_required">Conferma il tuo indirizzo email per prenotare.</string>
     <string name="ticket_participants">Partecipanti</string>
     <string name="ticket_first_name">Nome</string>
     <string name="ticket_last_name">Cognome</string>
     <string name="ticket_optional">Facoltativo</string>
     <string name="ticket_required">Obbligatorio</string>
+    <string name="ticket_questions_title">Domande a chi prenota</string>
+    <string name="ticket_questions_hint">Le domande sono di chi organizza la data: le risposte le vede solo chi la gestisce.</string>
+    <string name="ticket_questions_choose">Scegli…</string>
+    <string name="ticket_questions_yes">Sì</string>
+    <string name="ticket_questions_no">No</string>
+    <string name="ticket_questions_yours">Le tue risposte</string>
     <string name="ticket_privacy_link">Leggi l’informativa privacy</string>
     <string name="ticket_privacy_acknowledgement">Ho letto l’informativa privacy. I dati saranno comunicati al locale per gestire prenotazione e ingresso. Non è un consenso marketing.</string>
     <string name="ticket_title">I MIEI BIGLIETTI</string>
@@ -33,7 +41,7 @@
     <string name="ticket_terms">Confermo i nominativi e accetto che siano comunicati al locale per gestire prenotazione e ingresso. Non è un consenso marketing.</string>
     <string name="ticket_confirm">CONFERMA PRENOTAZIONE GRATUITA</string>
     <string name="ticket_login">Accedi dal profilo per consultare i tuoi biglietti.</string>
-    <string name="ticket_empty">I biglietti prenotati appariranno qui. Salvare un evento in agenda non prenota un posto.</string>
+    <string name="ticket_empty">Non hai ancora biglietti. Salvare un evento in agenda non prenota un posto.</string>
     <string name="ticket_waiting">Sei in lista d’attesa: non è ancora un biglietto d’ingresso. Il gruppo sarà confermato quando ci saranno posti per tutti.</string>
     <string name="ticket_show_qr">MOSTRA QR</string>
     <string name="ticket_hide_qr">NASCONDI QR</string>
@@ -51,4 +59,16 @@
     <string name="ticket_used">Ingresso già effettuato</string>
     <string name="ticket_expired">Evento terminato</string>
     <string name="ticket_cancelled">Annullato</string>
+    <string name="ticket_wallet_add">AGGIUNGI A GOOGLE WALLET</string>
+    <string name="ticket_wallet_hint">Il pass porta lo stesso codice del QR. Se annulli la prenotazione, all’ingresso non vale più.</string>
+    <string name="ticket_wallet_unavailable">Per questo biglietto non c’è un pass da aggiungere.</string>
+    <string name="ticket_pass_band">inCittà · Biglietto</string>
+    <string name="ticket_pass_band_of">inCittà · Biglietto %1$d di %2$d</string>
+    <string name="ticket_pass_organizer">Organizza %1$s</string>
+    <string name="ticket_pass_date">Data</string>
+    <string name="ticket_pass_time">Ora</string>
+    <string name="ticket_pass_place">Luogo</string>
+    <string name="ticket_pass_holder">Intestatario</string>
+    <string name="ticket_pass_number">Biglietto n.</string>
+    <string name="ticket_pass_booking">Prenotazione #%1$d</string>
 </resources>

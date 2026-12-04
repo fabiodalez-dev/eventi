@@ -5,10 +5,9 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Enums\AdmissionStatus;
-use App\Http\Resources\V1\BookingResource;
 use App\Models\Booking;
 use App\Models\User;
-use Barryvdh\DomPDF\Facade\Pdf;
+use App\Services\Ticketing\TicketPdf;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -42,16 +41,28 @@ class BookingChanged extends Notification implements ShouldQueue
         $mail = (new MailMessage)->subject(__('ticketing.mail.'.$this->kind))
             ->line(__('ticketing.mail.'.$this->kind))
             ->line($booking?->occurrence?->event->title ?? __('ticketing.title'))
-            ->line(__('ticketing.mail.current_status'))
-            ->action(__('ticketing.title'), route('tickets.index'));
+            ->line(__('ticketing.mail.current_status'));
+
+        /* Una promozione senza scadenza scritta è una scadenza che nessuno
+           rispetta. La condizione guarda il dato e non il tipo di messaggio:
+           il riepilogo richiesto a mano parte come «confermata», e legandosi
+           al tipo diceva che il posto è confermato senza dire che va ancora
+           confermato entro un'ora precisa. */
+        if ($booking?->promotion_expires_at !== null) {
+            $mail->line(__('ticketing.mail.promotion_deadline', [
+                'scadenza' => $booking->promotion_expires_at->timezone($booking->occurrence?->event?->city->timezone ?? config('app.timezone'))->format('d/m/Y H:i'),
+            ]));
+        }
+
+        $mail->action(__('ticketing.title'), route('tickets.index'));
         // Render at send-time: cancelled, waiting and expired QR must never be attached.
         if ($booking && in_array($this->kind, ['confirmed', 'promoted', 'changed'], true)) {
             foreach ($booking->tickets as $ticket) {
                 if ($ticket->displayStatus() !== AdmissionStatus::Valid) {
                     continue;
                 }
-                $bytes = Pdf::loadView('ticketing.pdf', ['ticket' => $ticket, 'booking' => BookingResource::toArray($booking)])
-                    ->setOption('isRemoteEnabled', false)->output();
+                $ticket->setRelation('booking', $booking);
+                $bytes = app(TicketPdf::class)->render($ticket);
                 $mail->attachData($bytes, 'inCitta-ticket-'.$ticket->id.'.pdf', ['mime' => 'application/pdf']);
             }
         }

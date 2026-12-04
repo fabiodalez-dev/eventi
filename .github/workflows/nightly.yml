@@ -1,0 +1,277 @@
+name: Controlli notturni
+
+# Quello che non deve fermare un rilascio ma che qualcuno deve venire a sapere:
+# gli avvisi di sicurezza sotto la severità critica, la mutazione, la suite con
+# dati casuali diversi da quelli fissi di PR e main, e la misura del livello
+# massimo di PHPStan. Non è un controllo richiesto: quando qualcosa fallisce
+# apre (o aggiorna) una segnalazione, e la chiude da sé alla prima notte verde.
+on:
+  schedule:
+    # 03:17 UTC, fuori dall'ora piena in cui la coda dei runner è più lunga.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Base del seme di Faker da rifare (vuoto = una nuova)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+# Le action di terze parti sono pinnate al commit SHA, come in ci.yml.
+jobs:
+  audit:
+    name: Avvisi di sicurezza delle dipendenze
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45 # v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      # Tutte le severità e i pacchetti abbandonati: in PR e su main ferma solo
+      # la severità critica (docs/CI-CD.md). Bastano i file di lock.
+      - name: Dipendenze PHP
+        run: composer audit --locked --no-interaction
+
+      - name: Dipendenze JavaScript, inclusi gli strumenti di build
+        if: ${{ !cancelled() }}
+        run: npm audit
+
+  # Una misura, non un allarme: al livello massimo PHPStan conta oggi migliaia
+  # di errori, e un controllo che fallisce ogni notte per un motivo noto
+  # nasconderebbe gli altri. Il numero finisce nel riepilogo e il referto fra
+  # gli allegati; entrerà fra i controlli che aprono la segnalazione quando
+  # sarà a zero o avrà una soglia decisa.
+  analyse-max:
+    name: PHPStan al livello massimo (misura)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, gd, imagick, zip, bcmath, pdo_mysql, exif, sockets
+          coverage: none
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.composer/cache
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Analisi
+        run: |
+          mkdir -p storage/logs
+          set -o pipefail
+          composer analyse:max 2>&1 | tee storage/logs/phpstan-max.txt
+
+      - name: Riepilogo
+        if: ${{ !cancelled() }}
+        run: |
+          found=$(grep -Eo 'Found [0-9]+ errors?' storage/logs/phpstan-max.txt | tail -1 || true)
+          echo "PHPStan al livello massimo: ${found:-nessun errore riportato}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Referto
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phpstan-max
+          path: storage/logs/phpstan-max.txt
+          retention-days: 14
+
+  mutation:
+    name: Mutazione
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, gd, imagick, zip, bcmath, pdo_mysql, exif, sockets
+          coverage: pcov
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.composer/cache
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      # Alcuni test Unit avviano l'applicazione (senza toccare il database).
+      - name: Prepara ambiente
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Infection sul perimetro di composer mutation
+        run: composer mutation
+
+      - name: Referti
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: infection
+          path: storage/logs/infection*
+          retention-days: 14
+          if-no-files-found: warn
+
+  # La stessa suite degli shard di ci.yml (tenere allineati i passi), ma con
+  # una base del seme diversa ogni notte: è il modo per trovare le collisioni
+  # che i dati fissi di PR e main non incontrano mai. La base è il numero di
+  # questa esecuzione, uguale per i tre shard: per rifare un fallimento,
+  # `TEST_FAKER_SEED=<base> vendor/bin/pest <file>` in locale, oppure questo
+  # workflow a mano con la base nel campo «seed».
+  random-seed:
+    name: Test con seme casuale (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: eventi_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: shivammathur/setup-php@b604ade2a87db23f8871b7182e69ec5e75effb45 # v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, gd, imagick, zip, bcmath, pdo_mysql, exif
+          coverage: none
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.composer/cache
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Installa AVIF e client MariaDB dalle sorgenti Ubuntu
+        run: |
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update -qq
+          sudo apt-get "${ubuntu_sources[@]}" install -y --no-install-recommends libheif1 libheif-plugin-aomenc mariadb-client
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Prepara ambiente
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Pest con la base del seme di questa notte
+        run: |
+          echo "Base del seme di Faker: $TEST_FAKER_SEED" | tee -a "$GITHUB_STEP_SUMMARY"
+          ./vendor/bin/pest --ci --shard=${{ matrix.shard }}/3 --parallel --processes=4 --log-junit storage/logs/junit.xml
+        env:
+          TEST_FAKER_SEED: ${{ inputs.seed || github.run_id }}
+          TEST_FAKER_SEED_LOG: ${{ runner.temp }}/faker-seeds.txt
+          DB_CONNECTION: mariadb
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: eventi_test
+          DB_USERNAME: root
+          DB_PASSWORD: root
+
+      - name: Semi dei test falliti
+        if: failure()
+        run: cat "$RUNNER_TEMP/faker-seeds.txt" 2>/dev/null || echo "Nessun test fallito ha registrato il suo seme."
+
+      - name: Referto dei test
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pest-random-seed-${{ matrix.shard }}
+          path: storage/logs/junit.xml
+          retention-days: 14
+
+  # L'unico job che scrive, e scrive solo segnalazioni. Una segnalazione per
+  # volta: se quella della notte prima è ancora aperta ci aggiunge un commento,
+  # e la chiude quando i controlli tornano verdi. `analyse-max` non c'è di
+  # proposito (vedi sopra).
+  report:
+    name: Segnala l'esito
+    needs: [audit, mutation, random-seed]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Apri, aggiorna o chiudi la segnalazione
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          AUDIT: ${{ needs.audit.result }}
+          MUTATION: ${{ needs.mutation.result }}
+          RANDOM_SEED: ${{ needs.random-seed.result }}
+          SEED: ${{ inputs.seed || github.run_id }}
+        run: |
+          set -euo pipefail
+          title='Controlli notturni falliti'
+
+          failed=()
+          [ "$AUDIT" = success ] || failed+=("Avvisi di sicurezza delle dipendenze PHP o JavaScript ($AUDIT)")
+          [ "$MUTATION" = success ] || failed+=("Mutazione ($MUTATION)")
+          [ "$RANDOM_SEED" = success ] || failed+=("Test con seme casuale ($RANDOM_SEED): per rifarli, TEST_FAKER_SEED=$SEED vendor/bin/pest <file del test>")
+
+          # Solo le segnalazioni aperte da questo workflow: il titolo da solo
+          # non basta, in un repository pubblico chiunque può usarlo.
+          number=$(gh issue list --state open --limit 200 --json number,title,author \
+            --jq "[.[] | select(.title == \"$title\" and (.author.login == \"app/github-actions\" or .author.login == \"github-actions[bot]\" or .author.login == \"github-actions\"))][0].number // empty")
+
+          if [ "${#failed[@]}" -eq 0 ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "I controlli notturni sono tornati verdi: $RUN_URL"
+            fi
+            exit 0
+          fi
+
+          body=$(
+            printf 'Il giro notturno del %s ha trovato:\n\n' "$(date -u +%F)"
+            printf -- '- %s\n' "${failed[@]}"
+            printf '\nDettagli e referti: %s\n\n' "$RUN_URL"
+            printf 'Non ferma i rilasci: in PR e su main resta bloccante solo la severità critica (docs/CI-CD.md).\n'
+          )
+
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

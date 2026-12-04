@@ -11,7 +11,8 @@ use Illuminate\Validation\ValidationException;
 require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (! $app->environment('testing')) {
+$database = (string) config('database.connections.'.config('database.default').'.database');
+if (! $app->environment('testing') || ! preg_match('/(?:^|_)test(?:_|$)/', $database)) {
     exit(2);
 }
 Notification::fake();

@@ -42,6 +42,8 @@ return [
     'different' => ':attribute e :other devono essere diversi.',
     'digits' => ':attribute deve essere di :digits cifre.',
     'digits_between' => ':attribute deve avere fra :min e :max cifre.',
+    'dimensions' => ':attribute ha dimensioni non ammesse.',
+    'distinct' => ':attribute contiene un valore ripetuto.',
     'email' => ':attribute non è un indirizzo email valido.',
     'ends_with' => ':attribute deve terminare con uno di questi valori: :values.',
     'exists' => ':attribute selezionato non è valido.',
@@ -100,6 +102,7 @@ return [
     'regex' => 'Il formato di :attribute non è valido.',
     'required' => ':attribute è obbligatorio.',
     'required_if' => ':attribute è obbligatorio quando :other vale :value.',
+    'required_if_accepted' => ':attribute è obbligatorio quando :other è attivo.',
     'required_with' => ':attribute è obbligatorio quando :values è presente.',
     'required_without' => ':attribute è obbligatorio quando :values non è presente.',
     'same' => ':attribute e :other devono coincidere.',
@@ -129,6 +132,7 @@ return [
             'unsupported' => 'Formato non riconosciuto. Sono ammessi: :formats.',
             'extension_mismatch' => 'Il file si presenta come «:declared» ma è un «:real»: rinominalo con l\'estensione giusta.',
             'too_small' => 'L\'immagine è troppo piccola: servono almeno :width×:height pixel.',
+            'too_many_pixels' => 'L\'immagine ha troppi pixel: il massimo è :megapixels megapixel. Ridimensionala prima di caricarla.',
         ],
 
         /*
@@ -177,6 +181,17 @@ return [
         'turnstile' => [
             'missing' => 'Completa la verifica antispam prima di inviare.',
             'failed' => 'La verifica antispam non è riuscita: ricaricala e riprova.',
+        ],
+
+        /*
+         * I giorni della proposta della sera. Togliere l'ultima spunta è un
+         * gesto ambiguo — «non voglio più questo giorno» o «non la voglio
+         * più»? — e il messaggio offre la seconda lettura invece di
+         * sceglierla al posto di chi scrive.
+         */
+        'tonight_days' => [
+            'required_if_accepted' => 'Scegli almeno un giorno, oppure spegni la proposta della sera.',
+            'min' => 'Scegli almeno un giorno, oppure spegni la proposta della sera.',
         ],
     ],
 

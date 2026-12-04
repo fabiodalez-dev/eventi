@@ -16,6 +16,13 @@ declare(strict_types=1);
  */
 return [
 
+    'navigation' => [
+        'analytics' => 'Statistiche',
+        'community' => 'Community',
+        'profile' => 'Il mio profilo',
+        'tickets' => 'Biglietti e partecipanti',
+    ],
+
     'dashboard' => [
         'title' => 'Riepilogo',
         'subheading' => 'Come vanno i tuoi eventi.',
@@ -23,9 +30,28 @@ return [
         'today_hint' => 'Date in programma nella giornata di oggi.',
         'upcoming' => 'Prossimi',
         'upcoming_hint' => 'Date da oggi in avanti.',
-        'views' => 'Visualizzazioni',
-        'views_hint' => 'Negli ultimi :days giorni.',
         'today_schedule' => 'In programma oggi',
+        'today_schedule_description' => 'Le serate di oggi, con quello che serve a portata di mano.',
+        'drafts' => 'Bozze',
+        'drafts_hint' => 'Eventi da completare o pubblicare.',
+        'summary' => 'Il tuo cartellone',
+        'summary_description' => 'Quante serate hai oggi, quante in arrivo e cosa resta da pubblicare.',
+        'upcoming_heading' => 'Prossimi eventi',
+        'upcoming_description' => 'Le prossime date in cartellone. Tocca un evento per modificarlo, vederne le statistiche, preparare le grafiche o sponsorizzarlo.',
+        'upcoming_empty' => 'Nessuna data in arrivo',
+        'upcoming_empty_body' => 'Crea un evento: bastano titolo, data, categoria e prezzo, il resto si aggiunge quando vuoi.',
+        'all_events' => 'Tutti i tuoi eventi',
+        'recent_views' => 'Ultime visite',
+        'recent_views_description' => 'Le schede più aperte negli ultimi :days giorni.',
+        'views_count' => '{1} :count visita|[2,*] :count visite',
+        'open_statistics' => 'Apri le statistiche',
+        'shortcuts' => 'Vai a',
+        'shortcuts_description' => 'Tutte le pagine del pannello, a un tocco.',
+        'group_events' => 'Eventi',
+        'group_audience' => 'Pubblico e numeri',
+        'group_venue' => 'Il tuo locale',
+        'group_organizer' => 'La tua organizzazione',
+        'event_actions' => 'Azioni per :title',
     ],
 
     'resources' => [
@@ -79,6 +105,7 @@ return [
         'external_link_label' => 'Che link è',
         'external_link_url' => 'Indirizzo',
         'status' => 'Stato',
+        'rejection_reason' => 'Motivo del rifiuto',
         'occurrence_status' => 'Stato della data',
         'artist' => 'Nome',
         'artist_role' => 'Come si esibisce',
@@ -129,7 +156,7 @@ return [
 
     'hints' => [
         'poster' => 'La locandina è la prima cosa che si vede. Va bene anche la foto scattata al volantino.',
-        'ends_at' => 'Solo se la sai. Altrimenti la calcoliamo dalla categoria.',
+        'ends_at' => 'Solo se la sai. Altrimenti la durata si calcola dalla categoria.',
         'tags' => 'Facoltativi: aiutano a farti trovare da chi cerca un genere preciso.',
         'price_max' => 'Solo se il prezzo cambia (per esempio in prevendita e alla porta).',
         'ticket_url' => 'Dove si comprano i biglietti online, se ci sono.',
@@ -141,10 +168,10 @@ return [
         'ticket_tiers' => 'Vale per tutte le date di questo evento. Puoi segnare esaurito un solo settore: la serata resta in vendita.',
         'tier_price' => 'Vuoto se il prezzo non c\'è ancora. Zero vuol dire ingresso libero.',
         'occurrence_capacity' => 'Solo se questa sera i posti sono diversi dal solito.',
-        'occurrence_capacity_left' => 'Quanti ne restano: lo mostriamo sulla card.',
+        'occurrence_capacity_left' => 'Quanti ne restano: il numero compare sulla card.',
         'occurrence_highlight' => 'Due parole in evidenza: «Ultimi posti», «Nuova data».',
         'zone' => 'Il quartiere. In città la gente cerca così, il comune è lo stesso per tutti.',
-        'venue_name' => 'Il nome lo cambia la redazione: scrivici se è sbagliato.',
+        'venue_name' => 'Il nome lo cambia la redazione: scrivimi se è sbagliato.',
         'capacity' => 'Quante persone entrano. Serve a dire quanti posti restano su una serata.',
     ],
 
@@ -177,9 +204,9 @@ return [
         'add_ticket_tier' => 'Aggiungi una fascia',
         'add_opening_hours' => 'Aggiungi un orario',
         'sold_out_next' => 'Tutto esaurito',
-        'sold_out_next_confirm' => 'Segniamo esaurita la prossima data: :date. Puoi rimetterla in vendita quando vuoi.',
+        'sold_out_next_confirm' => 'La prossima data, :date, diventa esaurita. Puoi rimetterla in vendita quando vuoi.',
         'available_next' => 'Ci sono ancora posti',
-        'available_next_confirm' => 'Rimettiamo in vendita la prossima data: :date.',
+        'available_next_confirm' => 'La prossima data, :date, torna in vendita.',
         'save_venue' => 'Salva',
     ],
 
@@ -203,18 +230,7 @@ return [
 
     'wizard' => [
         'title' => 'Nuovo evento',
-        'shortcuts' => 'Scorciatoie',
         'finish' => 'Pubblica',
-        'step_poster' => 'Locandina',
-        'step_poster_hint' => 'La foto e il nome della serata.',
-        'step_when' => 'Quando',
-        'step_when_hint' => 'Giorno e ora.',
-        'step_category' => 'Genere',
-        'step_category_hint' => 'Serve a farti trovare.',
-        'step_price' => 'Prezzo',
-        'step_price_hint' => 'Anche solo "gratis".',
-        'step_details' => 'Dettagli',
-        'step_details_hint' => 'Facoltativi: puoi pubblicare senza.',
     ],
 
     'shortcuts' => [
@@ -226,14 +242,14 @@ return [
 
     'recurrence' => [
         'toggle' => 'Si ripete',
-        'toggle_hint' => 'Per le serate fisse: la creiamo una volta e la mettiamo in calendario per tutte le date.',
+        'toggle_hint' => 'Per le serate fisse: la crei una volta e va in calendario per tutte le date.',
         'heading' => 'Ripeti questo evento',
-        'description' => 'Le date le mettiamo in calendario noi, fino alla data che indichi.',
+        'description' => 'Le date vanno in calendario da sole, fino al giorno che indichi.',
         'current' => 'Adesso si ripete :rule. Puoi cambiare la regola qui sotto.',
         'submit' => 'Metti in calendario',
         'frequency' => 'Ogni quanto',
         'weekdays' => 'In quali giorni',
-        'weekdays_hint' => 'Se non scegli nulla, usiamo il giorno della prima data.',
+        'weekdays_hint' => 'Se non scegli nulla, vale il giorno della prima data.',
         'until' => 'Fino al',
         'until_hint' => 'Lascia vuoto per andare avanti a tempo indeterminato.',
         'summary' => ':frequency il :days',
@@ -256,10 +272,36 @@ return [
         'invite_description' => 'Riceverà un’email con il collegamento per entrare. Potrà gestire gli eventi, non i dati del locale.',
         'invite_submit' => 'Manda l’invito',
         'invited' => 'Invito inviato',
-        'invited_body' => 'Abbiamo scritto a :email.',
+        'invited_body' => 'L’invito è partito verso :email.',
+        'invite_limit' => 'Hai mandato molti inviti di seguito. Riprova più tardi.',
+        'already_member' => 'Questa persona è già fra chi gestisce il locale.',
         'remove' => 'Rimuovi',
         'remove_confirm' => 'Non potrà più pubblicare eventi per questo locale. Gli eventi già inseriti restano.',
         'removed' => 'Collaboratore rimosso',
+        'already_invited' => 'C’è già un invito in attesa per questo indirizzo: puoi reinviarlo dall’elenco.',
+        'pending_name' => 'Invito in attesa',
+        'invited_on' => 'Invitato il',
+        'resend' => 'Reinvia l’invito',
+        'resend_confirm' => 'Parte un nuovo messaggio con un collegamento valido altri :days giorni; quello di prima smette di funzionare.',
+        'resent' => 'Invito reinviato',
+        'withdraw' => 'Ritira l’invito',
+        'withdraw_confirm' => 'Il collegamento già spedito smetterà di funzionare. Potrai invitare di nuovo questo indirizzo quando vuoi.',
+        'withdrawn' => 'Invito ritirato',
+    ],
+
+    'access' => [
+        'title' => 'Il tuo accesso',
+        'menu' => 'Il tuo accesso a questo locale',
+        'lead' => 'Gestisci :venue come :role.',
+        'leave' => 'Lascia il locale',
+        'leave_confirm' => 'Non vedrai più il pannello di :venue e non riceverai più le sue email. Gli eventi che hai inserito restano. Per tornare servirà un nuovo invito.',
+        'left' => 'Hai lasciato :venue',
+        'last_owner' => 'Sei l’unico referente di questo locale: prima di lasciarlo scrivi alla redazione, che deciderà a chi passarlo.',
+    ],
+
+    'organizer_invitation' => [
+        'subject' => ':organizer su :product: il tuo pannello è pronto',
+        'intro' => 'La redazione ha accolto la richiesta per :organizer. Da :product puoi proporre le date dei tuoi eventi, in qualunque locale della città.',
     ],
 
     'invitation' => [
@@ -270,13 +312,46 @@ return [
         'password_action' => 'Scegli la password',
         'ignore' => 'Se non ti aspettavi questo messaggio, puoi ignorarlo.',
         'open_action' => 'Apri il pannello',
+        'invite_intro' => 'Ti hanno invitato a pubblicare gli eventi di :venue su :product, come :role.',
+        'accept_hint' => 'Entra con il tuo account e accetta: finché non lo fai non vedi il pannello, non ricevi le email del locale e il locale non vede il tuo nome. Il collegamento vale :days giorni.',
+        'accept_action' => 'Accetta l’invito',
+        // Nella casella e nella push (Q3): il collegamento firmato resta solo nell'email.
+        'app_answer_hint' => 'Per rispondere apri il collegamento nell’email, oppure «I tuoi inviti» nell’app.',
+        'app_answer_action' => 'Accedi per rispondere',
+        'decline_action' => 'Rifiuta',
+        'decline_hint' => 'Dalla stessa pagina puoi anche rifiutare. Se non ti aspettavi questo messaggio, ignoralo: senza una tua risposta non cambia niente.',
+        'password_accept_hint' => 'Scegli una password per accettare ed entrare: il collegamento vale un’ora, e se scade basta usare «password dimenticata» con questo indirizzo.',
+        'page_title' => 'Invito in un locale',
+        'page_lead' => 'Ti hanno invitato a gestire :venue come :role.',
+        'page_consequences' => 'Se accetti entri nel pannello del locale, ricevi le sue email (per esempio i nuovi commenti) e chi lo gestisce vede il tuo nome. Potrai lasciarlo quando vuoi.',
+        'declined' => 'Hai rifiutato l’invito di :venue.',
+        'accepted' => 'Hai accettato: adesso gestisci :venue.',
+        'invalid' => 'Questo collegamento non è valido. Aprilo di nuovo dal messaggio, senza modificarlo.',
+        'expired' => 'Questo invito è scaduto. Chiedi a chi te l’ha mandato di reinviarlo.',
+        'wrong_account' => 'Questo invito è per un altro account (:email). Esci ed entra con quell’indirizzo, poi apri di nuovo il collegamento.',
+        'gone' => 'Questo invito non è più valido: è stato ritirato, sostituito da uno più recente o già usato.',
+    ],
+
+    'notices' => [
+        'action' => 'Avvisa chi ti segue',
+        'heading' => 'Un avviso a chi segue il locale',
+        'description' => 'Arriva una volta sola a chi segue il locale con le notifiche accese e compare sulla scheda pubblica fino alla data indicata (o per un mese). Uno ogni :days giorni.',
+        'kind' => 'Tipo di avviso',
+        'body' => 'Testo',
+        'body_hint' => 'Breve e concreto: «Chiusi per ferie dal 10 al 24 agosto, si riapre il 25».',
+        'until' => 'Valido fino al',
+        'until_hint' => 'Facoltativo. Dopo questa data l’avviso sparisce dalla scheda.',
+        'submit' => 'Pubblica l’avviso',
+        'published' => 'Avviso pubblicato: in arrivo a :count persone.',
+        'too_soon' => 'Hai già pubblicato un avviso negli ultimi :days giorni. Aspetta prima di inviarne un altro.',
+        'last' => 'Ultimo avviso: :date (:kind).',
     ],
 
     'notifications' => [
         'published' => 'Evento pubblicato',
         'published_body' => 'È online: chi cerca cosa fare in città lo vede.',
         'sent_to_review' => 'Evento inviato alla redazione',
-        'sent_to_review_body' => 'Lo controlliamo e lo pubblichiamo noi. Ti avvisiamo appena è online.',
+        'sent_to_review_body' => 'La redazione lo controlla e lo pubblica: ti arriva un avviso appena è online.',
         'duplicated' => 'Copia creata',
         'duplicated_body' => 'Cambia data e ora, poi pubblica.',
         'dates_created' => 'Aggiunta :count data|Aggiunte :count date',
@@ -296,10 +371,17 @@ return [
             'heading' => 'Indirizzo del calendario',
             'help' => 'Serve il collegamento in formato iCal (finisce per .ics). In Google Calendar lo trovi in Impostazioni del calendario, sezione «Integra calendario»: usa l\'indirizzo pubblico se il calendario e pubblico, altrimenti l\'indirizzo segreto in formato iCal.',
             'url' => 'Collegamento al calendario',
-            'url_help' => 'Incolla qui l\'indirizzo. Lo leggiamo ogni ora e teniamo aggiornate le tue date.',
+            'url_help' => 'Incolla qui l\'indirizzo. Viene letto ogni ora e le tue date restano aggiornate.',
             'exclude' => 'Parole che tengono fuori una data',
             'exclude_help' => 'Le date il cui titolo contiene una di queste parole non vengono pubblicate. Servono a lasciare fuori le voci interne del tuo calendario, come le riunioni o le chiusure.',
             'exclude_placeholder' => 'Aggiungi una parola',
+            'type' => 'Che cosa colleghi',
+            'type_ics' => 'Un calendario (ICS)',
+            'type_csv' => 'Un foglio di date (CSV)',
+            'csv_help' => 'Un foglio con una riga per data e le intestazioni nella prima riga: titolo, data (o inizio), ora, fine, descrizione, link, luogo, id. Puoi incollare l\'indirizzo di un Google Sheet «pubblicato come CSV» oppure caricare il file.',
+            'file' => 'Oppure carica il file CSV',
+            'file_help' => 'Un file caricato si legge una volta; per tenerlo aggiornato ricaricalo, o usa un indirizzo.',
+            'url_or_file' => 'Serve un indirizzo oppure un file.',
         ],
 
         'preview_required' => 'Guarda prima l\'anteprima: le date che vedi sono esattamente quelle che verranno pubblicate.',
@@ -341,5 +423,114 @@ return [
             'resumed' => 'Collegamento riattivato.',
             'disconnected' => 'Calendario scollegato.',
         ],
+    ],
+
+    'same_night' => [
+        'title' => 'Stessa sera in zona',
+        'hint' => 'Date già pubblicate da altri, entro :km km, che si sovrappongono a questo orario. È solo un avviso: la sera la scegli tu.',
+        'distance' => 'a :m m',
+        'same_category' => 'stessa categoria (:category)',
+    ],
+    'closures' => [
+        'title' => 'Chiusure straordinarie e ferie',
+        'hint' => 'Giorni in cui il locale resta chiuso anche se l’orario direbbe aperto. Sul sito e nell’app compare «Chiuso fino al…» e chi crea una data in quei giorni riceve un avviso. Le chiusure finite si tolgono da sole.',
+        'add' => 'Aggiungi una chiusura', 'from' => 'Dal', 'to' => 'Al (compreso)', 'note' => 'Nota per il pubblico', 'note_placeholder' => 'Per esempio: ferie estive',
+        'warning' => 'Il locale risulta chiuso quel giorno',
+        'warning_body' => 'Chiusura dal :from al :to:note. Puoi salvare lo stesso, ma controlla la data o le chiusure del locale.',
+    ],
+
+    /*
+     * L'elenco degli eventi in `/gestione` e `/organizza`: una card per
+     * evento, con la locandina, la data che conta e lo stato in italiano.
+     */
+    /*
+     * Il modulo rapido dell'evento: un blocco essenziale, tutto il resto in
+     * sezioni facoltative chiuse.
+     */
+    'quick' => [
+        'essentials' => 'L’essenziale',
+        'essentials_hint' => 'Bastano questi campi per pubblicare. Tutto il resto è facoltativo e si aggiunge anche dopo.',
+        'edit_essentials_hint' => 'Le date si cambiano più in basso, nella sezione «Date».',
+        'when' => 'Quando',
+        'facebook' => 'Hai già l’evento su Facebook?',
+        'facebook_hint' => 'Incolla il link: titolo, data, locandina e descrizione si compilano da soli, poi controlli e pubblichi.',
+        'more' => 'Altri dettagli',
+        'more_hint' => 'Orario di fine, tag, biglietti online e link: facoltativi.',
+        'where' => 'Si tiene altrove?',
+        'publishing' => 'Pubblicazione',
+        'preview' => 'Anteprima',
+        'preview_hint' => 'Così compare negli elenchi del sito.',
+        'preview_untitled' => 'Titolo dell’evento',
+        'preview_no_date' => 'Scegli giorno e ora',
+        'preview_free' => 'Ingresso libero',
+        'save_draft' => 'Salva come bozza',
+        'draft_saved' => 'Bozza salvata',
+        'draft_saved_body' => 'La trovi fra le bozze dei tuoi eventi. Per pubblicarla completa data e categoria e premi «Pubblica».',
+        'draft_needs_title' => 'Scrivi almeno il titolo per salvare la bozza.',
+        'tickets_hint' => 'Prenotazioni e biglietti di inCittà per le singole date.',
+        'other_sections_hint' => 'Facoltativo: aprilo solo se ti serve.',
+    ],
+
+    /*
+     * I collegamenti di un evento verso le altre pagine del pannello: dalla
+     * scheda, dalla riga dell'elenco e dal riepilogo.
+     */
+    'event_links' => [
+        'edit' => 'Modifica',
+        'view' => 'Apri la scheda',
+        'statistics' => 'Statistiche',
+        'social' => 'Grafiche social',
+        'sponsor' => 'Sponsorizza',
+        'tickets' => 'Biglietteria',
+        'site' => 'Vedi sul sito',
+        'heading' => 'Cosa puoi fare',
+    ],
+
+    'event_list' => [
+        'next' => 'Prossima data: :date',
+        'last' => 'Ultima data: :date',
+        'past' => 'Passato',
+        'venue' => 'Locale principale',
+        'timing' => 'Quali eventi',
+        'all' => 'Tutti',
+        'upcoming' => 'Prossimi',
+        'past_plural' => 'Passati',
+        'drafts' => 'Bozze',
+        'more_actions' => 'Altre azioni',
+        'empty' => 'Nessun evento da mostrare',
+    ],
+
+    /*
+     * La scheda di un evento nel pannello, in sola lettura: card impilate a
+     * tutta larghezza, una per argomento.
+     */
+    'event_view' => [
+        'hint' => 'Questa è la scheda in sola lettura. Per cambiare testi, locandina o una singola serata usa «Modifica».',
+        'poster_alt' => 'Locandina di :title',
+        'no_poster' => 'Nessuna locandina',
+        'next_date' => 'Prossima data',
+        'last_date' => 'Ultima data',
+        'no_dates' => 'Ancora nessuna data',
+        'statistics' => 'Statistiche',
+        'info' => 'Informazioni',
+        'info_description' => 'Quello che si legge sulla scheda pubblica.',
+        'tags' => 'Tag',
+        'price_range' => 'Prezzo',
+        'price_from_to' => 'da :min a :max €',
+        'price_from' => 'da :min €',
+        'price_up_to' => 'fino a :max €',
+        'description' => 'Descrizione',
+        'no_description' => 'La descrizione è vuota: aggiungila da «Modifica», è la prima cosa che legge chi apre la scheda.',
+        'dates' => 'Serate',
+        'dates_description' => '{0} Nessuna serata inserita.|{1} Una serata.|[2,*] :count serate.',
+        'upcoming_dates' => 'In programma',
+        'past_dates' => 'Già passate',
+        'past_date' => 'Passata',
+        'ends' => 'fino alle :time',
+        'ends_other_day' => 'fino al :date',
+        'doors' => 'Porte alle :time',
+        'capacity' => 'Posti liberi: :left su :total',
+        'capacity_total' => 'Capienza: :total',
+        'lineup' => 'Programma: :names',
     ],
 ];

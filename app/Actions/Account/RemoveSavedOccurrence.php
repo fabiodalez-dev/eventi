@@ -15,6 +15,10 @@ use App\Models\User;
  * invio previsto sia visibile e verificabile **in anticipo**, e un promemoria
  * per una data che non si segue più sarebbe un invio previsto che nessuno ha
  * chiesto. Le righe già inviate restano: sono cronaca, non programma.
+ *
+ * Come il salvataggio (`SaveOccurrences`), non tocca `ContentVersion`: il
+ * conteggio degli interessati nelle pagine in cache degli ospiti si aggiorna
+ * alla scadenza, non a ogni clic.
  */
 final class RemoveSavedOccurrence
 {

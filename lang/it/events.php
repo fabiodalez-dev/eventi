@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'interested' => '{1} :count persona interessata|[0,*] :count persone interessate',
 
     'title' => 'Eventi',
     'one' => 'evento',
@@ -106,10 +107,16 @@ return [
     ],
 
     'detail' => [
+        'gallery' => 'Foto',
+        'gallery_alt' => ':title, foto :number',
+        'video' => 'Video',
+        'video_play' => 'Guarda il video',
+        'video_notice' => 'Il lettore si carica da :provider solo quando premi: fino ad allora nessun dato viene inviato.',
+        'video_open' => 'Apri su :provider',
+        'with' => 'con',
         'when' => 'Quando',
         'where' => 'Dove',
         'price' => 'Prezzo',
-        'all_dates' => 'Tutte le date',
         'doors_at' => 'Apertura porte alle :time',
         'lineup' => 'In programma',
         'tags' => 'Tag',
@@ -123,6 +130,8 @@ return [
         'source_venue' => 'Dati confermati dal locale',
         'source_editorial' => 'Verificato dalla redazione',
         'finished' => 'Questo evento è già stato: qui sotto trovi le date passate.',
+        'date_past' => 'Questa data è passata, ma l\'evento continua.',
+        'next_date' => 'La prossima è :date',
         'age' => 'Età',
         'place_kind' => 'Tipo di spazio',
         'external_links' => 'Link utili',
@@ -217,7 +226,17 @@ return [
 
     'submit' => [
         'title' => 'Proponi un evento',
-        'lead' => 'Segnalaci cosa succede: la redazione controlla e pubblica.',
+        'lead' => 'Segnalami cosa succede: la redazione controlla e pubblica.',
     ],
 
+    'edition_alert' => [
+        'subscribe' => 'Avvisami alla prossima edizione',
+        'lead' => 'Questo evento non ha altre date in programma.',
+        'active' => 'Avviso attivo: ti scrivo quando torna.',
+        'cancel' => 'Annulla l’avviso',
+        'login' => 'Accedi per essere avvisato della prossima edizione',
+        'stored' => 'Ti avviso quando torna.',
+        'removed' => 'Avviso annullato.',
+        'not_offered' => 'Questo evento ha ancora date in programma: puoi seguirlo o salvarle.',
+    ],
 ];

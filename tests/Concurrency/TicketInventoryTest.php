@@ -2,11 +2,13 @@
 
 use App\Models\AdmissionTicket;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
-uses(TestCase::class, DatabaseMigrations::class);
+/* Le tabelle si svuotano fra un test e l'altro invece di ricreare lo schema:
+   i processi lanciati devono vedere righe vere, fuori da ogni transazione. */
+uses(TestCase::class, DatabaseTruncation::class);
 
 it('serialises different request keys from the same account without duplicate bookings', function (): void {
     $date = occurrenceAt(testCity(), testCategory(), now()->addDay()->format('Y-m-d H:i:s'), null, ['booking_enabled' => true, 'booking_capacity' => null]);
@@ -14,9 +16,7 @@ it('serialises different request keys from the same account without duplicate bo
     $user = User::factory()->create();
     $processes = [];
     foreach (range(1, 4) as $attempt) {
-        $process = new Process([PHP_BINARY, base_path('tests/Support/reserve-concurrently.php'), (string) $user->id, (string) $date->id], base_path(), [
-            'APP_ENV' => 'testing', 'DB_DATABASE' => config('database.connections.mysql.database'),
-        ]);
+        $process = new Process([PHP_BINARY, base_path('tests/Support/reserve-concurrently.php'), (string) $user->id, (string) $date->id], base_path(), concurrencyWorkerEnvironment());
         $process->start();
         $processes[] = $process;
     }
@@ -35,9 +35,7 @@ it('serialises four real database connections competing for the last seat', func
     $date->event->venue->update(['ticketing_enabled' => true]);
     $processes = [];
     foreach (User::factory()->count(4)->create() as $user) {
-        $process = new Process([PHP_BINARY, base_path('tests/Support/reserve-concurrently.php'), (string) $user->id, (string) $date->id], base_path(), [
-            'APP_ENV' => 'testing', 'DB_DATABASE' => config('database.connections.mysql.database'),
-        ]);
+        $process = new Process([PHP_BINARY, base_path('tests/Support/reserve-concurrently.php'), (string) $user->id, (string) $date->id], base_path(), concurrencyWorkerEnvironment());
         $process->start();
         $processes[] = $process;
     }

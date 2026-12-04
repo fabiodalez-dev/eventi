@@ -6,14 +6,16 @@ namespace App\Filament\Venue\Pages;
 
 use App\Enums\ImportRunStatus;
 use App\Enums\ImportSourceType;
-use App\Filament\Support\ImportPreviewRows;
 use App\Filament\Venue\Support\CurrentVenue;
-use App\Jobs\Import\ImportSourceJob;
 use App\Models\ImportSource;
-use App\Services\Import\ImportRunner;
+use App\Services\Import\CsvImportDriver;
 use App\Services\Import\ImportUrlGuard;
+use App\Services\Import\VenueCalendarImport;
+use App\Support\Import\ImportPreviewRows;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -24,6 +26,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
+use Livewire\Attributes\Locked;
 use Throwable;
 
 /**
@@ -42,6 +45,9 @@ use Throwable;
  * Insieme al filtro delle parole escluse è ciò che tiene fuori le voci interne
  * — «riunione staff», «chiuso per ferie» — che in un calendario di lavoro
  * convivono con i concerti.
+ *
+ * Le regole (collegare, leggere, sospendere, scollegare, dove va il file
+ * caricato) stanno in `VenueCalendarImport`, che usa anche l'API dell'app.
  */
 class CalendarImport extends Page implements HasForms
 {
@@ -49,7 +55,7 @@ class CalendarImport extends Page implements HasForms
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCalendarDays;
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     protected static ?string $slug = 'calendario';
 
@@ -67,6 +73,7 @@ class CalendarImport extends Page implements HasForms
 
     public ?string $previewError = null;
 
+    #[Locked]
     public bool $previewed = false;
 
     public static function getNavigationLabel(): string
@@ -91,14 +98,7 @@ class CalendarImport extends Page implements HasForms
 
     public function mount(): void
     {
-        $source = $this->source();
-
-        $this->getForm('form')?->fill([
-            'url' => $source?->url,
-            'exclude_keywords' => $source !== null
-                ? $source->mapping['exclude_keywords'] ?? config('import.exclude_keywords')
-                : config('import.exclude_keywords'),
-        ]);
+        $this->getForm('form')?->fill(app(VenueCalendarImport::class)->formDefaults($this->source()));
     }
 
     /**
@@ -110,11 +110,7 @@ class CalendarImport extends Page implements HasForms
      */
     public function source(): ?ImportSource
     {
-        return ImportSource::query()
-            ->where('venue_id', CurrentVenue::get()->getKey())
-            ->where('type', ImportSourceType::Ics->value)
-            ->latest('id')
-            ->first();
+        return app(VenueCalendarImport::class)->source(CurrentVenue::get());
     }
 
     public function form(Schema $schema): Schema
@@ -124,11 +120,27 @@ class CalendarImport extends Page implements HasForms
                 Section::make(__('manage.calendar.form.heading'))
                     ->description(__('manage.calendar.form.help'))
                     ->schema([
+                        Radio::make('type')
+                            ->label(__('manage.calendar.form.type'))
+                            ->options([
+                                ImportSourceType::Ics->value => __('manage.calendar.form.type_ics'),
+                                ImportSourceType::Csv->value => __('manage.calendar.form.type_csv'),
+                            ])
+                            ->default(ImportSourceType::Ics->value)
+                            ->inline()
+                            ->live()
+                            ->afterStateUpdated(function (): void {
+                                $this->previewed = false;
+                                $this->previewRows = [];
+                                $this->previewError = null;
+                            }),
+
                         TextInput::make('url')
                             ->label(__('manage.calendar.form.url'))
-                            ->helperText(__('manage.calendar.form.url_help'))
+                            ->helperText(fn (callable $get): string => $get('type') === ImportSourceType::Csv->value ? __('manage.calendar.form.csv_help') : __('manage.calendar.form.url_help'))
                             ->url()
-                            ->required()
+                            ->requiredWithout('file')
+                            ->validationMessages(['required_without' => __('manage.calendar.form.url_or_file')])
                             ->maxLength(1000)
                             ->live(debounce: 600)
                             ->afterStateUpdated(function (): void {
@@ -150,7 +162,24 @@ class CalendarImport extends Page implements HasForms
                                 }
                             }),
 
+                        FileUpload::make('file')
+                            ->label(__('manage.calendar.form.file'))
+                            ->helperText(__('manage.calendar.form.file_help'))
+                            ->visible(fn (callable $get): bool => $get('type') === ImportSourceType::Csv->value)
+                            ->disk('local')
+                            ->directory(fn (): string => CsvImportDriver::UPLOAD_DIRECTORY.'/'.CurrentVenue::get()->getKey())
+                            ->visibility('private')
+                            ->acceptedFileTypes(['text/csv', 'text/plain', 'application/vnd.ms-excel', 'application/csv'])
+                            ->maxSize((int) (config()->integer('import.max_bytes') / 1024))
+                            ->afterStateUpdated(function (): void {
+                                $this->previewed = false;
+                                $this->previewRows = [];
+                                $this->previewError = null;
+                            }),
+
                         TagsInput::make('exclude_keywords')
+                            ->rules(['nullable', 'array', 'max:100'])
+                            ->nestedRecursiveRules(['string', 'max:100'])
                             ->label(__('manage.calendar.form.exclude'))
                             ->helperText(__('manage.calendar.form.exclude_help'))
                             ->placeholder(__('manage.calendar.form.exclude_placeholder')),
@@ -164,15 +193,19 @@ class CalendarImport extends Page implements HasForms
      */
     public function preview(): void
     {
+        abort_unless(static::canAccess(), 403);
         $data = $this->getForm('form')?->getState() ?? [];
-
-        $source = $this->draftSource($data);
 
         $this->previewRows = [];
         $this->previewError = null;
 
         try {
-            $dates = app(ImportRunner::class)->preview($source);
+            $dates = app(VenueCalendarImport::class)->preview(
+                CurrentVenue::get(),
+                $this->typeFrom($data),
+                $this->urlFrom($data),
+                $this->keywordsFrom($data),
+            );
 
             $this->previewRows = ImportPreviewRows::make($dates, CurrentVenue::timezone());
         } catch (Throwable $exception) {
@@ -187,6 +220,7 @@ class CalendarImport extends Page implements HasForms
      */
     public function connect(): void
     {
+        abort_unless(static::canAccess(), 403);
         $data = $this->getForm('form')?->getState() ?? [];
 
         if (! $this->previewed) {
@@ -198,22 +232,12 @@ class CalendarImport extends Page implements HasForms
             return;
         }
 
-        $venue = CurrentVenue::get();
-
-        $source = $this->source() ?? new ImportSource;
-
-        $source->fill([
-            'city_id' => $venue->city_id,
-            'venue_id' => $venue->getKey(),
-            'type' => ImportSourceType::Ics,
-            'url' => $data['url'],
-            'mapping' => ['exclude_keywords' => array_values($data['exclude_keywords'] ?? [])],
-            'is_active' => true,
-        ]);
-
-        $source->save();
-
-        ImportSourceJob::dispatch($source->getKey());
+        app(VenueCalendarImport::class)->connect(
+            CurrentVenue::get(),
+            $this->typeFrom($data),
+            $this->urlFrom($data),
+            $this->keywordsFrom($data),
+        );
 
         Notification::make()
             ->title(__('manage.calendar.notifications.connected'))
@@ -241,7 +265,7 @@ class CalendarImport extends Page implements HasForms
                         return;
                     }
 
-                    $report = app(ImportRunner::class)->run($source);
+                    $report = app(VenueCalendarImport::class)->run($source);
 
                     Notification::make()
                         ->title(__('manage.calendar.notifications.run_done'))
@@ -268,7 +292,7 @@ class CalendarImport extends Page implements HasForms
                         return;
                     }
 
-                    $source->update(['is_active' => ! $source->is_active]);
+                    app(VenueCalendarImport::class)->setActive($source, ! $source->is_active);
 
                     Notification::make()
                         ->title($source->is_active
@@ -288,7 +312,11 @@ class CalendarImport extends Page implements HasForms
                 ->requiresConfirmation()
                 ->modalDescription(__('manage.calendar.actions.disconnect_confirm'))
                 ->action(function (): void {
-                    $this->source()?->delete();
+                    $source = $this->source();
+
+                    if ($source !== null) {
+                        app(VenueCalendarImport::class)->disconnect($source);
+                    }
 
                     $this->previewed = false;
                     $this->previewRows = [];
@@ -307,26 +335,36 @@ class CalendarImport extends Page implements HasForms
     }
 
     /**
-     * Una sorgente non salvata, che serve solo all'anteprima.
+     * @param  array<string, mixed>  $data
+     * @return list<string>
+     */
+    private function keywordsFrom(array $data): array
+    {
+        return array_values(array_map('strval', (array) ($data['exclude_keywords'] ?? [])));
+    }
+
+    /** @param array<string, mixed> $data */
+    private function typeFrom(array $data): ImportSourceType
+    {
+        return ImportSourceType::tryFrom((string) ($data['type'] ?? '')) ?? ImportSourceType::Ics;
+    }
+
+    /**
+     * L'indirizzo della sorgente: quello scritto, oppure il file caricato
+     * (solo per il CSV), nella forma `upload:<nome>` che il driver sa leggere
+     * dentro la cartella del locale e da nessun'altra parte.
      *
      * @param  array<string, mixed>  $data
      */
-    private function draftSource(array $data): ImportSource
+    private function urlFrom(array $data): string
     {
-        $venue = CurrentVenue::get();
+        $file = $data['file'] ?? null;
+        $file = is_array($file) ? (reset($file) ?: null) : $file;
+        if ($this->typeFrom($data) === ImportSourceType::Csv && is_string($file) && $file !== '') {
+            // I `\` contano come separatori anche qui: su Linux `basename()` non li toglie.
+            return CsvImportDriver::UPLOAD_PREFIX.basename(str_replace('\\', '/', $file));
+        }
 
-        $source = $this->source() ?? new ImportSource;
-
-        $source->fill([
-            'city_id' => $venue->city_id,
-            'venue_id' => $venue->getKey(),
-            'type' => ImportSourceType::Ics,
-            'url' => $data['url'],
-            'mapping' => ['exclude_keywords' => array_values($data['exclude_keywords'] ?? [])],
-        ]);
-
-        $source->setRelation('venue', $venue);
-
-        return $source;
+        return (string) ($data['url'] ?? '');
     }
 }

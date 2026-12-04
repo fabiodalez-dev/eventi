@@ -7,7 +7,9 @@ namespace App\Policies;
 use App\Enums\EventStatus;
 use App\Enums\Permission;
 use App\Enums\UserRole;
+use App\Enums\VenueStatus;
 use App\Models\Event;
+use App\Models\Organizer;
 use App\Models\User;
 use App\Models\Venue;
 use App\Policies\Concerns\ScopesToVenueMembership;
@@ -47,10 +49,13 @@ class EventPolicy
      * assoluto?", e la risposta è riservata allo staff globale: un referente
      * o un collaboratore crea sempre *per* un locale preciso, mai in astratto.
      */
-    public function create(User $user, ?Venue $venue = null): bool
+    public function create(User $user, Venue|Organizer|null $venue = null): bool
     {
+        if ($venue instanceof Organizer) {
+            return $venue->managedBy($user);
+        }
         if ($venue === null) {
-            return $this->isGlobalStaff($user) && $user->can(Permission::CreateEvents->value);
+            return $this->staffCan($user, Permission::CreateEvents->value);
         }
 
         return $this->canActOnVenue($user, $venue->id, Permission::CreateEvents->value);
@@ -74,18 +79,29 @@ class EventPolicy
     public function forceDelete(User $user, Event $event): bool
     {
         // Cancellazione permanente: mai al gestore del locale, solo allo staff globale.
-        return $this->isGlobalStaff($user) && $user->can(Permission::DeleteEvents->value);
+        return $this->staffCan($user, Permission::DeleteEvents->value);
     }
 
     /**
      * Un locale con `auto_publish` pubblica da sé; altrimenti serve la
      * redazione (`events.moderate`) — è la semantica dichiarata dal campo
      * `venues.auto_publish` nello schema.
+     *
+     * `auto_publish` vale per gli eventi **del locale**: quello di
+     * un'organizzazione (`organizer_id`) passa sempre dalla redazione, anche
+     * quando a premere «Pubblica» è il locale che lo ospita. Altrimenti il
+     * locale metterebbe online senza revisione ciò che l'organizzazione non
+     * può pubblicare da sé.
      */
     public function publish(User $user, Event $event): bool
     {
+        if (! $this->isGlobalStaff($user) && (in_array($event->status, [EventStatus::Rejected, EventStatus::Cancelled, EventStatus::Archived], true)
+            || filled($event->rejection_reason)
+            || $event->venue?->status !== VenueStatus::Approved)) {
+            return false;
+        }
         if ($this->canActOnEvent($user, $event, Permission::PublishEvents)) {
-            return $this->isGlobalStaff($user) || $event->venue?->auto_publish === true;
+            return $this->isGlobalStaff($user) || ($event->organizer_id === null && $event->venue?->auto_publish === true);
         }
 
         return $user->can(Permission::ModerateEvents->value);
@@ -112,8 +128,20 @@ class EventPolicy
      */
     private function canActOnEvent(User $user, Event $event, Permission $permission): bool
     {
+        /* Lo staff globale risponde dal proprio ruolo: non serve interrogare
+           l'organizzatore riga per riga, come faceva l'elenco della redazione
+           (una query per evento). Solo se il permesso arriva da un ruolo di
+           staff: quello che arriva da `venue_owner`/`venue_editor` vale per i
+           locali di cui la persona è membro, più sotto. */
+        if ($this->staffCan($user, $permission->value)) {
+            return true;
+        }
+        if (in_array($permission, [Permission::ViewEvents, Permission::UpdateEvents, Permission::DeleteEvents], true)
+            && $event->managedByOrganizerOf($user)) {
+            return true;
+        }
         if ($event->venue_id === null) {
-            return $this->isGlobalStaff($user) && $user->can($permission->value);
+            return $this->staffCan($user, $permission->value);
         }
 
         return $this->canActOnVenue($user, $event->venue_id, $permission->value);

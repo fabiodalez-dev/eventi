@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DevicePlatform;
 use App\Enums\FollowableType;
+use App\Enums\UserRole;
 use App\Models\Device;
 use App\Models\Follow;
 use App\Models\SavedEvent;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Models\Venue;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Notification;
+use Spatie\Permission\Models\Role;
 
 /**
  * Gli endpoint dell'area personale di §15.8.
@@ -56,17 +58,18 @@ it('restituisce e aggiorna il profilo minimo', function (): void {
         ->assertOk()
         ->assertJsonPath('data.email', 'giulia@example.test')
         ->assertJsonPath('data.name', 'Giulia')
+        ->assertJsonPath('data.role_label', UserRole::User->label())
         ->assertJsonPath('data.timezone', 'Europe/Rome')
         ->assertJsonPath('data.marketing_opt_in', false);
 
     $this->withToken($this->token)->patchJson('/api/v1/me', [
         'name' => 'Giulia Rossi',
-        'locale' => 'en',
+        'locale' => 'it',
         'marketing_opt_in' => true,
     ])
         ->assertOk()
         ->assertJsonPath('data.name', 'Giulia Rossi')
-        ->assertJsonPath('data.locale', 'en')
+        ->assertJsonPath('data.locale', 'it')
         ->assertJsonPath('data.marketing_opt_in', true);
 
     /* Il consenso marketing è una data, non un booleano (§15.9). */
@@ -76,6 +79,29 @@ it('restituisce e aggiorna il profilo minimo', function (): void {
     $this->withToken($this->token)->patchJson('/api/v1/me', ['timezone' => 'Marte/Olympus'])
         ->assertStatus(422)
         ->assertJsonPath('error.code', 'VALIDATION_FAILED');
+});
+
+it('rejects untranslated profile languages without changing the saved locale', function (): void {
+    $this->withToken($this->token)->patchJson('/api/v1/me', ['locale' => 'en'])
+        ->assertStatus(422)->assertJsonPath('error.code', 'VALIDATION_FAILED');
+    expect($this->user->fresh()->locale)->toBe('it');
+});
+
+it('identifies only the authenticated account role without exposing permissions', function (UserRole $role): void {
+    $this->user->assignRole(Role::findOrCreate($role->value, 'web'));
+    $other = User::factory()->create();
+    $other->assignRole(Role::findOrCreate(UserRole::SuperAdmin->value, 'web'));
+    $this->withToken($this->token)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.role_label', $role->label())
+        ->assertJsonPath('data.email', $this->user->email)
+        ->assertJsonMissingPath('data.roles')
+        ->assertJsonMissingPath('data.permissions');
+})->with(UserRole::cases());
+
+it('does not let a profile edit change its role label or permissions', function (): void {
+    $this->withToken($this->token)->patchJson('/api/v1/me', ['name' => 'Giulia', 'role_label' => 'Amministratore', 'role' => 'admin'])
+        ->assertOk()->assertJsonPath('data.role_label', UserRole::User->label());
+    expect($this->user->fresh()->hasRole(UserRole::Admin))->toBeFalse();
 });
 
 it('espone le preferenze di notifica con i valori predefiniti di §15.4', function (): void {
@@ -253,11 +279,11 @@ it('non mette in cache condivisa le risposte dell area personale', function (): 
 });
 
 it('dichiara nella configurazione che salvataggi e follow esistono', function (): void {
+    config(['api.features.push' => false]);
     $this->getJson('/api/v1/config')
         ->assertOk()
         ->assertJsonPath('data.features.saved_events', true)
         ->assertJsonPath('data.features.follows', true)
-        /* Il push resta spento: D8 lo ha escluso, e un'app non deve mostrare
-           un interruttore che non fa niente. */
+        /* Optional FCM configuration must not depend on the developer's .env. */
         ->assertJsonPath('data.features.push', false);
 });

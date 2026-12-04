@@ -131,12 +131,11 @@ it('descrive il luogo di un evento che non si tiene in un locale registrato', fu
         ->and($location['address']['streetAddress'])->toBe('Prato della Valle, Padova')
         ->and($location['address']['addressLocality'])->toBe($this->city->name)
         ->and($location['address']['addressRegion'])->toBe($this->city->province_code)
-        /* Senza locale non ci sono coordinate certificate: meglio nessuna
-           `geo` di una coppia di numeri inventata. */
-        ->and($location)->not->toHaveKey('geo');
+        ->and($location['geo']['latitude'])->toBe(45.3987)
+        ->and($location['geo']['longitude'])->toBe(11.8760);
 });
 
-it('ripiega sul nome della città quando il luogo libero non ha nemmeno un nome', function (): void {
+it('omette il nome della sede quando non è conosciuto', function (): void {
     $event = Event::factory()->published()->create([
         'city_id' => $this->city->getKey(),
         'category_id' => $this->category->getKey(),
@@ -149,8 +148,7 @@ it('ripiega sul nome della città quando il luogo libero non ha nemmeno un nome'
         'starts_at' => localInstant($this->city, '2026-09-12 18:00')->utc(),
     ]);
 
-    expect($this->structured->event($event->fresh(), $occurrence)['location']['name'])
-        ->toBe($this->city->name);
+    expect($this->structured->event($event->fresh(), $occurrence)['location'])->not->toHaveKey('name');
 });
 
 it('sceglie l\'organizzatore in tre gradini: chi è dichiarato, il locale, il sito', function (): void {
@@ -297,7 +295,7 @@ it('numera le briciole di pane da uno, nell\'ordine in cui gliele si danno', fun
         ->and($this->structured->breadcrumbs([])['itemListElement'])->toBe([]);
 });
 
-it('genera un nodo per ogni data di un ciclo, tutti con lo stesso indirizzo e identificativi diversi', function (): void {
+it('genera un nodo per ogni data di un ciclo, ognuno con indirizzo e identificativo propri', function (): void {
     $prima = occurrenceAtLocal($this->city, $this->category, '2026-09-12 21:00');
     $event = $prima->event;
 
@@ -309,8 +307,33 @@ it('genera un nodo per ogni data di un ciclo, tutti con lo stesso indirizzo e id
     $nodes = $this->structured->events($event, collect([$prima, $seconda]));
 
     expect($nodes)->toHaveCount(2)
-        ->and($nodes[0]['url'])->toBe($nodes[1]['url'])
-        ->and($nodes[0]['@id'])->toBe($nodes[0]['url'].'#data-'.$prima->getKey())
-        ->and($nodes[1]['@id'])->toBe($nodes[1]['url'].'#data-'.$seconda->getKey())
+        ->and($nodes[0]['url'])->not->toBe($nodes[1]['url'])
+        ->and($nodes[0]['@id'])->toBe($nodes[0]['url'].'#event')
+        ->and($nodes[1]['@id'])->toBe($nodes[1]['url'].'#event')
         ->and($this->structured->events($event, collect()))->toBe([]);
+});
+
+it('dichiara il logo dell’organizzazione, che è uno dei requisiti del pannello di conoscenza', function (): void {
+    $nodo = $this->structured->organization();
+
+    expect($nodo['logo'])->toBe(url('/icon-512.png'))
+        ->and(public_path('icon-512.png'))->toBeFile();
+});
+
+it('non dichiara i profili social finché non sono configurati', function (): void {
+    /*
+     * Un `sameAs` vuoto è peggio di un `sameAs` assente: dichiara una
+     * relazione che non porta da nessuna parte. Le tre voci stanno in
+     * `.env` — `SEO_ORGANIZATION`, `SEO_ORGANIZATION_EMAIL`,
+     * `SEO_ORGANIZATION_SOCIALS` — e finché restano vuote il nodo non le
+     * nomina.
+     */
+    config()->set('seo.organization.same_as', []);
+    config()->set('seo.organization.email', '');
+
+    expect($this->structured->organization())->not->toHaveKeys(['sameAs', 'email']);
+
+    config()->set('seo.organization.same_as', ['https://www.instagram.com/incitta']);
+
+    expect($this->structured->organization()['sameAs'])->toBe(['https://www.instagram.com/incitta']);
 });

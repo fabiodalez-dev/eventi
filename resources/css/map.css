@@ -1,0 +1,6 @@
+/* Il foglio di stile di MapLibre, in un file suo: dentro app.css starebbe nel
+   percorso di disegno di ogni pagina. Non lo dichiara nessuna vista — lo
+   importa `resources/js/map.js` insieme alla libreria, quando una mappa sta
+   per entrare nello schermo, e la mappa non si disegna finché non è
+   applicato. */
+@import 'maplibre-gl/dist/maplibre-gl.css';

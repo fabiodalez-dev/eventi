@@ -1,369 +1,768 @@
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
-
-@import '@fontsource-variable/archivo/wght.css';
+@import '@fontsource-variable/manrope/wght.css';
+@import '@fontsource-variable/bricolage-grotesque/standard.css';
+/* Le classi di Tailwind usate dalle viste dei pannelli e dal codice delle
+ * risorse Filament. Un elenco di file scritto a mano lasciava fuori ogni vista
+ * nuova: le sue classi non venivano compilate e la pagina usciva senza stile
+ * (riquadri bianchi nel tema scuro, colonne che non si affiancano). I glob
+ * coprono tutto quello che un pannello può disegnare. */
+@source '../../../views/filament/**/*.blade.php';
+@source '../../../views/components/**/*.blade.php';
+@source '../../../../app/Filament/**/*.php';
 
 /*
- * Il pannello di inCittà.
+ * Il tema dei tre pannelli (amministrazione, locali, organizzatori).
  *
- * ─── Da dove nasce ────────────────────────────────────────────────────────
+ * Chiaro o scuro secondo la scelta fatta sul sito (`/aspetto`, vedi
+ * `filament.partials.theme-bootstrap` e DESIGN.md): Manrope nei controlli,
+ * Bricolage Grotesque nei titoli, accento #B54D23, bordi sottili. Ogni colore
+ * passa da un token `--fi-*` qui sotto: il blocco `.dark` in fondo ai token ne
+ * dà i valori scuri, presi dal tema scuro del sito. Rispetto al tema di
+ * partenza qui si lavora su quattro cose che fanno la differenza fra un
+ * pannello «di serie» e uno professionale:
  *
- * Il sito pubblico è un manifesto: fondo #141413, lime #ccff00, spigoli vivi,
- * maiuscolo spaziato. Regge perché una pagina pubblica si guarda un minuto.
- *
- * Qui dentro si lavora: tabelle da cinquanta righe, moduli da trenta campi,
- * pomeriggi interi. Le stesse scelte prese alla lettera diventano faticose, e
- * la strada opposta — lasciare Filament come esce dalla scatola — dà un
- * pannello che non somiglia a niente. Nessuna delle due va bene.
- *
- * La regola è: **gli stessi pigmenti, l'intensità dimezzata.**
- *
- * ─── Le tre cose che facevano sembrare il pannello un altro prodotto ──────
- *
- * 1. **Il bianco.** Filament parte da bianco puro e grigi neutri: freddo,
- *    clinico, e in stridore con un sito costruito su un nero caldo tinto di
- *    verde. Qui ogni superficie e ogni grigio sono tinti verso lo stesso
- *    pigmento — appena l'1-2% di croma, invisibile a occhio nudo, decisivo
- *    nell'insieme. È il motivo per cui due schermate scattate a distanza di
- *    un secondo sembravano di due software diversi.
- *
- * 2. **I pulsanti senza gerarchia.** Un `.fi-btn` senza colore, in Filament 5,
- *    è testo nudo: nessun bordo, nessuno sfondo. «Elimina» e «Invita un
- *    collaboratore» sembravano etichette, e l'unica cosa premibile era quella
- *    colorata. Qui i pulsanti hanno tre livelli dichiarati — pieno, contorno,
- *    testo — e il contorno ha un bordo che si vede davvero.
- *
- * 3. **La densità uniforme.** Lo stesso margine attorno a tutto: un elenco di
- *    cinquanta locali e un modulo di due campi respiravano allo stesso modo.
- *    Le tabelle si stringono, i moduli restano larghi.
- *
- * ─── Cosa NON si porta dal sito ──────────────────────────────────────────
- *
- * Il fondo nero (stanca), il maiuscolo spaziato sul corpo del testo
- * (illeggibile su una colonna lunga), il lime su grandi superfici (grida). Il
- * lime resta un accento: pulsante principale, voce attiva, poco altro.
+ * 1. la barra laterale è una superficie distinta, con i gruppi in maiuscoletto
+ *    e la voce attiva segnata da una barra d'accento, così l'occhio trova la
+ *    posizione senza leggere;
+ * 2. la gerarchia tipografica è fissa: titolo di pagina, titolo di sezione,
+ *    etichetta, testo, aiuto — cinque gradini, mai di più;
+ * 3. i numeri (statistiche, badge, celle) usano cifre tabellari e un corpo
+ *    grande, perché nei pannelli si leggono più numeri che frasi;
+ * 4. tabelle e form hanno la stessa densità e gli stessi raggi, così una
+ *    pagina non cambia faccia passando da un elenco a una scheda.
  */
 
 @theme {
-    --font-sans: 'Archivo Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-sans: 'Manrope Variable', ui-sans-serif, system-ui, sans-serif;
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
+    --radius-2xl: 16px;
+    --color-gray-50: oklch(98.2% 0.003 80);
+    --color-gray-100: oklch(96% 0.004 80);
+    --color-gray-200: oklch(90% 0.005 80);
+    --color-gray-300: oklch(83% 0.005 80);
+    --color-gray-400: oklch(66% 0.006 80);
+    --color-gray-500: oklch(53% 0.006 80);
+    --color-gray-600: oklch(45% 0.006 80);
+    --color-gray-700: oklch(37% 0.006 80);
+    --color-gray-800: oklch(28% 0.006 80);
+    --color-gray-900: oklch(23% 0.006 80);
+    --color-gray-950: oklch(18% 0.006 80);
+}
 
-    /*
-     * Spigoli vivi come sul sito. È la cosa che si riconosce prima di tutte —
-     * prima del carattere, prima del colore.
-     */
-    --radius-xs: 0;
-    --radius-sm: 0;
-    --radius-md: 0;
-    --radius-lg: 0;
-    --radius-xl: 0;
-    --radius-2xl: 0;
-    --radius-3xl: 0;
-    --radius-full: 0;
-
-    /*
-     * I grigi, tinti verso il pigmento del sito.
-     *
-     * Filament li usa per tutto: fondi, bordi, testo secondario, righe delle
-     * tabelle. Ridefinirli qui significa vestire l'intero pannello con una
-     * dichiarazione, invece di rincorrere una classe alla volta.
-     *
-     * Sono in OKLCH perché la scala resti percettivamente uniforme: gli stessi
-     * passi in esadecimale danno salti visibili nei toni medi. Il croma cala
-     * verso gli estremi — a piena luminosità un grigio tinto diventa giallo
-     * sporco, e sul nero diventa fango.
-     */
-    --color-gray-50: oklch(98.4% 0.004 110);
-    --color-gray-100: oklch(96.4% 0.006 110);
-    --color-gray-200: oklch(92.4% 0.007 110);
-    --color-gray-300: oklch(86.5% 0.008 110);
-    --color-gray-400: oklch(71.5% 0.009 110);
-    --color-gray-500: oklch(58.5% 0.009 110);
-    --color-gray-600: oklch(47.5% 0.008 110);
-    --color-gray-700: oklch(38.5% 0.007 110);
-    --color-gray-800: oklch(27.5% 0.006 110);
-    --color-gray-900: oklch(19.5% 0.005 110);
-    --color-gray-950: oklch(13.5% 0.004 110);
+:root {
+    color-scheme: light;
+    --fi-canvas: oklch(97.6% 0.004 80);
+    --fi-panel: #ffffff;
+    --fi-sidebar: oklch(95.8% 0.006 78);
+    --fi-ink: #262624;
+    --fi-ink-soft: oklch(45% 0.006 80);
+    --fi-accent: #b54d23;
+    --fi-accent-strong: #963e1b;
+    --fi-accent-soft: oklch(95.5% 0.025 48);
+    --fi-accent-line: oklch(84% 0.05 48);
+    --fi-line: oklch(90% 0.005 80);
+    --fi-line-strong: oklch(80% 0.006 80);
+    --fi-display: 'Bricolage Grotesque Variable', var(--font-sans);
+    --fi-shadow-pop: 0 12px 32px -12px oklch(20% 0.01 80 / 0.25), 0 2px 6px -2px oklch(20% 0.01 80 / 0.12);
+    /* Pieni d'accento (pulsante principale, scelta attiva) e il testo sopra. */
+    --fi-accent-fill: #b54d23;
+    --fi-accent-fill-strong: #963e1b;
+    --fi-on-accent: #fff;
+    /* Fondi neutri: righe d'intestazione, piedi delle finestre, passaggio del mouse. */
+    --fi-subtle: var(--color-gray-50);
+    --fi-muted: var(--color-gray-100);
+    --fi-muted-strong: var(--color-gray-200);
+    --fi-row-hover: oklch(97.5% 0.006 70);
+    --fi-line-hover: oklch(70% 0.006 80);
+    --fi-placeholder: oklch(68% 0.006 80);
+    /* Barra laterale. */
+    --fi-nav-label: oklch(52% 0.01 70);
+    --fi-nav-icon: oklch(55% 0.01 70);
+    --fi-nav-ink: oklch(32% 0.008 70);
+    --fi-nav-hover: oklch(100% 0 0 / .7);
+    --fi-nav-active-shadow: 0 1px 2px oklch(20% 0.01 80 / .08);
+    /* Distintivi di stato: fondo tenue e testo scuro dello stesso colore. */
+    --fi-badge-success-bg: oklch(95% 0.045 150); --fi-badge-success-ink: oklch(38% 0.11 150);
+    --fi-badge-warning-bg: oklch(95.5% 0.06 85); --fi-badge-warning-ink: oklch(42% 0.11 70);
+    --fi-badge-danger-bg: oklch(95% 0.035 25); --fi-badge-danger-ink: oklch(42% 0.17 27);
+    --fi-badge-info-bg: oklch(95% 0.03 240); --fi-badge-info-ink: oklch(40% 0.1 250);
+    --fi-badge-gray-bg: var(--color-gray-100); --fi-badge-gray-ink: var(--color-gray-700);
+    /* La barra superiore con il locale o l'organizzazione (`topbar-actions`). */
+    --fi-ctx-bg: oklch(95% 0.025 48);
+    --fi-ctx-line: oklch(84% 0.045 48);
+    --fi-ctx-divider: oklch(86% 0.03 48);
+    --fi-ctx-ink-soft: oklch(40% 0.06 42);
+    --fi-ctx-action: oklch(36% 0.07 42);
+    --fi-ctx-hover: oklch(90% 0.045 48);
+    --fi-ctx-more-line: oklch(80% 0.04 48);
+    --fi-ctx-fill: oklch(52% 0.145 42);
+    --fi-ctx-fill-strong: oklch(44% 0.13 42);
+    --fi-on-ctx-fill: oklch(99% 0.005 48);
 }
 
 /*
- * ─── Superfici ───────────────────────────────────────────────────────────
- *
- * Due livelli e non uno: il fondo della pagina è appena più scuro delle
- * schede che ci stanno sopra. Serve a far vedere dove finisce una sezione e
- * comincia l'altra senza disegnare altre linee — su una pagina con nove
- * sezioni ogni linea in meno è un guadagno.
+ * Il tema scuro dei pannelli: le superfici, l'inchiostro e i fili del tema
+ * scuro del sito (`resources/css/app.css`: #0b0b0b, #141413, #f5f5f0). Resta
+ * l'arancione dei pannelli, schiarito dove è testo o filo così si legge sul
+ * nero; i pieni restano #B54D23 con il testo bianco. La forma (raggi, bordi da
+ * 1 px) è quella del pannello in entrambi i temi: cambia solo il colore.
+ * Filament mette la classe `dark` su <html> (vedi `theme-bootstrap`).
  */
-:root:not(.dark) {
-    --fi-canvas: oklch(97.2% 0.005 110);
-    --fi-panel: oklch(99.3% 0.003 110);
-    --fi-hairline: oklch(13.5% 0.004 110 / 0.16);
-    --fi-hairline-strong: oklch(13.5% 0.004 110 / 0.32);
-    --fi-lime: #ccff00;
-    --fi-lime-ink: #5c7300;
-    --fi-ink: oklch(13.5% 0.004 110);
+:root.dark {
+    color-scheme: dark;
+    --fi-canvas: #0b0b0b;
+    --fi-panel: #141413;
+    --fi-sidebar: #100f0f;
+    --fi-ink: #f5f5f0;
+    --fi-ink-soft: color-mix(in srgb, #f5f5f0 72%, transparent);
+    --fi-accent: oklch(72% 0.135 45);
+    --fi-accent-strong: oklch(80% 0.1 50);
+    --fi-accent-soft: oklch(from #b54d23 l c h / .22);
+    --fi-accent-line: oklch(from #b54d23 l c h / .55);
+    --fi-line: rgba(245, 245, 240, 0.13);
+    --fi-line-strong: rgba(245, 245, 240, 0.24);
+    --fi-shadow-pop: 0 0 0 1px rgba(245, 245, 240, 0.1), 0 12px 34px rgba(0, 0, 0, 0.55);
+    --fi-accent-fill: #b54d23;
+    --fi-accent-fill-strong: #c75a2c;
+    --fi-on-accent: #fff;
+    --fi-subtle: #1a1a19;
+    --fi-muted: rgba(245, 245, 240, 0.08);
+    --fi-muted-strong: rgba(245, 245, 240, 0.14);
+    --fi-row-hover: rgba(245, 245, 240, 0.04);
+    --fi-line-hover: rgba(245, 245, 240, 0.38);
+    --fi-placeholder: color-mix(in srgb, #f5f5f0 45%, transparent);
+    --fi-nav-label: color-mix(in srgb, #f5f5f0 55%, transparent);
+    --fi-nav-icon: color-mix(in srgb, #f5f5f0 60%, transparent);
+    --fi-nav-ink: color-mix(in srgb, #f5f5f0 86%, transparent);
+    --fi-nav-hover: rgba(245, 245, 240, 0.06);
+    --fi-nav-active-shadow: 0 0 0 1px rgba(245, 245, 240, 0.1);
+    --fi-badge-success-bg: oklch(45% 0.11 150 / .3); --fi-badge-success-ink: oklch(85% 0.12 150);
+    --fi-badge-warning-bg: oklch(55% 0.12 80 / .28); --fi-badge-warning-ink: oklch(88% 0.12 85);
+    --fi-badge-danger-bg: oklch(50% 0.17 27 / .3); --fi-badge-danger-ink: oklch(84% 0.1 25);
+    --fi-badge-info-bg: oklch(50% 0.11 245 / .3); --fi-badge-info-ink: oklch(85% 0.08 240);
+    --fi-badge-gray-bg: rgba(245, 245, 240, 0.1); --fi-badge-gray-ink: color-mix(in srgb, #f5f5f0 82%, transparent);
+    --fi-ctx-bg: oklch(21% 0.03 45);
+    --fi-ctx-line: oklch(32% 0.05 45);
+    --fi-ctx-divider: oklch(30% 0.04 45);
+    --fi-ctx-ink-soft: oklch(80% 0.06 50);
+    --fi-ctx-action: oklch(90% 0.04 50);
+    --fi-ctx-hover: oklch(28% 0.045 45);
+    --fi-ctx-more-line: oklch(38% 0.05 45);
+    --fi-ctx-fill: #b54d23;
+    --fi-ctx-fill-strong: #c75a2c;
+    --fi-on-ctx-fill: #fff;
 }
 
-:root:not(.dark) body,
-:root:not(.dark) .fi-body {
-    background-color: var(--fi-canvas);
-    color: var(--fi-ink);
-}
+/* ------------------------------------------------------------------ base */
 
-/*
- * La barra laterale resta sul fondo della pagina, con una linea a separarla.
- *
- * Darle un fondo proprio sembrava giusto — e infatti è ciò che si era fatto —
- * ma è `sticky` e alta quanto la finestra: su una pagina lunga il suo colore
- * si interrompe a metà, e sotto ricompare il fondo. Una linea verticale separa
- * altrettanto bene e non ha un'altezza da sbagliare.
- */
-:root:not(.dark) .fi-sidebar {
-    border-right: 1px solid var(--fi-hairline);
-}
+body, .fi-body { background: var(--fi-canvas); color: var(--fi-ink); font-size: .9375rem; }
+.fi-body { --topbar-height: 4rem; --sidebar-width: 17rem; }
+.fi-main { max-width: 90rem; }
+.fi-page-header-main-ctn { gap: 1.75rem; padding-block: 1.75rem 2.5rem; }
+.fi-page-content { gap: 1.5rem; }
+.fi-section-content, .fi-wi-widget, .fi-main, .fi-sc-component { min-width: 0; }
 
-:root:not(.dark) .fi-topbar > nav,
-:root:not(.dark) .fi-section,
-:root:not(.dark) .fi-ta-ctn,
-:root:not(.dark) .fi-wi-stats-overview-stat,
-:root:not(.dark) .fi-dropdown-panel,
-:root:not(.dark) .fi-modal-window {
-    background-color: var(--fi-panel);
-}
+:where(.fi-body) :focus-visible { outline: 2px solid var(--fi-accent); outline-offset: 2px; }
 
-/*
- * ─── Linee ───────────────────────────────────────────────────────────────
- *
- * **La larghezza, non solo il colore.** Qui c'era il solo `border-color`, e su
- * un bordo largo zero il colore non disegna niente: i campi erano bianchi su
- * bianco e non si capiva dove si potesse scrivere. Un colore di bordo senza
- * larghezza è una dichiarazione che non fallisce e non fa nulla — il posto
- * peggiore in cui sbagliare, perché rileggendo il foglio sembra corretta.
- */
-:root:not(.dark) .fi-section,
-:root:not(.dark) .fi-ta-ctn,
-:root:not(.dark) .fi-wi-stats-overview-stat,
-:root:not(.dark) .fi-input-wrp,
-:root:not(.dark) .fi-dropdown-panel,
-:root:not(.dark) .fi-fo-file-upload-dropzone {
-    border-width: 1px;
-    border-style: solid;
-    border-color: var(--fi-hairline);
-}
+/* --------------------------------------------------------- tipografia */
 
-.dark .fi-section,
-.dark .fi-ta-ctn,
-.dark .fi-wi-stats-overview-stat,
-.dark .fi-input-wrp,
-.dark .fi-dropdown-panel {
-    border-width: 1px;
-    border-style: solid;
-    border-color: oklch(96.4% 0.006 110 / 0.2);
+.fi-header-heading, .fi-section-header-heading, .fi-modal-heading, .fi-simple-header-heading,
+.fi-logo, .fi-wi-stats-overview-stat-value, .fi-ta-header-ctn .fi-ta-header-heading,
+.fi-sc-wizard-header-step-label, .fi-fo-field-wrp-label.fi-size-lg, .fi-dropdown-header-label {
+    font-family: var(--fi-display);
+    letter-spacing: -.02em;
 }
+.fi-header-heading { font-size: 1.75rem; font-weight: 800; line-height: 1.15; font-variation-settings: 'opsz' 32; }
+@media (min-width: 640px) { .fi-header-heading { font-size: 2rem; } }
+.fi-header-subheading { margin-top: .5rem; font-size: 1rem; line-height: 1.55; color: var(--fi-ink-soft); max-width: 60ch; }
+.fi-section-header-heading { font-size: 1.0625rem; font-weight: 700; }
+.fi-section-header-description { font-size: .875rem; color: var(--fi-ink-soft); line-height: 1.55; margin-top: .125rem; }
+.fi-modal-heading { font-size: 1.25rem; font-weight: 800; }
+.fi-breadcrumbs-item-label { font-size: .8125rem; color: var(--fi-ink-soft); }
+.fi-breadcrumbs-item-separator { color: var(--fi-line-strong); }
+.fi-logo { font-weight: 800; font-size: 1.25rem; }
 
-/* Il campo attivo si riconosce dal bordo, non da un anello sfocato: è la
-   stessa grammatica degli spigoli vivi. */
-:root:not(.dark) .fi-input-wrp:focus-within {
-    border-color: var(--fi-ink);
-    box-shadow: inset 0 0 0 1px var(--fi-ink);
+/* ----------------------------------------------------------- sidebar */
+
+.fi-sidebar { background: var(--fi-sidebar); border-right: 1px solid var(--fi-line); }
+.fi-sidebar-nav { padding: 1.5rem 1rem 2rem; gap: 1.75rem; }
+.fi-sidebar-nav-groups { margin-inline: 0; gap: 1.5rem; }
+.fi-sidebar-group { gap: .25rem; }
+.fi-sidebar-group-btn { padding: 0 .75rem .375rem; }
+.fi-sidebar-group-label {
+    font-size: .6875rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--fi-nav-label); line-height: 1.4;
 }
-
-/*
- * ─── Pulsanti ────────────────────────────────────────────────────────────
- *
- * Tre livelli, e si distinguono a colpo d'occhio:
- *
- * - **pieno** (lime, o rosso se distrugge): l'azione principale, una per
- *   schermata;
- * - **contorno**: tutto il resto delle azioni. È il livello che mancava — in
- *   Filament 5 un pulsante senza colore non ha né sfondo né bordo, e su fondo
- *   chiaro diventa una scritta;
- * - **testo**: solo dentro i menu a tendina, dove il riquadro c'è già.
- *
- * La distinzione sta qui e non nel codice delle azioni: ripeterla su ogni
- * `Action::make()` significherebbe dimenticarla su qualcuna.
- */
-.fi-btn {
-    font-weight: 600;
-    letter-spacing: 0.01em;
+.fi-sidebar-group-collapse-btn { color: var(--fi-nav-icon); }
+.fi-sidebar-item-btn { padding: .5rem .75rem; border-radius: 8px; gap: .625rem; min-height: 2.5rem; }
+.fi-sidebar-item-btn > .fi-icon { width: 1.125rem; height: 1.125rem; color: var(--fi-nav-icon); }
+.fi-sidebar-item-label { font-size: .875rem; font-weight: 600; color: var(--fi-nav-ink); letter-spacing: -.005em; }
+.fi-sidebar-item.fi-sidebar-item-has-url > .fi-sidebar-item-btn:hover,
+.fi-sidebar-item.fi-sidebar-item-has-url > .fi-sidebar-item-btn:focus-visible { background: var(--fi-nav-hover); }
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+    background: var(--fi-panel); box-shadow: var(--fi-nav-active-shadow), inset 3px 0 0 var(--fi-accent);
 }
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-icon { color: var(--fi-accent); }
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label { color: var(--fi-ink); font-weight: 750; }
+.fi-sidebar-item-badge-ctn .fi-badge { font-size: .6875rem; padding-block: .125rem; }
+.fi-sidebar-header { padding-inline: 1.25rem; }
+.fi-body-has-topbar .fi-sidebar-header { background: var(--fi-sidebar); box-shadow: none; border-bottom: 1px solid var(--fi-line); }
+.fi-sidebar-footer { margin-inline: 1rem; border-color: var(--fi-line); }
 
-:root:not(.dark) .fi-btn:not(.fi-color):not(.fi-link):not(.fi-icon-btn):not(.fi-dropdown-list-item) {
-    border-width: 1px;
-    border-style: solid;
-    border-color: var(--fi-hairline-strong);
-    background-color: var(--fi-panel);
+/* ------------------------------------------------------------ topbar */
+
+.fi-topbar { background: var(--fi-panel); box-shadow: none; border-bottom: 1px solid var(--fi-line); }
+.fi-topbar-end { gap: .75rem; }
+.fi-global-search .fi-input-wrp { border-radius: 999px; background: var(--fi-subtle); }
+.fi-global-search .fi-input-wrp:focus-within { background: var(--fi-panel); }
+.fi-user-menu-trigger .fi-avatar { outline: 2px solid var(--fi-panel); box-shadow: 0 0 0 1px var(--fi-line-strong); }
+.fi-tenant-menu-trigger { border-radius: 8px; }
+
+/* --------------------------------------------------------- superfici */
+
+.fi-section:not(.fi-section-not-contained):not(.fi-aside),
+.fi-section.fi-aside > .fi-section-content-ctn,
+.fi-ta-ctn, .fi-wi-stats-overview-stat, .fi-fo-file-upload-dropzone,
+.fi-fieldset, .fi-in-fieldset {
+    background: var(--fi-panel); border: 1px solid var(--fi-line); box-shadow: none; --tw-ring-shadow: 0 0 #0000; border-radius: 12px;
 }
+.fi-section:not(.fi-section-not-contained):not(.fi-aside) > .fi-section-header { padding: 1rem 1.25rem; }
+.fi-section:not(.fi-section-not-contained):not(.fi-aside) > .fi-section-content-ctn > .fi-section-content { padding: 1.25rem; }
+.fi-section.fi-section-has-header:not(.fi-collapsed) > .fi-section-content-ctn { border-color: var(--fi-line); }
+.fi-section.fi-compact:not(.fi-section-not-contained):not(.fi-aside) > .fi-section-header { padding: .75rem 1rem; }
+/* Il grafico ha già la sua sezione con bordo: un secondo bordo attorno faceva una cornice doppia. */
+.fi-wi-chart { background: transparent; border: 0; box-shadow: none; }
+.fi-section-header-icon { color: var(--fi-accent); }
+.fi-dropdown-panel, .fi-modal-window, .fi-simple-main, .fi-no-notification { background: var(--fi-panel); }
+.fi-dropdown-panel { border: 1px solid var(--fi-line); border-radius: 10px; box-shadow: var(--fi-shadow-pop); --tw-ring-shadow: 0 0 #0000; }
+.fi-dropdown-list { padding: .375rem; }
+.fi-dropdown-list-item { border-radius: 6px; font-size: .875rem; }
+.fi-dropdown-header { font-size: .75rem; font-weight: 700; color: var(--fi-ink-soft); text-transform: uppercase; letter-spacing: .06em; }
+.fi-modal-window { border-radius: 14px; border: 1px solid var(--fi-line); box-shadow: var(--fi-shadow-pop); }
+.fi-modal-header { border-color: var(--fi-line); }
+.fi-modal-footer { border-color: var(--fi-line); background: var(--fi-subtle); }
+.fi-modal-description { color: var(--fi-ink-soft); }
+.fi-notification { border: 1px solid var(--fi-line); box-shadow: var(--fi-shadow-pop); border-radius: 12px; }
 
-:root:not(.dark) .fi-btn:not(.fi-color):not(.fi-link):not(.fi-icon-btn):not(.fi-dropdown-list-item):hover {
-    border-color: var(--fi-ink);
-    background-color: oklch(13.5% 0.004 110 / 0.04);
-}
+/* ----------------------------------------------------------- widget */
 
-.dark .fi-btn:not(.fi-color):not(.fi-link):not(.fi-icon-btn):not(.fi-dropdown-list-item) {
-    border-width: 1px;
-    border-style: solid;
-    border-color: oklch(96.4% 0.006 110 / 0.28);
-}
+.fi-wi-stats-overview { gap: 1rem; }
+.fi-wi-stats-overview-stat { padding: 1.125rem 1.25rem; transition: border-color 120ms ease-out, transform 120ms ease-out; }
+a.fi-wi-stats-overview-stat:hover { border-color: var(--fi-line-strong); transform: translateY(-1px); }
+.fi-wi-stats-overview-stat-label { font-size: .75rem; font-weight: 750; text-transform: uppercase; letter-spacing: .06em; color: var(--fi-ink-soft); }
+.fi-wi-stats-overview-stat-label-ctn .fi-icon { width: 1.125rem; height: 1.125rem; color: var(--fi-accent); }
+.fi-wi-stats-overview-stat-value { font-size: 2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; margin-top: .25rem; }
+.fi-wi-stats-overview-stat-description { font-size: .8125rem; line-height: 1.5; color: var(--fi-ink-soft); }
+.fi-wi-stats-overview-stat-description-icon { width: 1rem; height: 1rem; }
+.fi-wi-chart .fi-wi-chart-header { border-color: var(--fi-line); }
+.fi-widgets-grid, .fi-dashboard-widgets { gap: 1.25rem; }
 
-/*
- * Il pulsante lime porta inchiostro scuro, non bianco.
- *
- * Su #ccff00 il testo bianco ha un contrasto di 1,3:1 — illeggibile. Filament
- * lo sa e lo fa già; questa regola esiste perché una versione precedente del
- * tema, colorando *tutto* ciò che era `fi-color-primary`, sovrascriveva anche
- * l'inchiostro dei pulsanti e produceva oliva su lime. Trovato misurando il
- * pulsante disegnato, non rileggendo il CSS.
- */
-.fi-btn.fi-color-primary {
-    /*
-     * **Il lime del sito, non quello calcolato.**
-     *
-     * Da `#ccff00` Filament genera una scala e per i pulsanti usa il gradino
-     * 400, che è un oliva spento: riconoscibile come «un verde», non come
-     * *quel* verde. Su una schermata dove il pulsante principale è l'unica
-     * superficie colorata, è la differenza fra un pannello che appartiene al
-     * sito e uno che gli somiglia.
-     *
-     * L'inchiostro resta scuro: su lime il bianco fa 1,3:1, il nero caldo
-     * supera 15:1.
-     */
-    background-color: var(--fi-lime);
-    color: var(--fi-ink);
-}
+/* ---------------------------------------------------------- tabelle */
 
-.fi-btn.fi-color-primary:hover {
-    background-color: #b4e000;
-}
-
-.fi-btn.fi-color-primary .fi-icon {
-    color: var(--fi-ink);
-}
-
-/* Selection is a state, not a primary action. Keep every radio group legible. */
-.fi-fo-toggle-buttons-input:not(:checked) + label.fi-btn {
-    background-color: var(--fi-paper, #f5f5f0);
-    color: var(--fi-ink);
-    box-shadow: inset 0 0 0 1px #888;
-}
-
-.fi-fo-toggle-buttons-input:checked + label.fi-btn {
-    background-color: var(--fi-lime);
-    color: var(--fi-ink);
-    box-shadow: inset 0 0 0 2px var(--fi-ink);
-}
-
-.fi-fo-toggle-buttons-input + label.fi-btn::before {
-    content: '○';
-    display: inline-block;
-    width: 1em;
-    flex-shrink: 0;
-}
-
-.fi-fo-toggle-buttons-input:checked + label.fi-btn::before {
-    content: '✓';
-}
-
-.fi-fo-toggle-buttons-input:focus-visible + label.fi-btn {
-    outline: 2px solid var(--fi-ink);
-    outline-offset: 3px;
-}
-
-/*
- * ─── Intestazioni ────────────────────────────────────────────────────────
- *
- * L'occhiello del sito — maiuscolo, piccolo, spaziato — vive qui: sopra le
- * colonne delle tabelle e sui titoli di sezione. Sono etichette di due parole,
- * lette una volta e poi riconosciute per posizione: è esattamente il caso in
- * cui il maiuscolo spaziato aiuta invece di stancare. Sul corpo del testo,
- * dove si legge riga per riga, non si usa mai.
- */
+.fi-ta-ctn { overflow: hidden; }
+.fi-ta-header-ctn { border-color: var(--fi-line); }
+.fi-ta-header-toolbar { padding: .75rem 1rem; gap: .75rem; }
 .fi-ta-header-cell {
-    font-size: 0.6875rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    background: var(--fi-subtle); color: var(--fi-ink-soft);
+    font-size: .6875rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; padding-block: .625rem;
+    border-bottom: 1px solid var(--fi-line);
+}
+.fi-ta-header-cell-sort-btn { color: inherit; }
+.fi-ta-header-cell-sort-icon { color: var(--fi-line-strong); }
+.fi-ta-header-cell.fi-sorted .fi-ta-header-cell-sort-icon { color: var(--fi-accent); }
+.fi-ta-row { transition: background-color 90ms ease-out; }
+.fi-ta-row:hover, .fi-ta-record:hover { background: var(--fi-row-hover); }
+.fi-ta-row.fi-selected { background: var(--fi-accent-soft); }
+.fi-ta-cell { border-color: var(--fi-line); }
+.fi-ta-text-item { padding-block: .5rem; }
+.fi-ta-text-item-label { font-size: .875rem; }
+.fi-ta-text .fi-ta-text-item-label.fi-font-bold, .fi-ta-text.fi-font-bold { font-weight: 700; }
+.fi-ta-empty-state { padding-block: 4rem; }
+.fi-ta-empty-state-icon-ctn { background: var(--fi-accent-soft); color: var(--fi-accent); }
+.fi-ta-empty-state-heading { font-family: var(--fi-display); font-weight: 800; font-size: 1.125rem; }
+.fi-ta-empty-state-description { color: var(--fi-ink-soft); }
+.fi-pagination { border-color: var(--fi-line); }
+.fi-pagination-overview { color: var(--fi-ink-soft); font-size: .8125rem; }
+.fi-pagination-item.fi-active .fi-pagination-item-label, .fi-pagination-item.fi-active { color: var(--fi-accent); font-weight: 800; }
+.fi-ta-filters-dropdown .fi-ta-filters-header { border-color: var(--fi-line); }
+.fi-ta-record { border-color: var(--fi-line); }
+.fi-ta-record-content { padding-block: .875rem; }
+.fi-ta-actions { gap: .375rem; }
+.fi-ta-text-has-badges { gap: .375rem; }
+.fi-ta-image img { border-radius: 8px; border: 1px solid var(--fi-line); object-fit: cover; }
+.fi-ta-header-ctn .fi-ta-header-heading { font-size: 1.0625rem; font-weight: 700; }
+.fi-ta-header-ctn .fi-ta-header-description { color: var(--fi-ink-soft); font-size: .875rem; }
+.fi-ta-group-header { background: var(--fi-subtle); border-color: var(--fi-line); }
+.fi-ta-summary-row { background: var(--fi-subtle); }
+
+/* ------------------------------------------------------------ badge */
+
+.fi-badge { border-radius: 999px; font-weight: 700; font-size: .6875rem; letter-spacing: .01em; padding: .25rem .625rem; --tw-ring-shadow: 0 0 #0000; }
+.fi-badge.fi-size-sm { padding: .125rem .5rem; }
+.fi-badge.fi-color-primary { background: var(--fi-accent-soft); color: var(--fi-accent-strong); }
+.fi-badge.fi-color-success { background: var(--fi-badge-success-bg); color: var(--fi-badge-success-ink); }
+.fi-badge.fi-color-warning { background: var(--fi-badge-warning-bg); color: var(--fi-badge-warning-ink); }
+.fi-badge.fi-color-danger { background: var(--fi-badge-danger-bg); color: var(--fi-badge-danger-ink); }
+.fi-badge.fi-color-info { background: var(--fi-badge-info-bg); color: var(--fi-badge-info-ink); }
+.fi-badge.fi-color-gray { background: var(--fi-badge-gray-bg); color: var(--fi-badge-gray-ink); }
+.fi-badge .fi-icon { color: inherit; }
+
+/* ----------------------------------------------------------- pulsanti */
+
+.fi-btn { font-weight: 700; letter-spacing: 0; border-radius: 8px; transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
+.fi-btn.fi-size-md { font-size: .875rem; }
+.fi-btn:not(.fi-color):not(.fi-link):not(.fi-icon-btn):not(.fi-dropdown-list-item):not(.fi-outlined) {
+    border: 1px solid var(--fi-line-strong); background: var(--fi-panel); color: var(--fi-ink); box-shadow: 0 1px 1px oklch(20% 0.01 80 / .04);
+}
+.fi-btn:not(.fi-color):not(.fi-link):not(.fi-icon-btn):not(.fi-dropdown-list-item):not(.fi-outlined):hover { background: var(--fi-subtle); border-color: var(--fi-line-hover); }
+.fi-btn.fi-color-primary:not(.fi-outlined):not(.fi-link) { background: var(--fi-accent-fill); color: var(--fi-on-accent); border: 1px solid var(--fi-accent-fill-strong); box-shadow: inset 0 1px 0 oklch(100% 0 0 / .14); }
+.fi-btn.fi-color-primary:not(.fi-outlined):not(.fi-link):hover { background: var(--fi-accent-fill-strong); color: var(--fi-on-accent); }
+.fi-btn.fi-color-primary .fi-icon { color: inherit; }
+.fi-btn.fi-color-danger:not(.fi-outlined):not(.fi-link) { background: oklch(50% 0.19 27); color: #fff; }
+.fi-btn.fi-color-gray.fi-outlined, .fi-btn.fi-outlined { border-color: var(--fi-line-strong); }
+.fi-btn.fi-color-gray:not(.fi-outlined):not(.fi-link) { background: var(--fi-panel); border: 1px solid var(--fi-line-strong); color: var(--fi-ink); --tw-ring-shadow: 0 0 #0000; }
+.fi-btn.fi-color-gray:not(.fi-outlined):not(.fi-link):hover { background: var(--fi-subtle); }
+.fi-btn.fi-link, .fi-link { color: var(--fi-accent); }
+.fi-icon-btn { border-radius: 8px; color: var(--fi-ink-soft); }
+.fi-icon-btn:hover { background: var(--fi-muted); color: var(--fi-ink); }
+.fi-btn-group .fi-btn { border-radius: 0; }
+.fi-btn-group .fi-btn:first-child { border-start-start-radius: 8px; border-end-start-radius: 8px; }
+.fi-btn-group .fi-btn:last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
+.fi-ac { gap: .5rem; }
+
+/* ----------------------------------------------------------- moduli */
+
+.fi-fo-field-label-content, .fi-fo-field-wrp-label { font-size: .8125rem; font-weight: 700; color: var(--fi-ink); }
+.fi-fo-field-label-required-mark { color: var(--fi-accent); }
+.fi-fo-field-wrp-hint, .fi-fo-field-wrp-helper-text, .fi-sc-text.fi-size-sm { font-size: .8125rem; color: var(--fi-ink-soft); line-height: 1.55; }
+.fi-fo-field-wrp-error-message { font-size: .8125rem; font-weight: 600; }
+.fi-fo-field-wrp-error-message::first-letter { text-transform: uppercase; }
+.fi-input-wrp, .fi-fo-file-upload-dropzone, .fi-fo-rich-editor, .fi-fo-markdown-editor, .fi-select-input {
+    border: 1px solid var(--fi-line-strong); border-radius: 8px; box-shadow: none; --tw-ring-shadow: 0 0 #0000; background: var(--fi-panel);
+}
+.fi-input-wrp:hover:not(:focus-within) { border-color: var(--fi-line-hover); }
+.fi-input-wrp:focus-within { border-color: var(--fi-accent); box-shadow: 0 0 0 3px oklch(from var(--fi-accent) l c h / .18); }
+.fi-input-wrp.fi-disabled { background: var(--fi-subtle); }
+.fi-input-wrp-label, .fi-input-wrp-prefix, .fi-input-wrp-suffix { color: var(--fi-ink-soft); font-size: .875rem; }
+.fi-input, .fi-select-input, .fi-fo-textarea { font-size: .9375rem; }
+.fi-input::placeholder, .fi-fo-textarea::placeholder { color: var(--fi-placeholder); }
+.fi-checkbox-input, .fi-radio-input { border-color: var(--fi-line-strong); border-radius: 5px; }
+.fi-radio-input { border-radius: 999px; }
+.fi-checkbox-input:checked, .fi-radio-input:checked { background-color: var(--fi-accent-fill); border-color: var(--fi-accent-fill); }
+.fi-toggle button[aria-checked='true'] { background: var(--fi-accent-fill); }
+.fi-fo-rich-editor-toolbar { border-color: var(--fi-line); background: var(--fi-subtle); gap: .25rem; }
+.fi-fo-rich-editor-tool { border-radius: 6px; }
+.fi-fo-rich-editor-tool:hover { background: var(--fi-muted-strong); }
+.fi-fo-file-upload-dropzone { border-style: dashed; background: var(--fi-subtle); }
+.fi-fo-repeater-item, .fi-fo-builder-item { border: 1px solid var(--fi-line); border-radius: 10px; box-shadow: none; --tw-ring-shadow: 0 0 #0000; }
+.fi-fo-repeater-item-header, .fi-fo-builder-item-header { background: var(--fi-subtle); border-color: var(--fi-line); }
+.fi-fo-repeater-actions { flex-wrap: wrap; gap: .5rem; }
+.fi-fieldset { padding: 1rem 1.25rem; }
+.fi-fieldset-label { font-weight: 700; font-size: .875rem; }
+.fi-fo-toggle-buttons-btn-ctn { gap: .5rem; }
+.fi-fo-toggle-buttons-input + label.fi-btn { border-radius: 999px; }
+/* Le scelte non selezionate restano neutre. Filament colora ogni etichetta con
+   le classi del suo colore (`fi-color-*`, campitura piena): con una regola meno
+   specifica di quelle, nel campo «Stato» tutte le opzioni restavano arancioni e
+   non si capiva quale fosse scelta. Il selettore ripetuto alza la specificità
+   sopra quella di Filament senza ricorrere a `!important`. */
+.fi-fo-toggle-buttons-input:not(:checked) + label.fi-btn.fi-btn,
+.fi-fo-toggle-buttons-input:not(:checked) + label.fi-btn.fi-btn[class*='fi-color'] {
+    background: var(--fi-panel); color: var(--fi-ink); box-shadow: inset 0 0 0 1px var(--fi-line-strong);
+}
+.fi-fo-toggle-buttons-input:not(:checked) + label.fi-btn.fi-btn:hover,
+.fi-fo-toggle-buttons-input:not(:checked) + label.fi-btn.fi-btn[class*='fi-color']:hover { background: var(--fi-subtle); }
+
+/* La locandina nelle colonne delle tabelle (`PosterColumn`): 3/4, angoli del
+   pannello, fondo neutro mentre carica. */
+.fi-poster-column { border-radius: 6px; background: var(--fi-muted); }
+.fi-fo-toggle-buttons-input:checked + label.fi-btn {
+    background: var(--fi-accent-fill); color: var(--fi-on-accent); box-shadow: none;
+}
+.fi-fo-toggle-buttons-input + label.fi-btn::before { content: '○'; width: 1em; flex-shrink: 0; }
+.fi-fo-toggle-buttons-input:checked + label.fi-btn::before { content: '✓'; }
+.fi-fo-toggle-buttons-input:focus-visible + label.fi-btn { outline: 2px solid var(--fi-accent); outline-offset: 3px; }
+.fi-fo-toggle-buttons-input + label.fi-btn .fi-icon { color: inherit; }
+.fi-sc-section > .fi-section-header { padding-bottom: 1rem; }
+
+/* Select labels are generated in PHP: do not depend on scanned utilities. */
+.practical-icon-option { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; vertical-align: middle; }
+.practical-icon-option > .practical-icon-preview { width: 20px; height: 20px; min-width: 20px; max-width: 20px; flex: 0 0 20px; color: var(--fi-ink-soft); fill: none; stroke-width: 1.5; }
+/* Only icon menus use columns; ordinary selects keep their native layout. */
+[role='listbox'] > ul:has(.practical-icon-option) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .25rem; }
+[role='option']:has(.practical-icon-option) { min-height: 44px; }
+
+/* ---------------------------------------------------- tab e wizard */
+
+.fi-tabs { background: transparent; border-bottom: 1px solid var(--fi-line); border-radius: 0; padding: 0; gap: .25rem; box-shadow: none; --tw-ring-shadow: 0 0 #0000; }
+.fi-tabs-item { border-radius: 0; padding: .75rem .875rem; font-size: .875rem; font-weight: 600; color: var(--fi-ink-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.fi-tabs-item:hover { background: transparent; color: var(--fi-ink); }
+.fi-tabs-item.fi-active { background: transparent; color: var(--fi-accent-strong); border-bottom-color: var(--fi-accent); box-shadow: none; }
+.fi-tabs-item.fi-active .fi-icon, .fi-tabs-item.fi-active .fi-tabs-item-label { color: inherit; }
+.fi-tabs-item .fi-badge { margin-inline-start: .375rem; }
+.fi-sc-tabs-tab-ctn .fi-tabs { margin-bottom: 1.25rem; }
+.fi-resource-edit-record-page .fi-tabs, .fi-resource-create-record-page .fi-tabs { flex-wrap: wrap; overflow: visible; }
+.fi-sc-wizard-header { border-color: var(--fi-line); padding: .75rem 0; }
+.fi-sc-wizard-header-step-icon-ctn { border-radius: 999px; }
+.fi-sc-wizard-header-step.fi-active .fi-sc-wizard-header-step-icon-ctn { background: var(--fi-accent-fill); color: var(--fi-on-accent); }
+.fi-sc-wizard-header-step.fi-completed .fi-sc-wizard-header-step-icon-ctn { background: var(--fi-accent-soft); color: var(--fi-accent-strong); }
+.fi-sc-wizard-header-step-label { font-size: .875rem; font-weight: 700; }
+.fi-sc-wizard-header-step-description { font-size: .75rem; color: var(--fi-ink-soft); }
+.fi-sc-wizard-footer { border-color: var(--fi-line); }
+.fi-page-sub-navigation-tabs { border-bottom: 1px solid var(--fi-line); padding-bottom: 0; }
+
+/* ------------------------------------------------------- pagina record */
+
+.fi-resource-edit-record-page .fi-header, .fi-resource-view-record-page .fi-header { flex-direction: column; align-items: stretch; }
+.fi-resource-edit-record-page .fi-header > div, .fi-resource-view-record-page .fi-header > div { min-width: 0; }
+.fi-resource-edit-record-page .fi-header.fi-header-has-breadcrumbs .fi-header-actions-ctn { margin-top: 0; }
+.fi-resource-edit-record-page .fi-header-actions-ctn > .fi-ac { flex-wrap: wrap; justify-content: flex-start; }
+.fi-header-actions-ctn .fi-ac { gap: .5rem; }
+.fi-form-actions { padding-top: .25rem; }
+.fi-in-entry-wrp-label { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--fi-ink-soft); }
+.fi-in-text-item { font-size: .9375rem; }
+
+/* Keep the event overview, edit and statistics tabs directly accessible on mobile. */
+.fi-page-has-sub-navigation-top .fi-page-sub-navigation-tabs { display: flex; }
+.fi-page-has-sub-navigation-top .fi-page-sub-navigation-dropdown { display: none; }
+
+/* ------------------------------------------------------- accesso */
+
+.fi-simple-layout { background: var(--fi-canvas); }
+.fi-simple-main { border: 1px solid var(--fi-line); border-radius: 16px; box-shadow: var(--fi-shadow-pop); --tw-ring-shadow: 0 0 #0000; padding-block: 2.5rem; }
+.fi-simple-header .fi-logo { font-size: 1.5rem; }
+.fi-simple-header-heading { font-size: 1.5rem; font-weight: 800; }
+.fi-simple-header-subheading { color: var(--fi-ink-soft); }
+.fi-simple-page .fi-btn.fi-color-primary { width: 100%; min-height: 2.75rem; }
+
+/* ------------------------------------------------------ calendario */
+
+.ec-toolbar { flex-wrap: wrap; gap: .75rem; }
+.ec-toolbar > div { min-width: 0; flex-wrap: wrap; gap: .35rem; }
+.ec-toolbar .ec-button-group { display: flex; flex-wrap: wrap; gap: .25rem; }
+.ec-toolbar .ec-title { overflow-wrap: anywhere; font-family: var(--fi-display); font-weight: 800; }
+.ec { --ec-border-color: var(--fi-line); --ec-today-bg-color: var(--fi-accent-soft); --ec-button-border-color: var(--fi-line-strong); --ec-button-active-bg-color: var(--fi-accent-fill); --ec-button-active-border-color: var(--fi-accent-fill-strong); --ec-button-active-text-color: var(--fi-on-accent); font-size: .8125rem; }
+/* Nello scuro il giorno di oggi resta un velo: a .22 colorava tutta la colonna della vista giornaliera. */
+:root.dark .ec { --ec-today-bg-color: oklch(from #b54d23 l c h / .1); }
+.ec-day-head, .ec-days .ec-day-head { font-size: .75rem; font-weight: 700; color: var(--fi-ink-soft); }
+.ec-event { border-radius: 4px; font-size: .75rem; }
+@media (max-width: 48rem) {
+    .fi-tabs { flex-wrap: wrap; justify-content: flex-start; overflow: visible; }
+    .fi-tabs-item { white-space: normal; min-width: 0; }
+    .ec-toolbar { align-items: flex-start; }
+    .ec-toolbar > div { max-width: 100%; }
+}
+/* Sul telefono le schede (di una pagina e di un modulo) stanno su una riga
+   che scorre di lato, come sul sito: andando a capo su tre righe la scheda
+   attiva si perdeva in mezzo alle altre. Lo scorrimento resta dentro la
+   striscia delle schede, la pagina non si allarga. */
+@media (max-width: 639px) {
+    .fi-tabs, .fi-sc-tabs .fi-tabs,
+    .fi-resource-edit-record-page .fi-tabs, .fi-resource-create-record-page .fi-tabs {
+        flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overflow-y: hidden;
+        max-width: 100%; scrollbar-width: thin; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+    }
+    .fi-tabs .fi-tabs-item { white-space: nowrap; flex-shrink: 0; min-width: max-content; }
 }
 
-:root:not(.dark) .fi-ta-header-cell {
-    color: oklch(38.5% 0.007 110);
-    background-color: oklch(96.4% 0.006 110);
+/* ------------------------------------------------------------ mobile */
+
+@media (max-width: 1023px) {
+    .fi-sidebar { border-right: 0; }
+    .fi-page-header-main-ctn { padding-block: 1.25rem 2rem; gap: 1.25rem; }
+    .fi-header-heading { font-size: 1.5rem; }
+    .fi-section:not(.fi-section-not-contained):not(.fi-aside) > .fi-section-content-ctn > .fi-section-content { padding: 1rem; }
+    .fi-wi-stats-overview-stat { padding: 1rem; }
+    .fi-wi-stats-overview-stat-value { font-size: 1.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .fi-btn, .fi-ta-row, .fi-wi-stats-overview-stat, .itb-action { transition: none; }
 }
 
-.fi-section-header-heading,
-.fi-modal-heading {
-    font-weight: 700;
-    letter-spacing: -0.01em;
+/* ---------------------------------------------------- analytics */
+
+.analytics-legend { display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: .875rem; margin-bottom: 28px; }
+.analytics-legend > span { display: flex; align-items: center; gap: 8px; }
+.analytics-legend strong { font-variant-numeric: tabular-nums; }
+.analytics-key { width: 22px; height: 3px; background: var(--fi-accent); }
+.analytics-key-profile { background: none; border-top: 3px dashed var(--fi-ink); }
+.analytics-plot { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; }
+.analytics-plot svg { width: 100%; height: 240px; overflow: visible; }
+.analytics-axis { display: flex; flex-direction: column; justify-content: space-between; padding: 10px 0; font-size: .75rem; color: var(--fi-ink-soft); text-align: right; }
+.analytics-dates { grid-column: 2; display: flex; justify-content: space-between; font-size: .75rem; color: var(--fi-ink-soft); }
+.analytics-gridline { stroke: var(--fi-line); vector-effect: non-scaling-stroke; }
+.analytics-line { fill: none; stroke: var(--fi-accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.analytics-line-profile { stroke: var(--fi-ink); stroke-dasharray: 6 4; }
+.analytics-point { fill: var(--fi-accent); }
+.analytics-bars { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.analytics-bar-row > div:first-child { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; margin-bottom: 9px; }
+.analytics-bar-row strong { font-variant-numeric: tabular-nums; }
+.analytics-bar-track { height: 8px; background: var(--fi-muted); border-radius: 3px; overflow: hidden; }
+.analytics-bar-track span { display: block; height: 100%; background: var(--fi-accent); border-radius: inherit; }
+@media (max-width: 640px) { .analytics-bars { gap: 18px; } .analytics-plot svg { height: 190px; } }
+
+.event-ticketing-links { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+
+
+.event-ticketing-intro { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; }
+.event-ticketing-intro > p { margin: 0; line-height: 1.6; }
+.event-ticketing-intro .event-ticketing-links { margin-top: .25rem; }
+
+.ad-intro > p, .ad-muted, .ad-context, .ad-filter-foot p { color: var(--fi-ink-soft); font-size: .875rem; line-height: 1.6; }
+.ad-intro > p { max-width: 72ch; margin-bottom: 20px; }
+.ad-periods, .ad-export, .ad-filter-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ad-filter-foot { justify-content: space-between; margin-top: 20px; }
+.ad-filter-foot p { max-width: 70ch; }
+/* Numeri in una riga che va a capo: mai una griglia a sei colonne che schiaccia le etichette. */
+.ad-summary, .ad-stat-row, .ad-profile-metrics { display: flex; flex-wrap: wrap; gap: 20px 32px; }
+.ad-summary > div, .ad-stat-row > div, .ad-profile-metrics > div { flex: 1 1 8rem; min-width: 0; }
+@media (min-width: 1024px) { .ad-summary > div { flex-basis: 13rem; } }
+.ad-stat-row dt { font-size: .75rem; color: var(--fi-ink-soft); line-height: 1.5; }
+.ad-stat-row dd { font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.ad-summary dt, .ad-event-facts dt, .ad-paid-totals dt { font-size: .75rem; color: var(--fi-ink-soft); line-height: 1.5; }
+.ad-summary dd { font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 8px; }
+.ad-chart-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 24px; }
+.ad-chart-legend { display: flex; gap: 20px; flex-wrap: wrap; font-size: .75rem; margin-bottom: 16px; }
+.ad-chart-legend span::before { content: ''; display: inline-block; width: 18px; border-top: 3px solid var(--fi-accent); margin-right: 8px; vertical-align: middle; }
+.ad-chart-legend .ad-series-1::before { border-color: var(--fi-ink); border-top-style: dashed; }
+.ad-trend svg { width: 100%; height: 230px; overflow: visible; }
+.ad-gridline { stroke: var(--fi-line); }
+.ad-axis-label { font-size: 12px; fill: var(--fi-ink-soft); }
+.ad-line { fill: none; stroke-width: 2.5; stroke: var(--fi-accent); vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.ad-line-1 { stroke: var(--fi-ink); stroke-dasharray: 5 5; }
+.ad-point { fill: var(--fi-accent); }
+.ad-point-1 { fill: var(--fi-ink); }
+.ad-point:focus { outline: 2px solid var(--fi-ink); }
+.ad-chart-dates { display: flex; justify-content: space-between; color: var(--fi-ink-soft); font-size: .75rem; }
+.ad-bars { display: grid; gap: 18px; }
+.ad-bar-row > div { display: flex; justify-content: space-between; gap: 20px; align-items: start; font-size: .8125rem; margin-bottom: 7px; }
+.ad-bar-row strong { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ad-bar-row small { display: block; color: var(--fi-ink-soft); font-weight: 400; margin-top: 2px; }
+.ad-bar-row svg { width: 100%; height: 6px; }
+.ad-bar-track { fill: var(--fi-muted); }
+.ad-bar-value { fill: var(--fi-accent); }
+.ad-event-facts, .ad-paid-totals { display: flex; gap: 32px; flex-wrap: wrap; }
+.ad-event-facts dd { margin-top: 6px; font-weight: 600; }
+.ad-paid-totals { margin-bottom: 28px; }
+.ad-paid-totals dd { font-size: 1.5rem; font-weight: 700; }
+.ad-table-toolbar { display: grid; gap: 18px; margin-bottom: 20px; }
+.ad-datasets { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--fi-line); }
+.ad-dataset { padding: 14px 12px; font-size: .8125rem; white-space: nowrap; border-bottom: 2px solid transparent; }
+.ad-dataset span { color: var(--fi-ink-soft); margin-left: 5px; font-variant-numeric: tabular-nums; }
+.ad-dataset.is-active { color: var(--fi-accent); border-color: var(--fi-accent); font-weight: 700; }
+.ad-dataset:hover { background: var(--fi-muted); }
+.ad-table-scroll { max-width: 100%; overflow-x: auto; margin-bottom: 18px; }
+.ad-table { border-collapse: collapse; width: 100%; font-size: .8125rem; }
+.ad-table th { white-space: nowrap; font-size: .75rem; font-weight: 600; color: var(--fi-ink-soft); background: var(--fi-subtle); }
+.ad-table th, .ad-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--fi-line); }
+.ad-table td { min-width: 100px; max-width: 330px; }
+.ad-table td:has(.ad-drilldown) { min-width: 230px; }
+.ad-table tbody tr:hover { background: var(--fi-row-hover); }
+.ad-table .ad-number { text-align: right; font-variant-numeric: tabular-nums; }
+.ad-table tbody th { background: transparent; color: inherit; font-size: .8125rem; font-weight: 600; white-space: normal; }
+.ad-drilldown { text-align: left; text-decoration: underline; text-underline-offset: 3px; color: var(--fi-accent); font-weight: 600; }
+.ad-definitions { display: grid; gap: 14px; }
+.ad-definitions summary { cursor: pointer; font-weight: 600; font-size: .875rem; }
+.ad-definitions p { max-width: 75ch; color: var(--fi-ink-soft); font-size: .8125rem; line-height: 1.7; }
+.ad-loading { color: var(--fi-accent); font-size: .875rem; }
+@media(max-width: 760px) { .ad-summary dd { font-size: 1.5rem; } .ad-trend svg { height: 190px; } .ad-bar-row > div { gap: 12px; } }
+.ad-profile-metrics dt { color: var(--fi-ink-soft); font-size: .75rem; line-height: 1.5; }
+.ad-profile-metrics dd { font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.ad-subject-description { margin-top: 24px; font-size: .875rem; line-height: 1.7; }
+.ad-subject-description summary { cursor: pointer; font-weight: 600; }
+.ad-subject-description p { max-width: 80ch; margin-top: 12px; white-space: pre-line; overflow-wrap: anywhere; }
+.ad-event-facts dd { overflow-wrap: anywhere; }
+.ad-event-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+.ad-event-overview > * { min-width: 0; }
+.ad-read-description { margin-top: 24px; white-space: normal; line-height: 1.7; max-width: 80ch; overflow-wrap: anywhere; }
+.ad-read-description a { color: var(--fi-accent); }
+
+.ad-active-filters { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; padding: 20px; border: 1px solid var(--fi-line); border-radius: 12px; background: var(--fi-subtle); }
+.ad-active-filters strong { font-size: .875rem; }
+.ad-active-filters dl { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 12px; }
+.ad-active-filters dt { color: var(--fi-ink-soft); font-size: .75rem; }
+.ad-active-filters dd { font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; }
+
+
+/* A warm, clearly identified workspace with shortcuts distinct from the page actions. */
+.fi-topbar:has(.itb-context) { background: var(--fi-ctx-bg); border-bottom: 1px solid var(--fi-ctx-line); box-shadow: none; gap: 20px; padding-block: 10px; }
+.fi-topbar:has(.itb-context) .fi-topbar-start { display: none; }
+.fi-topbar:has(.itb-context) > .fi-icon-btn { order: 0; flex-shrink: 0; }
+.itb-context { min-height: 48px; order: 1; display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; color: var(--fi-ink); }
+.itb-mark { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 10px; background: var(--fi-ctx-fill); color: var(--fi-on-ctx-fill); }
+.itb-mark .fi-icon { width: 23px; height: 23px; }
+.itb-identity { min-width: 0; }
+.itb-identity small { display: block; color: var(--fi-ctx-ink-soft); font-size: .6875rem; font-weight: 700; }
+.itb-identity strong { display: block; max-width: 25ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9375rem; font-weight: 800; }
+.itb-actions { order: 2; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.itb-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 10px 12px; border-radius: 8px; color: var(--fi-ctx-action); font-size: .8125rem; font-weight: 750; white-space: nowrap; transition: background-color 160ms ease-out; }
+.itb-action > .fi-icon { width: 19px; height: 19px; flex-shrink: 0; }
+.itb-action:hover { background: var(--fi-ctx-hover); }
+.itb-action:focus-visible, .itb-context:focus-visible { outline: 2px solid var(--fi-accent); outline-offset: 3px; }
+.itb-primary { background: var(--fi-ctx-fill); color: var(--fi-on-ctx-fill); }
+.itb-primary:hover { background: var(--fi-ctx-fill-strong); }
+.itb-more { min-width: 48px; min-height: 48px; border: 1px solid var(--fi-ctx-more-line); }
+.itb-more .fi-icon { width: 19px; height: 19px; }
+/* «Altro» con la parola da 640 px; sotto, solo i puntini (il nome resta in aria-label). */
+.itb-more-label, .itb-more-chevron { display: none; }
+@media (min-width: 640px) {
+    .itb-more-label, .itb-more-chevron { display: inline; }
+    .itb-more-dots { display: none; }
+}
+.itb-short-label { display: none; }
+.fi-topbar:has(.itb-context) .fi-topbar-end { order: 3; margin-inline-start: 0; gap: 12px; }
+.fi-topbar:has(.itb-context) .fi-global-search { max-width: 200px; }
+@media (max-width: 1199px) {
+    .fi-topbar:has(.itb-context) { flex-wrap: wrap; column-gap: 12px; row-gap: 8px; }
+    .itb-actions { order: 4; width: 100%; padding-top: 8px; border-top: 1px solid var(--fi-ctx-divider); }
+    .fi-topbar:has(.itb-context) .fi-topbar-end { margin-inline-start: auto; }
+}
+@media (max-width: 639px) {
+    .fi-topbar:has(.itb-context) { padding-inline: 12px; gap: 8px; }
+    .itb-context { gap: 8px; }
+    .itb-mark { display: none; }
+    .itb-identity strong { font-size: .8125rem; max-width: 15ch; }
+    .fi-topbar:has(.itb-context) .fi-global-search { width: 120px; }
+    .fi-topbar:has(.itb-context) .fi-topbar-end { gap: 8px; }
+    .itb-wide-label { display: none; }
+    .itb-short-label { display: inline; }
+    .itb-action { padding-inline: 8px; font-size: .75rem; gap: 5px; }
+    .itb-actions { justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) { .itb-action { transition: none; } }
+@media (max-width: 380px) {
+    .itb-actions { gap: 4px; }
+    .itb-action { padding-inline: 6px; }
+    .itb-action:not(.itb-primary):not(.itb-more) > .fi-icon { display: none; }
 }
 
-.fi-header-heading {
-    font-weight: 800;
-    letter-spacing: -0.02em;
+/* ======================================================================
+ * Contratto comune dei pannelli (piano «pannelli leggibili», §2).
+ * Le viste `filament/partials/{event-option,event-row,stat-cards}`, la
+ * mappa dei moduli, i colori di stato del calendario della redazione e la
+ * barra «Salva» fissa. Ogni colore passa da un token: valgono in chiaro e
+ * in scuro senza regole doppie.
+ * ==================================================================== */
+
+:root {
+    /* Gli stati di un evento nel calendario della redazione: fondo pieno e
+       testo bianco, contrasto almeno 4,5:1 in tutti e due i temi. */
+    --panel-status-published: oklch(46% 0.12 150);
+    --panel-status-pending: oklch(50% 0.12 62);
+    --panel-status-draft: oklch(47% 0.01 80);
+    --panel-status-rejected: oklch(49% 0.17 27);
+    --panel-status-cancelled: oklch(42% 0.06 20);
+    --panel-status-archived: oklch(45% 0.04 250);
+    --panel-status-ink: #fff;
+}
+:root.dark {
+    --panel-status-published: oklch(48% 0.11 150);
+    --panel-status-pending: oklch(50% 0.11 62);
+    --panel-status-draft: oklch(44% 0.01 80);
+    --panel-status-rejected: oklch(50% 0.16 27);
+    --panel-status-cancelled: oklch(40% 0.05 20);
+    --panel-status-archived: oklch(44% 0.04 250);
+    --panel-status-ink: #fff;
 }
 
-/*
- * ─── Densità ─────────────────────────────────────────────────────────────
- *
- * Il testo delle celle respira 8 px invece di 16: negli elenchi di sola
- * lettura le righe si stringono e se ne confrontano più a colpo d'occhio, che
- * è ciò per cui si guarda un elenco.
- *
- * **Dove ci sono pulsanti di riga non cambia nulla, ed è giusto così.** Nei
- * Locali la riga resta a 69 px perché l'altezza la detta «Moderazione», non il
- * testo. Misurato: una prima versione di questa regola, messa sulla cella
- * invece che sul contenuto, si sommava al margine esistente e faceva crescere
- * le righe da 69 a 77 px — un ritocco pensato per stringere che allargava.
- */
-.fi-ta-text-item {
-    padding-top: 0.5rem;
-    padding-bottom: 0.5rem;
+/* Una voce del selettore di eventi: locandina 36×48, titolo su una riga,
+   sotto «sab 22 nov, 21:00 · locale». */
+.incitta-event-option { display: flex; align-items: center; gap: .75rem; min-width: 0; width: 100%; text-align: start; }
+.incitta-event-option-poster {
+    flex: none; width: 36px; height: 48px; object-fit: cover; border-radius: var(--radius-xs);
+    background: var(--fi-muted); border: 1px solid var(--fi-line);
+}
+.incitta-event-option-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; gap: .125rem; }
+.incitta-event-option-title { font-weight: 700; color: var(--fi-ink); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.incitta-event-option-meta { font-size: .8125rem; line-height: 1.4; color: var(--fi-ink-soft); overflow-wrap: anywhere; }
+.incitta-event-option-more { color: var(--fi-ink-soft); font-weight: 600; }
+.incitta-event-option-badge { flex: none; }
+.incitta-occurrence-option { display: flex; flex-direction: column; gap: .125rem; min-width: 0; }
+.incitta-occurrence-option-when { font-weight: 650; color: var(--fi-ink); }
+.incitta-occurrence-option-venue { font-size: .8125rem; color: var(--fi-ink-soft); }
+/* Nella tendina, la voce occupa tutta la riga e va a capo invece di uscire.
+   L'elemento che la avvolge prenderebbe la larghezza minima del titolo su una
+   riga: sul telefono la voce usciva dalla tendina (EventSelect ed EventPicker). */
+.fi-select-input-option:has(.incitta-event-option), .fi-select-input-option:has(.incitta-occurrence-option) { white-space: normal; }
+.fi-select-input-option:has(.incitta-event-option) > span { min-width: 0; }
+
+/* La riga di un evento: locandina, titolo, «data · locale», righe in più,
+   barra e, a destra (sotto sul telefono), un numero o dei pulsanti. */
+.incitta-event-row { display: flex; align-items: flex-start; gap: .875rem; min-width: 0; color: var(--fi-ink); --incitta-poster-w: 48px; }
+.incitta-event-row-sm { --incitta-poster-w: 36px; gap: .75rem; }
+.incitta-event-row-lg { --incitta-poster-w: 72px; gap: 1rem; }
+.incitta-event-row-link { border-radius: var(--radius-md); padding: .375rem; margin: -.375rem; transition: background-color 120ms ease-out; }
+.incitta-event-row-link:hover { background: var(--fi-row-hover); }
+.incitta-event-row-link:focus-visible { outline: 2px solid var(--fi-accent); outline-offset: 2px; }
+.incitta-event-row-poster {
+    flex: none; width: var(--incitta-poster-w); height: auto; aspect-ratio: 3 / 4; object-fit: cover;
+    border-radius: var(--radius-sm); background: var(--fi-muted); border: 1px solid var(--fi-line);
+}
+.incitta-event-row-body { flex: 1 1 auto; min-width: 0; }
+.incitta-event-row-title { margin: 0; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.incitta-event-row-lg .incitta-event-row-title { font-family: var(--fi-display); font-size: 1.125rem; font-weight: 800; }
+.incitta-event-row-meta { margin: .125rem 0 0; font-size: .8125rem; line-height: 1.45; color: var(--fi-ink-soft); }
+.incitta-event-row-badges { display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .375rem; }
+.incitta-event-row-bar { height: 4px; margin-top: .5rem; border-radius: 2px; background: var(--fi-muted); overflow: hidden; }
+.incitta-event-row-bar > span { display: block; height: 100%; background: var(--fi-accent); border-radius: inherit; }
+.incitta-event-row-trailing { flex: none; display: flex; align-items: center; gap: .5rem; text-align: end; font-variant-numeric: tabular-nums; }
+@media (max-width: 639px) {
+    .incitta-event-row { flex-wrap: wrap; }
+    .incitta-event-row-body { flex-basis: calc(100% - var(--incitta-poster-w) - 1rem); }
+    .incitta-event-row-trailing { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; text-align: start; margin-inline-start: calc(var(--incitta-poster-w) + .875rem); }
 }
 
-/*
- * ─── Barra laterale ──────────────────────────────────────────────────────
- *
- * La voce attiva porta una barra lime a sinistra e un fondo appena tinto: si
- * trova con la coda dell'occhio tornando da un'altra finestra, che è il
- * momento in cui serve.
- */
-:root:not(.dark) .fi-sidebar-item a[aria-current='page'] {
-    background-color: oklch(97% 0.06 110);
-    box-shadow: inset 3px 0 0 0 var(--fi-lime-ink);
-    font-weight: 700;
+/* I numeri: uno per riga sul telefono, affiancati da 640 px. */
+.incitta-stat-cards { display: flex; flex-direction: column; gap: 1.125rem; margin: 0; }
+.incitta-stat-card { display: flex; flex-direction: column; min-width: 0; }
+.incitta-stat-card-value {
+    order: -1; margin: 0; font-family: var(--fi-display); font-size: 1.75rem; font-weight: 800; line-height: 1.1;
+    letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--fi-ink);
+}
+.incitta-stat-card-value-empty { font-family: var(--font-sans); font-size: 1rem; font-weight: 700; letter-spacing: 0; color: var(--fi-ink-soft); }
+.incitta-stat-card-label { margin-top: .25rem; font-size: .875rem; font-weight: 700; line-height: 1.4; color: var(--fi-ink); }
+.incitta-stat-card-hint { margin: .125rem 0 0; font-size: .8125rem; line-height: 1.5; color: var(--fi-ink-soft); }
+@media (min-width: 640px) {
+    .incitta-stat-cards { flex-direction: row; flex-wrap: wrap; gap: 1.5rem 2rem; }
+    .incitta-stat-card { flex: 1 1 12rem; }
 }
 
-.dark .fi-sidebar-item a[aria-current='page'] {
-    box-shadow: inset 3px 0 0 0 var(--fi-lime);
-    font-weight: 700;
+/* La mappa dei moduli (`MapPicker`): segnaposto del colore del pannello,
+   tasselli scuri nel tema scuro, una riga che dice dov'è il punto. Il foglio
+   della mappa (`filament-map.css`) arriva dopo questo: i selettori partono
+   da `.fi-map-picker` per valere su quelli. */
+.fi-map-picker .fi-map-picker-canvas { border: 1px solid var(--fi-line-strong); border-radius: var(--radius-lg); background: var(--fi-muted); overflow: hidden; }
+.fi-map-picker .mappa-segnaposto span {
+    width: 20px; height: 20px; margin: 3px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+    background: var(--fi-accent-fill); border: 2px solid var(--fi-panel); box-shadow: 0 1px 4px oklch(0% 0 0 / .35);
+}
+.fi-map-picker .fi-map-picker-canvas .leaflet-bar a { background: var(--fi-panel); color: var(--fi-ink); border-color: var(--fi-line); }
+.fi-map-picker .fi-map-picker-canvas .leaflet-control-attribution { background: color-mix(in srgb, var(--fi-panel) 85%, transparent); color: var(--fi-ink-soft); }
+.fi-map-picker .fi-map-picker-canvas .leaflet-control-attribution a { color: var(--fi-ink-soft); }
+:root.dark .fi-map-picker .fi-map-picker-canvas .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92); }
+.fi-map-picker .fi-map-picker-hint { margin-top: .5rem; font-size: .8125rem; color: var(--fi-ink-soft); }
+.fi-map-picker .fi-map-picker-status { margin-top: .25rem; font-size: .875rem; line-height: 1.5; color: var(--fi-ink); }
+.fi-map-picker .fi-map-picker-status-icon { display: inline-block; width: 1rem; height: 1rem; margin-inline-end: .25rem; vertical-align: -.15em; color: var(--fi-accent); }
+.fi-map-picker .fi-map-picker-coordinates { margin-inline-start: .25rem; color: var(--fi-ink-soft); font-variant-numeric: tabular-nums; }
+
+/* La barra «Salva» che resta in fondo allo schermo nei moduli lunghi. */
+.incitta-sticky-actions {
+    position: sticky; bottom: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem;
+    margin-top: 1rem; padding: .75rem 1rem; background: var(--fi-panel); border: 1px solid var(--fi-line);
+    border-radius: var(--radius-xl); box-shadow: var(--fi-shadow-pop);
+}
+@media (max-width: 639px) {
+    .incitta-sticky-actions { padding: .625rem .75rem; border-radius: var(--radius-lg); }
+    .incitta-sticky-actions .fi-btn { flex: 1 1 auto; min-height: 2.75rem; }
 }
 
-:root:not(.dark) .fi-sidebar-group-label {
-    font-size: 0.6875rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: oklch(47.5% 0.008 110);
-}
-
-/*
- * ─── Lime leggibile ──────────────────────────────────────────────────────
- *
- * Su fondo chiaro il lime #ccff00 ha 1,4:1 contro il bianco: va bene come
- * superficie, è invisibile come testo. Il lime «da inchiostro» è più scuro —
- * #5c7300, oltre 4,5:1 — e si usa per collegamenti ed etichette.
- *
- * L'esclusione dei pulsanti e delle pastiglie non è cautela: senza di essa
- * questa regola vince sull'inchiostro scuro che Filament mette sul lime pieno,
- * e il testo diventa oliva su lime.
- */
-:root:not(.dark) .fi-color-primary:not(.fi-btn):not(.fi-badge),
-:root:not(.dark) .fi-link-color-primary,
-:root:not(.dark) a.fi-link {
-    color: var(--fi-lime-ink);
-}
-
-/*
- * ─── Marchio ─────────────────────────────────────────────────────────────
- */
-.fi-logo {
-    font-weight: 800;
-    letter-spacing: -0.03em;
+/* Il riquadro che aspetta il caricamento di una tabella collegata (le date di
+   un evento, lo storico): una striscia bassa che pulsa, non un rettangolo
+   vuoto alto come mezza pagina. */
+:is(.fi-resource-edit-record-page, .fi-resource-view-record-page, .fi-resource-create-record-page) .fi-loading-section {
+    height: 3rem !important; border-color: transparent; background: var(--fi-muted);
 }

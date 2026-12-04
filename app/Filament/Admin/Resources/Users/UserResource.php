@@ -4,22 +4,32 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Resources\Users;
 
+use App\Enums\Permission;
+use App\Enums\RegistrationState;
 use App\Enums\UserRole;
 use App\Enums\VenueRole;
 use App\Filament\Admin\Resources\Users\Pages\CreateUser;
 use App\Filament\Admin\Resources\Users\Pages\EditUser;
 use App\Filament\Admin\Resources\Users\Pages\ListUsers;
+use App\Filament\Concerns\HasSentenceCaseNavigationLabel;
+use App\Filament\Support\BulkActions;
+use App\Filament\Support\RoleField;
 use App\Models\City;
 use App\Models\User;
 use App\Models\Venue;
+use App\Services\Carpool\CommunitySafety;
+use App\Services\Community\CommunityModeration;
+use App\Services\Community\WhatsappVerification;
+use App\Services\Users\WhatsappHistory;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -32,7 +42,9 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Hash;
-use Spatie\Permission\Models\Role;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 /**
  * §9.2 — gli utenti, i loro ruoli e l'impersonificazione.
@@ -50,17 +62,40 @@ use Spatie\Permission\Models\Role;
  */
 class UserResource extends Resource
 {
+    use HasSentenceCaseNavigationLabel;
+
     protected static ?string $model = User::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 5;
 
     protected static ?string $recordTitleAttribute = 'name';
 
     public static function getNavigationGroup(): ?string
     {
-        return __('admin.navigation.people');
+        return __('users.navigation_group');
+    }
+
+    /**
+     * Le iscrizioni dell'ultima settimana ancora da completare: la redazione
+     * le vede dal menu senza aprire l'elenco. Senza nessuna, niente numero.
+     */
+    public static function getNavigationBadge(): ?string
+    {
+        $count = RegistrationState::scopeRecent(RegistrationState::scopeIncomplete(User::query()))->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): string
+    {
+        return 'warning';
+    }
+
+    public static function getNavigationBadgeTooltip(): string
+    {
+        return __('users.navigation_badge');
     }
 
     public static function getModelLabel(): string
@@ -102,7 +137,8 @@ class UserResource extends Resource
                             ->label(__('admin.fields.password'))
                             ->password()
                             ->revealable()
-                            ->minLength(8)
+                            // La stessa politica della registrazione (AppServiceProvider), non una regola a parte.
+                            ->rule(Password::defaults())
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->dehydrated(fn (?string $state): bool => filled($state))
                             ->dehydrateStateUsing(fn (string $state): string => Hash::make($state)),
@@ -126,17 +162,17 @@ class UserResource extends Resource
                             ->default('it'),
                     ]),
 
+                Section::make(__('community.moderation'))->schema([
+                    TextInput::make('community_handle')->label(__('community.handle'))->afterStateHydrated(fn (TextInput $component, ?User $record) => $component->state($record?->communityProfile?->handle))->disabled()->dehydrated(false),
+                    DateTimePicker::make('whatsapp_verified_at')->label(__('community.whatsapp.title'))->disabled()->dehydrated(false),
+                    TextInput::make('whatsapp_masked')->label(__('community.whatsapp.phone'))->afterStateHydrated(fn (TextInput $component, ?User $record) => $component->state($record?->whatsapp_phone ? '••••'.substr($record->whatsapp_phone, -4) : '—'))->disabled()->dehydrated(false),
+                    DateTimePicker::make('community_suspended_at')->label(__('community.suspend'))->disabled()->dehydrated(false),
+                ]),
+
                 Section::make(__('admin.sections.roles'))
                     ->description(__('users.roles_help'))
                     ->schema([
-                        Select::make('roles')
-                            ->label(__('users.platform_roles'))
-                            ->relationship('roles', 'name')
-                            ->multiple()
-                            ->preload()
-                            ->getOptionLabelFromRecordUsing(
-                                fn (Role $record): string => self::roleLabel($record->name),
-                            ),
+                        RoleField::make(),
                     ]),
             ]);
     }
@@ -145,11 +181,25 @@ class UserResource extends Resource
     {
         return $table
             ->columns([
+                /* Chi si registra dall'app può non dare un nome: la riga mostra
+                   allora l'indirizzo, e non resta una riga vuota in cima. */
                 TextColumn::make('name')
                     ->label(__('admin.fields.name'))
-                    ->description(fn (User $record): string => $record->email)
+                    ->state(fn (User $record): string => filled($record->name) ? (string) $record->name : $record->email)
+                    ->description(fn (User $record): string => filled($record->name) ? $record->email : __('users.no_name'))
                     ->searchable(['name', 'email'])
                     ->wrap()
+                    ->sortable(),
+
+                TextColumn::make('registration_state')
+                    ->label(__('users.registration.state'))
+                    ->state(fn (User $record): RegistrationState => RegistrationState::for($record))
+                    ->badge()
+                    ->tooltip(fn (User $record): string => RegistrationState::for($record)->getDescription()),
+
+                TextColumn::make('created_at')
+                    ->label(__('users.registration.registered_at'))
+                    ->panelMoment()
                     ->sortable(),
 
                 TextColumn::make('email')
@@ -158,13 +208,16 @@ class UserResource extends Resource
                     ->searchable(),
 
                 TextColumn::make('roles.name')
-                    ->label(__('users.platform_roles'))
+                    ->label(__('users.roles_short'))
+                    ->visibleFrom('md')
                     ->badge()
                     ->placeholder(UserRole::User->label())
                     ->formatStateUsing(fn (string $state): string => self::roleLabel($state)),
 
                 TextColumn::make('memberships')
                     ->label(__('users.memberships'))
+                    // Sotto i 1536 px le schede «Amministratori locali» e «Collaboratori» bastano.
+                    ->visibleFrom('2xl')
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('venues', fn (Builder $venues): Builder => $venues->where('name', 'like', "%{$search}%")))
                     ->state(fn (User $record): array => $record->venues->map(fn (Venue $venue): string => $venue->name.' ('.$venue->city?->name.') — '.(VenueRole::tryFrom((string) $venue->getRelation('pivot')->getAttribute('role'))?->label() ?? '—'))->all())
                     ->listWithLineBreaks()
@@ -174,6 +227,8 @@ class UserResource extends Resource
                 TextColumn::make('city.name')
                     ->label(__('users.city'))
                     ->placeholder(__('users.unknown_city'))
+                    // Facoltativa e quasi sempre vuota: si accende dall'elenco delle colonne.
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable(),
 
                 TextColumn::make('managed_city_names')
@@ -185,19 +240,31 @@ class UserResource extends Resource
 
                 TextColumn::make('email_verified_at')
                     ->label(__('admin.fields.email_verified_at'))
-                    ->dateTime('d/m/Y H:i')
+                    ->panelMoment()
                     ->toggleable(isToggledHiddenByDefault: true)
                     ->placeholder(__('admin.placeholders.never')),
 
+                /* Dati della community: si accendono dall'elenco delle colonne,
+                   così a 1280 le colonne dell'iscrizione restano leggibili. */
+                TextColumn::make('whatsapp_verified_at')->label(__('community.whatsapp.title'))->panelMoment()->placeholder(__('admin.placeholders.never'))->toggleable(isToggledHiddenByDefault: true)->sortable(),
+                TextColumn::make('community_suspended_at')->label(__('community.suspend'))->panelMoment()->placeholder('—')->toggleable(isToggledHiddenByDefault: true)->sortable(),
+                TextColumn::make('communityProfile.handle')->label(__('community.handle'))->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('last_active_at')
                     ->label(__('admin.fields.last_active_at'))
                     ->toggleable(isToggledHiddenByDefault: true)
-                    ->dateTime('d/m/Y H:i')
+                    ->panelMoment()
                     ->placeholder(__('admin.placeholders.never'))
                     ->sortable(),
             ])
-            ->defaultSort('name')
+            // Le iscrizioni più recenti in cima: chi si è appena registrato si vede subito.
+            ->defaultSort('created_at', 'desc')
+            // Sul telefono ogni persona è un blocco con le etichette, non una riga che scorre.
+            ->stackedOnMobile()
             ->filters([
+                SelectFilter::make('registration')
+                    ->label(__('users.registration.filter'))
+                    ->options(RegistrationState::options())
+                    ->query(fn (Builder $query, array $data): Builder => ($state = RegistrationState::tryFrom((string) ($data['value'] ?? ''))) instanceof RegistrationState ? $state->scope($query) : $query),
                 SelectFilter::make('city_id')
                     ->label(__('users.city'))
                     ->relationship('city', 'name')->searchable()->preload(),
@@ -218,16 +285,57 @@ class UserResource extends Resource
                     ->label(__('admin.fields.email_verified_at'))
                     ->nullable(),
 
+                TernaryFilter::make('whatsapp_verified_at')->label(__('community.whatsapp.title'))->nullable(),
+                TernaryFilter::make('community_suspended_at')->label(__('community.suspend'))->nullable(),
                 TrashedFilter::make(),
             ])
+            /* «Modifica» resta a vista; le altre azioni stanno nel menu della
+               riga, altrimenti la colonna delle azioni allargava la tabella
+               oltre lo schermo e le colonne dell'iscrizione scorrevano via. */
             ->recordActions([
                 EditAction::make(),
-                self::impersonateAction(),
+                ActionGroup::make([
+                    self::impersonateAction(),
+                    Action::make('community_suspend')->label(fn (User $record): string => __($record->community_suspended_at ? 'community.unsuspend' : 'community.suspend'))
+                        // Data e tolta con la regola unica di CommunityModeration::canSuspendGlobally.
+                        ->visible(fn (User $record): bool => ! $record->trashed() && ($staff = auth()->user()) instanceof User
+                            && CommunityModeration::canSuspendGlobally($staff, $record))->requiresConfirmation()
+                        ->action(fn (User $record) => app(CommunityModeration::class)->apply(auth()->user(), 'user', $record->id, $record->community_suspended_at !== null)),
+                    /* La redazione cambia un nome utente senza l'attesa che vale per il
+                   titolare (D64): regole del nome uguali al modulo, verso il basso. */
+                    Action::make('community_rename_handle')->label(__('community.handle_rename'))->modalDescription(__('community.handle_rename_help'))
+                        ->visible(fn (User $record): bool => ! $record->trashed() && $record->communityProfile !== null && ($staff = auth()->user()) instanceof User
+                            && app(CommunitySafety::class)->staff($staff, Permission::ManageCommunity) && CommunityModeration::outranks($staff, $record))
+                        ->fillForm(fn (User $record): array => ['handle' => $record->communityProfile?->handle])
+                        ->schema([
+                            TextInput::make('handle')->label(__('community.handle'))->required()->maxLength(40),
+                            Textarea::make('reason')->label(__('community.handle_rename_reason'))->required()->minLength(5)->maxLength(1000)->rows(3),
+                        ])
+                        ->action(function (User $record, array $data): void {
+                            try {
+                                app(CommunityModeration::class)->renameHandle(auth()->user(), (int) $record->communityProfile?->getKey(), (string) $data['handle'], (string) $data['reason']);
+                            } catch (ValidationException $errore) {
+                                // Nome preso o non valido: lo si dice, senza chiudere in silenzio.
+                                Notification::make()->title(collect($errore->errors())->flatten()->first() ?? __('community.handle_taken'))->danger()->send();
+
+                                return;
+                            }
+                            Notification::make()->title(__('community.handle_renamed'))->success()->send();
+                        }),
+                    Action::make('whatsapp_revoke')->label(__('community.whatsapp.revoke'))->requiresConfirmation()
+                        ->visible(fn (User $record): bool => $record->whatsapp_verified_at !== null && auth()->user()?->hasAnyRole(['admin', 'super_admin']) === true)
+                        ->action(function (User $record): void {
+                            abort_unless(auth()->user()?->hasAnyRole(['admin', 'super_admin']), 403);
+                            app(WhatsappVerification::class)->revoke($record, auth()->user());
+                        }),
+                    Action::make('whatsapp_history')->label(__('community.verification_history'))
+                        ->visible(fn (): bool => auth()->user()?->isEditorialStaff() === true)
+                        ->modalContent(fn (User $record) => view('filament.admin.pages.whatsapp-history', ['challenges' => WhatsappHistory::for($record)]))
+                        ->modalSubmitAction(false)->modalCancelActionLabel(__('community.close')),
+                ])->label(__('users.more_actions'))->tooltip(__('users.more_actions')),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                BulkActions::make(),
             ]);
     }
 
@@ -243,7 +351,7 @@ class UserResource extends Resource
             // dentro l'azione: una richiesta Livewire che cambia l'utente
             // autenticato a metà del proprio ciclo lascerebbe la pagina
             // aperta con i dati di prima.
-            ->action(fn (User $record) => redirect()->route('impersonate.start', ['user' => $record->getKey()]));
+            ->action(fn (User $record) => redirect(URL::temporarySignedRoute('impersonate.start', now()->addMinutes(5), ['user' => $record->getKey()])));
     }
 
     private static function roleLabel(string $name): string
@@ -253,7 +361,7 @@ class UserResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['roles', 'venues.city', 'city'])->withoutGlobalScopes([SoftDeletingScope::class]);
+        return parent::getEloquentQuery()->with(['roles', 'venues.city', 'city', 'communityProfile'])->withoutGlobalScopes([SoftDeletingScope::class]);
     }
 
     /**

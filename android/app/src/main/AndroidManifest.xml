@@ -1,14 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- MapLibre supports optional device location, but inCittà only renders
-         server-provided venue coordinates and must not request user location. -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <!-- Per aprire nel browser le pagine solo web: il sito ora porta all'app. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 
     <application
+        android:name=".InCittaApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
@@ -18,6 +34,49 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.InCitta">
+        <!--
+            Il widget della schermata iniziale. Non esportato: dal 12 il
+            sistema consegna comunque APPWIDGET_UPDATE ai fornitori di widget.
+        -->
+        <receiver
+            android:name=".widget.TonightWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_tonight_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tonight_widget_info" />
+        </receiver>
+        <service android:name=".calendar.CalendarSyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <!-- Laravel's FCM channel targets registration tokens, not the newer FID API. -->
+        <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="false" />
+        <service android:name=".notifications.InCittaMessagingService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
+        <!-- I file della gestione (CSV e PDF della biglietteria) verso «Apri con» e «Condividi»: solo dalla cache, permesso a tempo. -->
+        <provider
+            android:name=".data.management.ManagementFileProvider"
+            android:authorities="${applicationId}.management.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/management_file_paths" />
+        </provider>
+        <!-- Lo scanner del check-in con FLAG_SECURE: stessi attributi della CaptureActivity della libreria. -->
+        <activity
+            android:name=".ui.SecureCaptureActivity"
+            android:clearTaskOnLaunch="true"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:stateNotNeeded="true"
+            android:theme="@style/zxing_CaptureTheme"
+            android:windowSoftInputMode="stateAlwaysHidden" />
+        <activity android:name=".community.WhatsappCodeActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay" android:launchMode="standard">
+            <intent-filter><action android:name="com.whatsapp.otp.OTP_RETRIEVED" /></intent-filter>
+        </activity>
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -36,15 +95,33 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/locali/" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/passaggi" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/bacheca" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/persone" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/avvisi" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/verifica-whatsapp" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/organizzatori" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:pathPrefix="/raccolte" />
                 <data android:scheme="https" android:host="eventi.fabiodalez.it" android:path="/mappa" />
                 <data android:scheme="https" android:host="eventi.fabiodalez.it" android:path="/calendario" />
                 <data android:scheme="https" android:host="eventi.fabiodalez.it" android:path="/biglietti" />
+                <!-- «Proponi un evento» (Q1): il modulo è nativo, per tutti. -->
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:path="/proponi-evento" />
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:path="/app/auth/magic" />
+                <!-- Il ritorno da Stripe di una sponsorizzazione pagata dall'app (P6). -->
+                <data android:scheme="https" android:host="eventi.fabiodalez.it" android:path="/app/sponsorizzazioni/ritorno" />
             </intent-filter>
+            <!--
+                /verify-email arriva dalla pagina di conferma aperta nel browser
+                senza sessione: un intent:// che nomina questo pacchetto e porta
+                il collegamento firmato, che l'app rimanda al server col token.
+            -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="incitta" android:host="auth" android:pathPrefix="/magic" />
+                <data android:scheme="incitta" android:host="auth" android:path="/verify-email" />
             </intent-filter>
         </activity>
     </application>

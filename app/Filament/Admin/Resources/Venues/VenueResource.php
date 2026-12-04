@@ -7,29 +7,40 @@ namespace App\Filament\Admin\Resources\Venues;
 use App\Enums\VenuePlan;
 use App\Enums\VenueStatus;
 use App\Enums\VenueType;
+use App\Filament\Admin\Resources\Events\RelationManagers\ActivityRelationManager;
 use App\Filament\Admin\Resources\Venues\Pages\CreateVenue;
 use App\Filament\Admin\Resources\Venues\Pages\EditVenue;
 use App\Filament\Admin\Resources\Venues\Pages\ListVenues;
+use App\Filament\Admin\Resources\Venues\Pages\ViewVenue;
 use App\Filament\Admin\Resources\Venues\RelationManagers\EventsRelationManager;
 use App\Filament\Admin\Resources\Venues\RelationManagers\MembersRelationManager;
 use App\Filament\Admin\Support\VenueModeration;
+use App\Filament\Concerns\HasSentenceCaseNavigationLabel;
 use App\Filament\Forms\Components\MapPicker;
 use App\Filament\Support\AccessibilityField;
+use App\Filament\Support\BeforeGoingFields;
+use App\Filament\Support\BulkActions;
+use App\Filament\Support\ContactFields;
+use App\Filament\Support\DescriptionEditor;
 use App\Filament\Support\EditorialFields;
 use App\Filament\Support\FactsField;
 use App\Filament\Support\ImageUpload;
+use App\Filament\Support\PosterColumn;
 use App\Filament\Support\TransitField;
+use App\Filament\Support\VenueClosuresField;
+use App\Filament\Support\VenueGeographyFields;
 use App\Models\City;
 use App\Models\Venue;
 use App\Queries\EditorialDashboardQuery;
 use App\Services\Geo\AddressGeocoder;
+use App\Support\Venues\VenueCover;
 use App\Support\WidgetEmbed;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -47,14 +58,21 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\FontWeight;
+use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
+use Filament\Tables\Columns\Layout\Split;
+use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -72,11 +90,19 @@ use Illuminate\Support\HtmlString;
  */
 class VenueResource extends Resource
 {
+    use HasSentenceCaseNavigationLabel;
+
+    /** Titoli e briciole in italiano: «Commenti agli eventi», non «Commenti Agli Eventi». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $model = Venue::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingStorefront;
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 1;
+
+    /** «Modifica Teatro Verdi», non «Modifica locale»: si sa sempre quale si ha davanti. */
+    protected static ?string $recordTitleAttribute = 'name';
 
     public static function getNavigationGroup(): ?string
     {
@@ -95,7 +121,7 @@ class VenueResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $pending = Venue::query()->where('status', VenueStatus::Pending)->count();
+        $pending = Cache::remember('nav-badge:venues-pending', 60, fn (): int => Venue::query()->where('status', VenueStatus::Pending)->count());
 
         return $pending > 0 ? (string) $pending : null;
     }
@@ -109,8 +135,6 @@ class VenueResource extends Resource
     {
         return $schema->columns(1)
             ->components([
-                EditorialFields::content(false, true),
-                EditorialFields::seo(),
                 /*
                  * **Schede, non due colonne di riquadri.**
                  *
@@ -173,9 +197,8 @@ class VenueResource extends Resource
                                             ->rows(2)
                                             ->columnSpanFull(),
 
-                                        Textarea::make('description')
+                                        DescriptionEditor::make('description')
                                             ->label(__('admin.fields.description'))
-                                            ->rows(6)
                                             ->columnSpanFull(),
                                     ]),
 
@@ -231,21 +254,14 @@ class VenueResource extends Resource
                                             ->label(__('admin.fields.address_extra'))
                                             ->maxLength(255),
 
-                                        TextInput::make('municipality')
-                                            ->label(__('admin.fields.municipality'))
-                                            ->required()
-                                            ->maxLength(255),
+                                        VenueGeographyFields::municipality(),
 
                                         /*
                                  * Il quartiere. Non duplica il comune: in un
                                  * capoluogo il comune è lo stesso per tutti i locali
                                  * e come filtro non separa niente (§11.3).
                                  */
-                                        TextInput::make('zone')
-                                            ->label(__('admin.fields.zone'))
-                                            ->helperText(__('admin.hints.zone'))
-                                            ->maxLength(255)
-                                            ->datalist(fn (): array => self::knownZones()),
+                                        VenueGeographyFields::district(),
 
                                         TextInput::make('postal_code')
                                             ->label(__('admin.fields.postal_code'))
@@ -395,6 +411,12 @@ class VenueResource extends Resource
                                             ->columnSpanFull(),
                                     ]),
 
+                                /* Il modulo di contatto pubblico sta con gli
+                                   altri recapiti, non sopra la scheda: prima
+                                   era il terzo blocco della pagina, prima
+                                   ancora del nome del locale. */
+                                ContactFields::make(),
+
                                 Section::make(__('admin.sections.venue_info'))
                                     ->schema([
                                         FactsField::make('admin', 'info'),
@@ -411,6 +433,22 @@ class VenueResource extends Resource
                                     ->schema(AccessibilityField::make('admin')),
                             ]),
 
+                        /*
+                         * **I blocchi secondari dentro le schede.**
+                         *
+                         * Introduzione, parcheggio, «Prima di andare» e SEO
+                         * stavano sopra le schede, a tutta pagina: chi apriva
+                         * un locale vedeva quattro riquadri prima del nome e
+                         * dell'indirizzo, che sono la ragione per cui lo si
+                         * apre. Ora il primo schermo è «Identità»; il resto è
+                         * a un clic, come nella scheda degli eventi.
+                         */
+                        Tab::make(__('admin.form_tabs.before_going'))
+                            ->schema([BeforeGoingFields::make(true)]),
+
+                        Tab::make(__('admin.form_tabs.content_seo'))
+                            ->schema([EditorialFields::content(false, true), EditorialFields::seo()]),
+
                         Tab::make(__('admin.form_tabs.advanced'))
                             ->schema([
                                 Section::make(__('admin.sections.advanced'))
@@ -424,9 +462,8 @@ class VenueResource extends Resource
                                         Toggle::make('requires_membership')
                                             ->label(__('admin.fields.requires_membership')),
 
-                                        Textarea::make('membership_notes')
-                                            ->label(__('admin.fields.membership_notes'))
-                                            ->rows(2),
+                                        DescriptionEditor::make('membership_notes')
+                                            ->label(__('admin.fields.membership_notes')),
 
                                         Repeater::make('opening_hours')
                                             ->label(__('admin.fields.opening_hours'))
@@ -450,6 +487,8 @@ class VenueResource extends Resource
                                                     ->seconds(false)
                                                     ->required(),
                                             ]),
+
+                                        VenueClosuresField::make(),
                                     ]),
 
                                 /*
@@ -471,17 +510,39 @@ class VenueResource extends Resource
                                     ]),
                             ]),
 
+                        Tab::make('Ticketing')
+                            ->schema([
+                                Section::make('Abilitazione ticketing inCittà')
+                                    ->description('Biglietti gratuiti o pagamento all’ingresso. Abilita qui il locale, poi configura posti, limiti e prenotazioni nella scheda di ogni evento, alla voce Ingresso.')
+                                    ->schema([
+                                        Toggle::make('ticketing_enabled')
+                                            ->label(__('ticketing.admin_enable'))
+                                            ->helperText(__('ticketing.admin_hint'))
+                                            ->disabled(fn (): bool => ! auth()->user()?->hasAnyRole(['admin', 'super_admin']))
+                                            ->dehydrated(fn (): bool => auth()->user()?->hasAnyRole(['admin', 'super_admin']) ?? false),
+
+                                    ]),
+                            ]),
+
                         Tab::make(__('admin.form_tabs.moderation'))
                             ->schema([
                                 Section::make(__('admin.sections.moderation'))
                                     ->columns(['default' => 1, 'lg' => 2])
                                     ->schema([
+                                        /* Nella modifica lo stato si legge e basta: approvare,
+                                           rifiutare e sospendere sono le azioni di moderazione
+                                           (`ModerateVenueAction`), che scrivono chi e quando e
+                                           avvisano chi gestisce il locale. Salvato dal modulo,
+                                           «sospeso» passava senza niente di tutto questo. */
                                         ToggleButtons::make('status')
                                             ->label(__('admin.fields.status'))
                                             ->options(VenueStatus::options())
                                             ->inline()
                                             ->required()
                                             ->default(VenueStatus::Draft->value)
+                                            ->disabled(fn (string $operation): bool => $operation === 'edit')
+                                            ->dehydrated(fn (string $operation): bool => $operation !== 'edit')
+                                            ->helperText(fn (string $operation): ?string => $operation === 'edit' ? __('admin.hints.venue_status_actions') : null)
                                             ->columnSpanFull(),
 
                                         Toggle::make('is_verified')
@@ -491,12 +552,6 @@ class VenueResource extends Resource
                                         Toggle::make('auto_publish')
                                             ->label(__('admin.fields.auto_publish'))
                                             ->helperText(__('admin.hints.auto_publish')),
-
-                                        Toggle::make('ticketing_enabled')
-                                            ->label(__('ticketing.admin_enable'))
-                                            ->helperText(__('ticketing.admin_hint'))
-                                            ->disabled(fn (): bool => ! auth()->user()?->hasAnyRole(['admin', 'super_admin']))
-                                            ->dehydrated(fn (): bool => auth()->user()?->hasAnyRole(['admin', 'super_admin']) ?? false),
 
                                         Toggle::make('is_nonprofit')
                                             ->label(__('admin.fields.is_nonprofit')),
@@ -520,41 +575,61 @@ class VenueResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['media', 'city']))
             ->columns([
-                TextColumn::make('name')
-                    ->label(__('admin.fields.name'))
-                    ->searchable()
-                    ->sortable(),
+                /*
+                 * La copertina accanto al nome, come la locandina negli
+                 * eventi: un locale si riconosce dalla facciata prima che
+                 * dal nome, e una riga senza immagine segnala una scheda da
+                 * completare. Sul telefono la riga resta una sola, con
+                 * comune, tipo e numero di eventi sotto il nome.
+                 */
+                Split::make([
+                    ImageColumn::make('cover')
+                        ->label(__('admin.fields.cover'))
+                        ->state(fn (Venue $record): string => self::coverUrl($record))
+                        ->imageWidth(64)
+                        ->imageHeight(48)
+                        ->extraImgAttributes(['loading' => 'lazy', 'decoding' => 'async', 'alt' => '', 'class' => 'fi-poster-column object-cover'])
+                        ->grow(false),
 
-                TextColumn::make('municipality')
-                    ->label(__('admin.fields.municipality'))
-                    ->searchable()
-                    ->sortable(),
+                    Stack::make([
+                        TextColumn::make('name')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.name'))
+                            ->searchable()
+                            ->sortable()
+                            ->weight(FontWeight::SemiBold)
+                            ->wrap(),
 
-                TextColumn::make('type')
-                    ->label(__('admin.fields.type'))
-                    ->badge()
-                    ->formatStateUsing(fn (VenueType $state): string => $state->label()),
+                        TextColumn::make('municipality')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.municipality'))
+                            ->searchable()
+                            ->sortable()
+                            ->color('gray')
+                            ->size(TextSize::Small)
+                            ->state(fn (Venue $record): string => collect([$record->municipality, $record->type->label()])->filter()->join(' · ')),
 
-                TextColumn::make('status')
-                    ->label(__('admin.fields.status'))
-                    ->badge()
-                    ->formatStateUsing(fn (VenueStatus $state): string => $state->label())
-                    ->color(fn (VenueStatus $state): string => VenueModeration::statusColor($state)),
+                        TextColumn::make('status')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.status'))
+                            ->badge()
+                            ->formatStateUsing(fn (VenueStatus $state): string => $state->label())
+                            ->color(fn (VenueStatus $state): string => VenueModeration::statusColor($state)),
+                    ])->space(1),
 
-                TextColumn::make('events_count')
-                    ->label(__('admin.fields.events_count'))
-                    ->counts('events')
-                    ->sortable(),
+                    Stack::make([
+                        TextColumn::make('events_count')->extraAttributes(['class' => 'py-0.5!'])
+                            ->label(__('admin.fields.events_count'))
+                            ->counts('events')
+                            ->sortable()
+                            ->size(TextSize::Small)
+                            ->formatStateUsing(fn (int $state): string => trans_choice('admin.venue_list.events_count', $state, ['count' => $state])),
 
-                IconColumn::make('is_verified')
-                    ->label(__('admin.fields.is_verified'))
-                    ->boolean(),
-
-                IconColumn::make('auto_publish')
-                    ->label(__('admin.fields.auto_publish'))
-                    ->boolean()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                        IconColumn::make('is_verified')
+                            ->label(__('admin.fields.is_verified'))
+                            ->boolean()
+                            ->tooltip(fn (Venue $record): string => $record->is_verified ? __('admin.venue_list.verified') : __('admin.venue_list.not_verified')),
+                    ])->space(1)->alignment(Alignment::End)->grow(false)->visibleFrom('md'),
+                ]),
             ])
             ->defaultSort('name')
             ->filters([
@@ -581,14 +656,29 @@ class VenueResource extends Resource
                     ->query(fn (Builder $query) => EditorialDashboardQuery::inactiveVenueScope($query)),
             ])
             ->recordActions([
-                EditAction::make(),
-                ...VenueModeration::actions(),
+                EditAction::make()->button(),
+                ActionGroup::make([
+                    ViewAction::make()->label(__('admin.actions.open_record')),
+                    ...VenueModeration::rowActions(),
+                ])
+                    ->label(__('admin.actions.moderate'))
+                    ->icon(Heroicon::OutlinedShieldCheck)
+                    ->button()
+                    ->color('gray')
+                    ->dropdown(),
             ])
             ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                BulkActions::make(),
             ]);
+    }
+
+    /**
+     * La copertina in miniatura, poi il logo, poi il segnaposto: una riga non
+     * resta mai con un buco.
+     */
+    public static function coverUrl(Venue $venue): string
+    {
+        return VenueCover::url($venue) ?? asset(PosterColumn::PLACEHOLDER);
     }
 
     /**
@@ -597,6 +687,7 @@ class VenueResource extends Resource
     public static function getRelations(): array
     {
         return [
+            ActivityRelationManager::class,
             MembersRelationManager::class,
             EventsRelationManager::class,
         ];
@@ -610,6 +701,7 @@ class VenueResource extends Resource
         return [
             'index' => ListVenues::route('/'),
             'create' => CreateVenue::route('/create'),
+            'view' => ViewVenue::route('/{record}'),
             'edit' => EditVenue::route('/{record}/edit'),
         ];
     }
@@ -631,29 +723,6 @@ class VenueResource extends Resource
         }
 
         return $days;
-    }
-
-    /**
-     * I quartieri già scritti su altri locali, offerti come suggerimento.
-     *
-     * È un `datalist` e non un elenco chiuso: un quartiere nuovo si scrive
-     * senza chiedere il permesso a nessuno. Serve solo a non ritrovarsi
-     * «Portello», «portello» e «Portello (PD)» come tre zone diverse.
-     *
-     * @return list<string>
-     */
-    private static function knownZones(): array
-    {
-        /** @var list<string> $zones */
-        $zones = Venue::query()
-            ->whereNotNull('zone')
-            ->where('zone', '!=', '')
-            ->distinct()
-            ->orderBy('zone')
-            ->pluck('zone')
-            ->all();
-
-        return $zones;
     }
 
     private static function coordinatesPreview(Get $get): HtmlString

@@ -5,21 +5,33 @@ declare(strict_types=1);
 namespace App\Services\Notifications;
 
 use App\DTOs\NotificationMessage;
+use App\Enums\EventCommentStatus;
+use App\Enums\EventStatus;
+use App\Enums\FollowableType;
 use App\Enums\NotificationSkipReason;
 use App\Enums\NotificationType;
 use App\Enums\OccurrenceStatus;
+use App\Filament\Organizer\Resources\Events\EventResource;
 use App\Models\City;
 use App\Models\Event;
+use App\Models\EventComment;
 use App\Models\EventOccurrence;
 use App\Models\SavedEvent;
+use App\Models\SavedSearch;
 use App\Models\ScheduledNotification;
 use App\Models\User;
 use App\Models\Venue;
+use App\Models\VenueNotice;
 use App\Queries\EventOccurrenceQuery;
+use App\Settings\NewsletterSettings;
+use App\Support\Capacity;
 use App\Support\CurrentCity;
 use App\Support\DateFormatter;
+use App\Support\EventUrl;
+use App\Support\PublicName;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
+use Illuminate\Support\Str;
 
 /**
  * Da una riga di `scheduled_notifications` al testo da mandare — oppure al
@@ -52,14 +64,78 @@ final readonly class MessageFactory
             NotificationType::EventReminder => $this->reminder($notification, $user),
             NotificationType::EventCancelled => $this->cancelled($notification),
             NotificationType::EventMoved => $this->moved($notification),
+            NotificationType::EventAlmostFull => $this->almostFull($notification, $user),
             NotificationType::EventSoldOut => $this->soldOut($notification),
+            NotificationType::VenueNewEvent => $this->venueNewEvent($notification, $user),
             NotificationType::VenueDigest => $this->venueDigest($notification, $user),
             NotificationType::DailyDigest => $this->dailyDigest($user),
+            NotificationType::TonightNearby => $this->tonightNearby($user),
             NotificationType::WeekendNewsletter => $this->weekend($user),
             NotificationType::EventPublished => $this->eventPublished($notification),
             NotificationType::EventRejected => $this->eventRejected($notification),
             NotificationType::VenueInactive => $this->venueInactive($notification),
+            NotificationType::VenueNotice => $this->venueNotice($notification, $user),
+            NotificationType::SavedSearchMatch => $this->savedSearch($notification, $user),
+            NotificationType::SavedWeekly => $this->savedWeekly($user),
+            NotificationType::TicketsAvailable => $this->ticketsAvailable($notification, $user),
+            NotificationType::BookingsOpen => $this->bookingsOpen($notification, $user),
+            NotificationType::NextEdition => $this->nextEdition($notification, $user),
+
+            /* Il rapporto mensile al locale non passa da qui: lo compone il comando che lo spedisce, che ha già i numeri del mese. In coda non ci finisce mai, e se ci finisse non ci sarebbe niente da ricostruire. */
+            NotificationType::VenueMonthlyReport => NotificationSkipReason::OutOfBand,
+
+            /* Lo stesso per gli avvisi che erano solo email (Q3): li manda la classe dell'email, nell'archivio e in push, mai dalla coda. */
+            NotificationType::SponsorshipOrderDecided,
+            NotificationType::SponsorshipWeeklyReport,
+            NotificationType::VenueApplicationApproved,
+            NotificationType::VenueApplicationRejected,
+            NotificationType::VenueAccessGranted,
+            NotificationType::OrganizerAccessGranted,
+            NotificationType::VenueModerated => NotificationSkipReason::OutOfBand,
+
+            NotificationType::CommentReply,
+            NotificationType::CommentReaction,
+            NotificationType::CommentModerated,
+            NotificationType::EventNewComment => $this->comment($notification),
         };
+    }
+
+    private function comment(ScheduledNotification $notification): NotificationMessage|NotificationSkipReason
+    {
+        $comment = $notification->notifiable;
+        $type = $notification->type();
+        if (! $comment instanceof EventComment || $comment->event === null || $type === null
+            || ! Event::query()->readable()->whereKey($comment->event_id)->exists()) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        if ($type === NotificationType::CommentModerated) {
+            if ($comment->status !== EventCommentStatus::Hidden || $comment->user_id !== $notification->user_id) {
+                return NotificationSkipReason::MissingSubject;
+            }
+        } elseif (! $comment->isPubliclyVisible()) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        $actor = User::query()->find((int) $notification->context('actor_id', 0));
+        if ($type !== NotificationType::CommentModerated && $actor === null) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        if ($type === NotificationType::CommentReaction && ! $comment->reactions()->where('user_id', $actor->id)->exists()) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        $key = match ($type) {
+            NotificationType::CommentReply => 'reply',
+            NotificationType::CommentReaction => 'reaction',
+            NotificationType::CommentModerated => 'moderated',
+            default => 'new',
+        };
+        // Il nome proprio, come sotto il commento: il cognome non esce dall'account.
+        $title = __('comments.notifications.'.$key, ['name' => $actor === null ? '' : PublicName::first($actor)]);
+
+        return new NotificationMessage(
+            type: $type, subject: $title, heading: $title,
+            lines: [$type === NotificationType::CommentModerated ? __('comments.hidden_notice') : Str::limit($comment->body, 140)],
+            actionLabel: __('comments.title'), url: $comment->permalink(), eventId: $comment->event_id, commentId: $comment->id,
+        );
     }
 
     // -------------------------------------------------------------- salvataggi
@@ -122,7 +198,7 @@ final readonly class MessageFactory
 
     private function cancelled(ScheduledNotification $notification): NotificationMessage|NotificationSkipReason
     {
-        $occurrence = $this->occurrence($notification);
+        $occurrence = $this->occurrence($notification, allowCancelled: true);
 
         if (! $occurrence instanceof EventOccurrence) {
             return NotificationSkipReason::MissingSubject;
@@ -193,6 +269,31 @@ final readonly class MessageFactory
         );
     }
 
+    private function almostFull(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $date = $this->occurrence($notification);
+        if ($date === null || $this->hasStarted($date) || ! in_array($date->status, [OccurrenceStatus::Scheduled, OccurrenceStatus::Moved], true)) {
+            return NotificationSkipReason::OccurrencePast;
+        }
+        if (! EventOccurrenceQuery::for($date->event->city)->forEvent($date->event)->upcoming()->get()->contains('id', $date->id)
+            || ! $date->savedEvents()->where('user_id', $user->id)->exists()) {
+            return NotificationSkipReason::NothingToSend;
+        }
+        $capacity = Capacity::for($date);
+        if (! $capacity?->isAlmostFull()) {
+            return NotificationSkipReason::NothingToSend;
+        }
+
+        return new NotificationMessage(
+            type: NotificationType::EventAlmostFull,
+            subject: __('decision.near_full_subject', ['title' => $date->event->title]),
+            heading: __('decision.near_full_subject', ['title' => $date->event->title]),
+            lines: [__('decision.near_full_line', ['count' => $capacity->left]), __('decision.near_full_why')],
+            actionLabel: __('notifications.actions.open_event'),
+            url: EventUrl::occurrence($date), occurrenceId: (int) $date->id, eventId: (int) $date->event_id,
+        );
+    }
+
     private function soldOut(ScheduledNotification $notification): NotificationMessage|NotificationSkipReason
     {
         $occurrence = $this->occurrence($notification);
@@ -247,7 +348,8 @@ final readonly class MessageFactory
             : CarbonImmutable::now()->subDays(config()->integer('notifications.digests.venue.window_days'));
 
         $query = EventOccurrenceQuery::for($city)
-            ->followedBy($user)
+            ->excludingDemo()
+            ->followedBy($user, notifyingOnly: true)
             ->upcoming()
             ->updatedSince($window);
 
@@ -272,9 +374,8 @@ final readonly class MessageFactory
      * «Stasera nei tuoi generi» (§15.4). "Stasera" lo definisce il motore e
      * nessun altro: è la stessa finestra della homepage (§8.4).
      *
-     * Chi non segue ancora nulla riceve la sera della città, non una pagina
-     * vuota: ha acceso il riepilogo, e un riepilogo vuoto sarebbe la risposta
-     * peggiore possibile a quella richiesta.
+     * Il riepilogo è personale: togliere tutti gli interessi non deve
+     * allargare di nascosto l'iscrizione a tutta la città.
      */
     private function dailyDigest(User $user): NotificationMessage|NotificationSkipReason
     {
@@ -284,11 +385,7 @@ final readonly class MessageFactory
             return NotificationSkipReason::NothingToSend;
         }
 
-        $query = EventOccurrenceQuery::for($city)->tonight();
-
-        if ($user->followsAnything()) {
-            $query->followedBy($user);
-        }
+        $query = EventOccurrenceQuery::for($city)->excludingDemo()->tonight()->followedBy($user, notifyingOnly: true);
 
         $items = $this->items($query, config()->integer('notifications.digests.daily.max_items'), $user);
 
@@ -307,6 +404,80 @@ final readonly class MessageFactory
         );
     }
 
+    /**
+     * La spinta della sera: poche date che cominciano stasera, vicine a dove
+     * la persona si trova di solito.
+     *
+     * «Vicino» qui ha un significato preciso e dichiarato: il raggio parte
+     * dalle coordinate che la persona ha acconsentito a salvare,
+     * tenute in chiaro accanto a quelle cifrate. Chi non le ha (o le ha lasciate
+     * scadere) riceve comunque la serata della sua città: meglio una proposta
+     * cittadina che nessuna proposta.
+     *
+     * Sotto il numero minimo di date non parte niente. Un messaggio che
+     * interrompe per dire «c'è una cosa» non vale l'interruzione.
+     */
+    private function tonightNearby(User $user): NotificationMessage|NotificationSkipReason
+    {
+        $city = $user->city ?? $this->city();
+
+        if (! $city instanceof City) {
+            return NotificationSkipReason::NothingToSend;
+        }
+
+        $max = config()->integer('notifications.digests.tonight.max_items');
+        $min = config()->integer('notifications.digests.tonight.min_items');
+        $position = $this->coarsePosition($user);
+        $items = [];
+
+        if ($position !== null) {
+            $items = $this->items(EventOccurrenceQuery::for($city)->excludingDemo()->tonight()
+                ->near($position['lat'], $position['lng'], config()->float('notifications.digests.tonight.radius_km')),
+                $max, $user);
+        }
+
+        /* Il raggio non toglie il vincolo della città: chi ha salvato la posizione lontano dalla propria città di riferimento — in viaggio, o abitando fra due città — non troverebbe mai niente dentro il raggio, e smetterebbe di ricevere la proposta senza che nessuno se ne accorga.
+           La ricaduta sulla città scatta solo quando il raggio non trova proprio nulla, che è il segno che la posizione non serve a questa città. Una data sola dentro il raggio è un'altra cosa: è una sera tranquilla vicino a casa, e sotto il minimo non parte niente come è sempre stato. */
+        $vicino = $items !== [];
+
+        if (! $vicino) {
+            $items = $this->items(EventOccurrenceQuery::for($city)->excludingDemo()->tonight(), $max, $user);
+        }
+
+        if (count($items) < $min) {
+            return NotificationSkipReason::NothingToSend;
+        }
+
+        return new NotificationMessage(
+            type: NotificationType::TonightNearby,
+            subject: __('notifications.tonight_nearby.subject'),
+            heading: __('notifications.tonight_nearby.heading'),
+            lines: [__($vicino ? 'notifications.tonight_nearby.line_near' : 'notifications.tonight_nearby.line_city',
+                ['count' => count($items), 'city' => $city->name])],
+            actionLabel: __('notifications.actions.open_tonight'),
+            url: route('events.today'),
+            items: $items,
+        );
+    }
+
+    /**
+     * Le coordinate approssimate di chi riceve, se esistono e non sono scadute.
+     *
+     * @return array{lat: float, lng: float}|null
+     */
+    private function coarsePosition(User $user): ?array
+    {
+        if ($user->location_lat === null || $user->location_lng === null) {
+            return null;
+        }
+
+        if ($user->location_expires_at !== null && $user->location_expires_at->isPast()) {
+            return null;
+        }
+
+        return ['lat' => (float) $user->location_lat, 'lng' => (float) $user->location_lng];
+    }
+
     private function weekend(User $user): NotificationMessage|NotificationSkipReason
     {
         $city = $this->city();
@@ -316,8 +487,8 @@ final readonly class MessageFactory
         }
 
         $items = $this->items(
-            EventOccurrenceQuery::for($city)->weekend(),
-            config()->integer('notifications.digests.weekend.max_items'),
+            EventOccurrenceQuery::for($city)->excludingDemo()->weekend()->newsletterFor($user),
+            app(NewsletterSettings::class)->max_items,
             $user,
         );
 
@@ -337,6 +508,33 @@ final readonly class MessageFactory
     }
 
     // ------------------------------------------------------------- ai gestori
+
+    private function venueNewEvent(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $event = $this->event($notification);
+        if ($event === null || $event->status !== EventStatus::Published || $event->venue === null
+            || (int) $event->venue_id !== (int) $notification->context('venue_id')) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        if (! $user->follows()->ofType(FollowableType::Venue)->notifying()->where('followable_id', $event->venue_id)->exists()) {
+            return NotificationSkipReason::PreferenceOff;
+        }
+        $occurrence = EventOccurrenceQuery::for($event->city)->forEvent($event)->upcoming()->get()->first();
+        if ($occurrence === null) {
+            return NotificationSkipReason::NothingToSend;
+        }
+
+        return new NotificationMessage(
+            type: NotificationType::VenueNewEvent,
+            subject: __('notifications.venue_new_event.subject', ['venue' => $event->venue->name]),
+            heading: $event->title,
+            lines: [__('notifications.venue_new_event.line', ['venue' => $event->venue->name, 'title' => $event->title])],
+            actionLabel: __('notifications.actions.open_event'),
+            url: EventUrl::occurrence($occurrence),
+            occurrenceId: (int) $occurrence->getKey(),
+            eventId: (int) $event->getKey(),
+        );
+    }
 
     private function eventPublished(ScheduledNotification $notification): NotificationMessage|NotificationSkipReason
     {
@@ -376,7 +574,9 @@ final readonly class MessageFactory
                 __('notifications.event_rejected.line'),
             ])),
             actionLabel: __('notifications.actions.open_panel'),
-            url: $this->panelUrl($event->venue),
+            url: $event->organizer !== null
+                ? EventResource::getUrl('edit', ['record' => $event], panel: 'organizer', tenant: $event->organizer)
+                : $this->panelUrl($event->venue),
             eventId: (int) $event->getKey(),
         );
     }
@@ -400,6 +600,174 @@ final readonly class MessageFactory
             ],
             actionLabel: __('notifications.actions.open_panel'),
             url: $this->panelUrl($venue),
+            venueId: (int) $venue->getKey(),
+        );
+    }
+
+    private function venueNotice(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $notice = $notification->notifiable;
+        if (! $notice instanceof VenueNotice || ! $notice->venue instanceof Venue) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        if (! $user->follows()->ofType(FollowableType::Venue)->notifying()->where('followable_id', $notice->venue_id)->exists()) {
+            return NotificationSkipReason::PreferenceOff;
+        }
+        $lines = [$notice->body];
+        if ($notice->until !== null) {
+            $lines[] = __('notifications.venue_notice.until', ['date' => $this->dates($user)->day(CarbonImmutable::instance($notice->until))]);
+        }
+
+        return new NotificationMessage(
+            type: NotificationType::VenueNotice,
+            subject: __('notifications.venue_notice.subject', ['venue' => $notice->venue->name, 'kind' => $notice->kind->label()]),
+            heading: __('notifications.venue_notice.heading', ['venue' => $notice->venue->name, 'kind' => $notice->kind->label()]),
+            lines: $lines,
+            actionLabel: __('notifications.actions.open_venue'),
+            url: route('venues.show', $notice->venue),
+        );
+    }
+
+    /**
+     * Le date nuove di una ricerca salvata: si rileggono al momento dell'invio,
+     * e quelle intanto annullate o già cominciate escono da sole.
+     */
+    private function savedSearch(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $search = $notification->notifiable;
+        if (! $search instanceof SavedSearch || ! $search->city instanceof City || (int) $search->user_id !== (int) $user->getKey()) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        $ids = array_values(array_filter(array_map(intval(...), (array) $notification->context('occurrence_ids'))));
+        if ($ids === []) {
+            return NotificationSkipReason::NothingToSend;
+        }
+        $query = EventOccurrenceQuery::for($search->city)->excludingDemo()->upcoming()->forOccurrences($ids);
+        $items = $this->items($query, config()->integer('notifications.digests.daily.max_items'), $user);
+        if ($items === []) {
+            return NotificationSkipReason::NothingToSend;
+        }
+
+        return new NotificationMessage(
+            type: NotificationType::SavedSearchMatch,
+            subject: __('notifications.saved_search.subject', ['name' => $search->name]),
+            heading: $search->name,
+            lines: [trans_choice('notifications.saved_search.line', count($items), ['count' => count($items)])],
+            actionLabel: __('notifications.actions.open_search'),
+            url: route('events.index', $search->queryString()),
+            items: $items,
+        );
+    }
+
+    /**
+     * Le date salvate dei prossimi sette giorni, con lo stato quando non è
+     * quello normale: chi apre il riepilogo deve vedere subito che una
+     * serata è stata annullata o spostata.
+     */
+    private function savedWeekly(User $user): NotificationMessage|NotificationSkipReason
+    {
+        $now = CarbonImmutable::now();
+        $dates = $this->dates($user);
+        $occurrences = EventOccurrence::query()
+            ->whereIn('id', SavedEvent::query()->where('user_id', $user->getKey())->select('occurrence_id'))
+            ->where('starts_at', '>', $now)
+            ->where('starts_at', '<', $now->addDays(config()->integer('notifications.digests.saved.window_days')))
+            ->whereHas('event', fn ($event) => $event->where('status', EventStatus::Published))
+            ->with(['event', 'event.venue', 'venue'])
+            ->orderBy('starts_at')
+            ->limit(config()->integer('notifications.digests.saved.max_items'))
+            ->get();
+        if ($occurrences->isEmpty()) {
+            return NotificationSkipReason::NothingToSend;
+        }
+        $items = $occurrences->map(function (EventOccurrence $occurrence) use ($dates): array {
+            $state = match ($occurrence->status) {
+                OccurrenceStatus::Cancelled => ' · '.__('notifications.saved_weekly.cancelled'),
+                OccurrenceStatus::Postponed, OccurrenceStatus::Moved => ' · '.__('notifications.saved_weekly.moved'),
+                OccurrenceStatus::SoldOut => ' · '.__('notifications.saved_weekly.sold_out'),
+                default => '',
+            };
+
+            return [
+                'title' => (string) $occurrence->event?->title,
+                'meta' => trim($dates->dayAndTime($occurrence->business_date, $occurrence->starts_at).' '.$this->where($occurrence)).$state,
+                'url' => EventUrl::occurrence($occurrence),
+            ];
+        })->values()->all();
+
+        return new NotificationMessage(
+            type: NotificationType::SavedWeekly,
+            subject: __('notifications.saved_weekly.subject'),
+            heading: __('notifications.saved_weekly.heading'),
+            lines: [trans_choice('notifications.saved_weekly.line', count($items), ['count' => count($items)])],
+            actionLabel: __('notifications.actions.open_saved'),
+            url: route('account.saved'),
+            items: $items,
+        );
+    }
+
+    /**
+     * Una data esaurita è tornata disponibile: si rilegge al momento
+     * dell'invio, e se nel frattempo è di nuovo esaurita o passata non parte.
+     */
+    private function ticketsAvailable(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $occurrence = $this->occurrence($notification);
+        if ($occurrence === null || $this->hasStarted($occurrence)
+            || $occurrence->status === OccurrenceStatus::Cancelled || $occurrence->status === OccurrenceStatus::SoldOut) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        $event = $occurrence->event;
+
+        return new NotificationMessage(
+            type: NotificationType::TicketsAvailable,
+            subject: __('notifications.tickets_available.subject', ['title' => $event->title]),
+            heading: $event->title,
+            lines: [__('notifications.tickets_available.line', ['when' => $this->dates($user)->dayAndTime($occurrence->business_date, $occurrence->starts_at), 'where' => $this->where($occurrence)])],
+            actionLabel: __('notifications.actions.open_event'),
+            url: EventUrl::occurrence($occurrence),
+            occurrenceId: (int) $occurrence->getKey(),
+            eventId: (int) $event->getKey(),
+        );
+    }
+
+    private function nextEdition(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $occurrence = $this->occurrence($notification);
+        if ($occurrence === null || $this->hasStarted($occurrence) || $occurrence->status === OccurrenceStatus::Cancelled) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        $event = $occurrence->event;
+
+        return new NotificationMessage(
+            type: NotificationType::NextEdition,
+            subject: __('notifications.next_edition.subject', ['title' => $event->title]),
+            heading: $event->title,
+            lines: [__('notifications.next_edition.line', ['when' => $this->dates($user)->dayAndTime($occurrence->business_date, $occurrence->starts_at), 'where' => $this->where($occurrence)])],
+            actionLabel: __('notifications.actions.open_event'),
+            url: EventUrl::occurrence($occurrence),
+            occurrenceId: (int) $occurrence->getKey(),
+            eventId: (int) $event->getKey(),
+        );
+    }
+
+    private function bookingsOpen(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $occurrence = $this->occurrence($notification);
+        if ($occurrence === null || $this->hasStarted($occurrence) || $occurrence->status === OccurrenceStatus::Cancelled) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        $event = $occurrence->event;
+
+        return new NotificationMessage(
+            type: NotificationType::BookingsOpen,
+            subject: __('notifications.bookings_open.subject', ['title' => $event->title]),
+            heading: $event->title,
+            lines: [__('notifications.bookings_open.line', ['when' => $this->dates($user)->dayAndTime($occurrence->business_date, $occurrence->starts_at), 'where' => $this->where($occurrence)])],
+            actionLabel: __('notifications.actions.open_event'),
+            url: EventUrl::occurrence($occurrence),
+            occurrenceId: (int) $occurrence->getKey(),
+            eventId: (int) $event->getKey(),
         );
     }
 
@@ -430,7 +798,14 @@ final readonly class MessageFactory
         return $items;
     }
 
-    private function occurrence(ScheduledNotification $notification): ?EventOccurrence
+    /**
+     * La data di cui parla il messaggio, solo se il suo evento è ancora
+     * pubblico (pubblicato o in archivio). Un evento tornato in bozza, in
+     * revisione o rifiutato non deve arrivare per posta e notifica a chi lo
+     * seguiva: titolo, orari e luogo nuovi non li ha ancora visti la
+     * redazione. L'avviso di annullamento passa anche per un evento annullato.
+     */
+    private function occurrence(ScheduledNotification $notification, bool $allowCancelled = false): ?EventOccurrence
     {
         $occurrence = $notification->notifiable;
 
@@ -439,8 +814,10 @@ final readonly class MessageFactory
         }
 
         $occurrence->loadMissing(['event.venue', 'event.city']);
+        $event = $occurrence->event;
+        $statuses = $allowCancelled ? [EventStatus::Published, EventStatus::Archived, EventStatus::Cancelled] : [EventStatus::Published, EventStatus::Archived];
 
-        return $occurrence->event instanceof Event ? $occurrence : null;
+        return $event instanceof Event && in_array($event->status, $statuses, true) ? $occurrence : null;
     }
 
     private function event(ScheduledNotification $notification): ?Event
@@ -470,7 +847,7 @@ final readonly class MessageFactory
 
     private function where(EventOccurrence $occurrence): string
     {
-        $venue = $occurrence->event->venue;
+        $venue = $occurrence->effectiveVenue();
 
         if (! $venue instanceof Venue) {
             return '';

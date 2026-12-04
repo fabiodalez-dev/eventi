@@ -25,7 +25,11 @@ return [
     ],
 
     'detail' => [
+        'closures' => 'Chiusure in programma',
+        'closure_day' => 'Chiuso il :day',
+        'closure_range' => 'Chiuso dal :from al :to',
         'about' => 'Il locale',
+        'notice_until' => 'Fino al :date',
         'opening_hours' => 'Orari di apertura',
         'closed' => 'Chiuso',
         'contacts' => 'Contatti',
@@ -34,6 +38,10 @@ return [
         'accessibility' => 'Accessibilità',
         'membership' => 'Tesseramento',
         'capacity' => 'Capienza: :count persone',
+        'gallery' => 'Le foto del locale',
+        /* Le foto di un locale non hanno un testo alternativo scritto da
+           nessuno: numerarle dice almeno a che punto dell'elenco si e'. */
+        'gallery_alt' => 'Foto :number di :venue',
         'upcoming_events' => 'Prossimi eventi',
         'past_events' => 'Eventi passati',
         'map_title' => 'Posizione di :venue',
@@ -81,6 +89,26 @@ return [
         'list_body' => 'Prova ad allargare la zona o a togliere un filtro.',
     ],
 
+    'open_now' => [
+        'open' => 'Aperto adesso',
+        'until' => 'Aperto adesso · fino alle :time',
+        'closed' => 'Chiuso adesso',
+        'closure' => 'Chiuso fino al :date',
+        'filter' => 'Solo aperti adesso',
+    ],
+
+    'programme' => [
+        'eyebrow' => 'Programma della settimana',
+        'week' => 'Da lunedì :from a domenica :to',
+        'all_day' => 'Tutto il giorno',
+        'empty' => 'Nessuna data in programma questa settimana.',
+        'footer' => 'Tutte le date, i dettagli e le prenotazioni su',
+        'download' => 'Programma settimanale (PDF)',
+        'action' => 'Stampa il programma della settimana',
+        'action_hint' => 'Un foglio A4 con le date da lunedì a domenica e il QR della tua scheda, da appendere in bacheca.',
+        'next_week' => 'Settimana prossima',
+    ],
+
     'claim' => [
         'title' => 'Registra il tuo locale',
         'lead' => 'Pubblica i tuoi eventi e raggiungi chi è già in cerca di qualcosa da fare.',
@@ -98,4 +126,27 @@ return [
         'empty' => 'Nessuna data in programma al momento.',
     ],
 
+    'report' => [
+        'subject' => ':locale — il mese di :mese su inCittà',
+        'greeting' => 'Ciao, ecco come è andato :locale.',
+        'window' => 'Numeri di :mese, confrontati con il mese precedente.',
+        'metrics' => [
+            'views' => 'Schede evento aperte',
+            'profile_views' => 'Visite alla pagina del locale',
+            'saves' => 'Date salvate dalle persone',
+            'new_followers' => 'Nuove persone che ti seguono',
+            'bookings' => 'Prenotazioni ricevute nel mese',
+            'check_ins' => 'Ingressi registrati',
+        ],
+        'change' => '(:segno:valore% rispetto a :prima)',
+        'method' => 'Le aperture si contano dal browser di chi visita: chi blocca gli script non viene contato, quindi sono stime al ribasso. Gli ingressi sono conteggi esatti, registrati alla porta. Le prenotazioni sono quelle arrivate dentro il mese e ancora confermate oggi: una prenotazione nata in lista d\'attesa a luglio e confermata ad agosto resta contata a luglio, quando è arrivata. Una visualizzazione non è una persona e una prenotazione non è un incasso.',
+        'action' => 'Apri il pannello del locale',
+        'unsubscribe' => 'Puoi spegnere questo rapporto dalle preferenze di notifica del tuo profilo.',
+    ],
+
+    'claim_card' => [
+        'title' => 'Gestisci questo locale?',
+        'description' => 'Se :venue è tuo, chiedi le chiavi della sua pagina: aggiorni orari e contatti e pubblichi i tuoi eventi.',
+        'action' => 'Rivendica il locale',
+    ],
 ];

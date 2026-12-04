@@ -9,10 +9,34 @@ use App\Enums\PriceType;
 use App\Models\EventOccurrence;
 use App\Models\Lineup;
 use App\Models\Venue;
+use App\Support\EventUrl;
 use Carbon\Carbon;
 
 afterEach(function (): void {
     Carbon::setTestNow();
+});
+
+it('preserves readable cancelled cards and generous venue contact targets', function (): void {
+    $city = testCity();
+    freezeLocal($city, '2026-09-05 12:00:00');
+    $venue = Venue::factory()->approved()->create([
+        'city_id' => $city->id, 'phone' => '+390491234567',
+        'email' => 'info@example.test', 'website' => 'https://example.test',
+    ]);
+    $date = occurrenceAtLocal($city, testCategory(), '2026-09-10 21:00:00', venue: $venue);
+    $html = $this->get('/eventi/'.$date->event->slug)->assertOk()->getContent();
+    $document = new DOMDocument;
+    @$document->loadHTML($html);
+    $xpath = new DOMXPath($document);
+    foreach (['tel:+390491234567', 'mailto:info@example.test', 'https://example.test'] as $href) {
+        $link = $xpath->query('//a[@href="'.$href.'"]')->item(0);
+        expect($link)->not->toBeNull();
+        expect($link->getAttribute('class'))->toContain('min-h-12');
+    }
+    $date->update(['status' => OccurrenceStatus::Cancelled]);
+    $cancelled = $date->fresh()->loadCount('interestedUsers as interested_count');
+    $card = Blade::render('<x-event-card :occurrence="$date" />', ['date' => $cancelled]);
+    expect($card)->not->toContain('opacity-60')->toContain(__('events.badge.cancelled'));
 });
 
 /** @return array<int, array<string, mixed>> */
@@ -92,7 +116,7 @@ it('pubblica un nodo JSON-LD per ogni occorrenza, con luogo, offerta e stato', f
     expect(array_filter($nodes, static fn (array $node): bool => ($node['@type'] ?? null) === 'CollectionPage'))->not->toBeEmpty();
     $events = [];
     foreach ($event->occurrences()->orderBy('starts_at')->get() as $date) {
-        $dateNodes = jsonLdNodes($this->get(route('events.occurrence', ['slug' => $event->slug, 'occurrence' => $date->id]))->assertOk()->getContent() ?: '');
+        $dateNodes = jsonLdNodes($this->get(EventUrl::occurrence($date))->assertOk()->getContent() ?: '');
         $events = [...$events, ...array_values(array_filter($dateNodes, static fn (array $node): bool => ($node['@type'] ?? null) === 'Event'))];
     }
 
@@ -141,7 +165,7 @@ it('offre un file .ics per la singola data', function (): void {
 
     $response = $this->get(route('events.calendar', [
         'slug' => $occurrence->event->slug,
-        'occurrence' => $occurrence->getKey(),
+        'occurrence' => $occurrence->url_number,
     ]))->assertOk();
 
     $response->assertHeader('content-type', 'text/calendar; charset=utf-8');
@@ -164,7 +188,7 @@ it('non consegna il calendario di una data che appartiene a un altro evento', fu
 
     $this->get(route('events.calendar', [
         'slug' => $primo->event->slug,
-        'occurrence' => $secondo->getKey(),
+        'occurrence' => $primo->url_number + 1,
     ]))->assertNotFound();
 });
 
@@ -300,4 +324,31 @@ it('centra la mappa sul locale, non sul centro città', function (): void {
         /* Senza questo, `fitBounds` rifarebbe lo zoom sui confini della città
            annullando il centro appena scelto. */
         ->and($config['bounds'])->toBeNull();
+});
+
+it('puts the selected date and local start time above the title without repeating it in the breadcrumb', function (): void {
+    $city = testCity();
+    freezeLocal($city, '2026-09-05 12:00:00');
+    $first = occurrenceAtLocal($city, testCategory(), '2026-09-11 20:45:00');
+    $second = EventOccurrence::factory()->create([
+        'event_id' => $first->event_id,
+        'starts_at' => localInstant($city, '2026-09-18 00:30:00')->utc(),
+        'ends_at' => null,
+        'is_all_day' => false,
+    ]);
+    foreach ([[$first, '11 settembre 2026 alle 20:45'], [$second, '18 settembre 2026 alle 00:30']] as [$date, $expected]) {
+        $html = $this->get(EventUrl::occurrence($date))->assertOk()->getContent();
+        $document = new DOMDocument;
+        @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+        $xpath = new DOMXPath($document);
+        $headingDate = $xpath->query('//time[@data-event-heading-date]')->item(0);
+        expect(trim($headingDate->textContent))->toBe($expected);
+        expect($xpath->query('//time[@data-event-heading-date]/following-sibling::h1')->length)->toBe(1);
+        $breadcrumb = $xpath->query('//nav[@aria-label="Percorso"]')->item(0);
+        expect($breadcrumb->textContent)->not->toContain($first->event->title)->not->toContain('2026');
+    }
+    $first->update(['is_all_day' => true]);
+    $html = $this->get(EventUrl::occurrence($first))->assertOk()->getContent();
+    preg_match('/<time data-event-heading-date.*?<\/time>/s', $html, $matches);
+    expect($matches[0])->toContain('11 settembre 2026')->toContain('Tutto il giorno')->not->toContain('alle 20:45');
 });

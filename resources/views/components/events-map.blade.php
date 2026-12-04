@@ -46,6 +46,17 @@
 ])
 
 @php
+    $initialBounds = $center === null && is_array($city->bounds) ? $city->bounds : null;
+    // I risultati hanno precedenza sui confini amministrativi della città.
+    // Un centro esplicito (scheda locale/evento) resta invece invariato.
+    if ($center === null && count($payload['markers'] ?? []) > 0) {
+        $longitudes = array_column($payload['markers'], 1);
+        $latitudes = array_column($payload['markers'], 2);
+        $initialBounds = [
+            'min_lng' => min($longitudes), 'min_lat' => min($latitudes),
+            'max_lng' => max($longitudes), 'max_lat' => max($latitudes),
+        ];
+    }
     $attribution = __('map.attribution', [
         'osm' => '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">'.e(__('ui.footer.osm')).'</a>',
         'license' => '<a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener noreferrer">'.e(__('ui.footer.odbl')).'</a>',
@@ -54,6 +65,7 @@
 
     $configuration = [
         'static' => $static,
+        'lightStyle' => config('map.light_style_url'),
         'style' => config('map.style_url'),
         'maxZoom' => config()->integer('map.max_zoom'),
         'attribution' => $attribution,
@@ -63,8 +75,9 @@
         /* I confini della città inquadrano tutta la città: su un riquadro
            centrato su un singolo locale rifarebbero lo zoom indietro,
            annullando il centro appena scelto. */
-        'bounds' => $center === null && is_array($city->bounds) ? $city->bounds : null,
+        'bounds' => $initialBounds,
         'fallbackColor' => config('map.fallback_color'),
+        'userPosition' => $filters->hasPosition() ? [$filters->lng, $filters->lat] : null,
         'endpoints' => [
             'markers' => route('map.markers', $filters->toQueryString()),
             /* L'indirizzo della card si compone di una radice e di una coda:
@@ -81,6 +94,9 @@
             'searching' => __('map.searching'),
             'error' => __('common.error'),
             'locate' => __('map.locate'),
+            'yourPosition' => __('map.your_position'),
+            'fullscreen' => __('map.fullscreen'),
+            'exitFullscreen' => __('map.exit_fullscreen'),
         ],
         'payload' => $payload,
     ];
@@ -99,7 +115,7 @@
             role="application"
             aria-label="{{ __('map.label') }}"
         >
-            <p class="flex h-full items-center justify-center px-6 text-center text-[0.813rem] text-ink-subtle" data-map-placeholder>
+            <p class="flex h-full items-center justify-center px-6 text-center text-[0.813rem] text-ink-muted" data-map-placeholder>
                 {{ __('map.unavailable') }}
             </p>
         </div>
@@ -112,7 +128,7 @@
             type="button"
             data-map-search
             hidden
-            class="absolute inset-x-0 top-3 z-[1000] mx-auto w-max bg-accent px-4 py-2.5 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] text-on-accent uppercase"
+            class="absolute inset-x-0 top-3 z-[1000] mx-auto min-h-12 w-max bg-accent px-4 py-2.5 font-display text-[0.625rem] leading-none font-extrabold tracking-[0.14em] text-on-accent uppercase"
         >
             {{ __('map.search_here') }}
         </button>
@@ -140,12 +156,12 @@
                 finiva coperto. Ancorato al viewport è sempre intero, qualunque
                 cosa faccia la pagina sotto.
             --}}
-            class="fixed inset-x-0 bottom-0 z-[1100] max-h-[70%] overflow-y-auto border-t-2 border-line bg-canvas p-4 sm:top-header sm:right-0 sm:left-auto sm:max-h-none sm:w-96 sm:border-t-0 sm:border-l-2"
+            class="map-sheet fixed inset-x-0 bottom-0 z-[1100] max-h-[70%] overflow-y-auto border-t-2 border-line bg-canvas p-4 sm:top-header sm:right-0 sm:left-auto sm:max-h-none sm:w-96 sm:border-t-0 sm:border-l-2"
         >
             <button
                 type="button"
                 data-map-sheet-close
-                class="float-right -mt-1 px-2 py-1 font-display text-sm font-extrabold text-ink-muted hover:text-accent"
+                class="absolute top-3 right-3 min-h-12 min-w-12 px-2 py-1 font-display text-xl font-extrabold text-ink-muted hover:text-accent"
             >
                 <span class="sr-only">{{ __('map.close_sheet') }}</span>
                 <span aria-hidden="true">&times;</span>
