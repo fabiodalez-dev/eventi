@@ -2,7 +2,7 @@
 
 ## Stack e build
 
-- Kotlin 2.2.21, Jetpack Compose, min SDK 26, target/compile SDK 36.
+- Kotlin 2.4.21, Jetpack Compose, min SDK 26, target/compile SDK 36 (Android Gradle plugin 8.12: le librerie che chiedono compileSdk 37 o AGP 9 restano alla versione precedente finché non si migra).
 - Package: `it.fabiodalez.incitta`; debug: `it.fabiodalez.incitta.debug`.
 - API predefinita: `https://eventi.fabiodalez.it/api/v1/`.
 - Build riproducibile: `cd android && ./gradlew test assembleDebug`.
