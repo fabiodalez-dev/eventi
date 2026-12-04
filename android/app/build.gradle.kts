@@ -29,9 +29,9 @@ android {
     defaultConfig {
         applicationId = "it.fabiodalez.incitta"
         minSdk = 26
-        targetSdk = 36
-        versionCode = 61
-        versionName = "1.34.0"
+        targetSdk = 37
+        versionCode = 62
+        versionName = "1.35.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -133,7 +133,56 @@ abstract class GenerateArchivoFont : DefaultTask() {
     }
 }
 
+/*
+ * Con targetSdk 37 Android 17 vuole il permesso di runtime ACCESS_LOCAL_NETWORK
+ * per ogni connessione verso la rete locale. L'app pubblicata parla solo con
+ * eventi.fabiodalez.it e non deve chiederlo: il permesso sta nel manifest di
+ * src/debug, che serve solo a raggiungere il server sul Mac (10.0.2.2)
+ * dall'emulatore. Questo controllo legge il manifest unito di ogni variante e
+ * ferma la build se il permesso compare nella release (o sparisce dal debug).
+ * `assembleRelease` e `bundleRelease` ne dipendono: un APK o un bundle di
+ * rilascio con il permesso non si può costruire.
+ */
+abstract class VerifyLocalNetworkPermission : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:Input
+    abstract val expected: Property<Boolean>
+
+    @get:Input
+    abstract val variantName: Property<String>
+
+    @TaskAction
+    fun verify() {
+        val declared = LOCAL_NETWORK_PERMISSION_PATTERN.containsMatchIn(manifest.get().asFile.readText())
+        val wanted = expected.get()
+        check(declared == wanted) {
+            if (wanted) "Il manifest unito di ${variantName.get()} non dichiara ACCESS_LOCAL_NETWORK: senza, l'emulatore non raggiunge 10.0.2.2 con targetSdk 37."
+            else "Il manifest unito di ${variantName.get()} dichiara ACCESS_LOCAL_NETWORK: il permesso della rete locale va solo nel manifest di debug."
+        }
+        logger.lifecycle("ACCESS_LOCAL_NETWORK in ${variantName.get()}: ${if (declared) "dichiarato" else "assente"}, come previsto.")
+    }
+
+    private companion object {
+        val LOCAL_NETWORK_PERMISSION_PATTERN = Regex("""android:name\s*=\s*"android\.permission\.ACCESS_LOCAL_NETWORK"""")
+    }
+}
+
 androidComponents.onVariants { variant ->
+    val variantTaskName = variant.name.replaceFirstChar(Char::uppercaseChar)
+    val verifyLocalNetwork = tasks.register<VerifyLocalNetworkPermission>("verify${variantTaskName}LocalNetworkPermission") {
+        manifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
+        expected.set(variant.buildType == "debug")
+        variantName.set(variant.name)
+    }
+    if (variant.buildType == "release") {
+        tasks.matching { it.name == "assemble$variantTaskName" || it.name == "bundle$variantTaskName" }.configureEach {
+            dependsOn(verifyLocalNetwork)
+        }
+    }
+
     val task = tasks.register<GenerateArchivoFont>("generate${variant.name.replaceFirstChar(Char::uppercaseChar)}ArchivoFont") {
         source.set(rootProject.layout.projectDirectory.file("../resources/fonts/og-title.ttf"))
     }

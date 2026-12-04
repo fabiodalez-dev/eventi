@@ -9,7 +9,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LoginFeedbackTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    /* Prima di aprire l'attività: con targetSdk 37 e l'API su 10.0.2.2 serve ACCESS_LOCAL_NETWORK. */
+    @get:Rule(order = 0) val localNetwork = LocalNetworkPermissionRule()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
     private fun loginScreen() {
         compose.waitForIdle()

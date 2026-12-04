@@ -12,12 +12,16 @@ import it.fabiodalez.incitta.ui.ticketQr
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class TicketingIntegrationTest {
+    /* Quando l'API è sul server del Mac (10.0.2.2): con targetSdk 37 serve ACCESS_LOCAL_NETWORK. */
+    @get:Rule val localNetwork = LocalNetworkPermissionRule()
+
     @Test
     fun generatedQrCanBeDecodedExactly() {
         val payload = "aB1234".repeat(10) + "5678"

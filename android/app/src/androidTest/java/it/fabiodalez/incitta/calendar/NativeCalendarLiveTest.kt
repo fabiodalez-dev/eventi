@@ -7,12 +7,17 @@ import androidx.test.platform.app.InstrumentationRegistry
 import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.*
 import kotlinx.coroutines.runBlocking
+import it.fabiodalez.incitta.LocalNetworkPermissionRule
+import org.junit.Rule
 import org.junit.Test
 import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertTrue
 
 /** Opt-in release smoke test. Never checks credentials into source or prints the token. */
 class NativeCalendarLiveTest {
+    /* Quando l'API è sul server del Mac (10.0.2.2): con targetSdk 37 serve ACCESS_LOCAL_NETWORK. */
+    @get:Rule val localNetwork = LocalNetworkPermissionRule()
+
     @Test fun authenticatedServerExportReachesNativeCalendarApp() = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         val token = args.getString("calendarLiveToken")
