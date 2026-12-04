@@ -38,10 +38,60 @@ Options -Indexes
     RewriteCond %{HTTP:x-xsrf-token} .
     RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
 
+    # Pagine statiche (issue #160, docs/FRONTEND-CACHE.md): la cartella non si
+    # apre da fuori. THE_REQUEST e' la riga della richiesta originale, che una
+    # riscrittura interna non cambia: le copie le serve solo la regola sotto.
+    RewriteCond %{THE_REQUEST} ^[A-Z]+\s+/+pagine-statiche([/?\s]|$) [NC]
+    RewriteRule ^ - [F]
+    # La seconda passata di Apache, dopo la riscrittura verso una copia: qui
+    # nascono le variabili delle intestazioni in fondo al file.
+    RewriteRule ^pagine-statiche/ - [E=INCITTA_STATIC:1]
+    RewriteRule ^pagine-statiche/https/ - [E=INCITTA_STATIC_HTTPS:1]
+
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_URI} (.+)/$
     RewriteRule ^ %1 [L,R=301]
+
+    # Pagine statiche (issue #160): una visita anonima a una pagina che
+    # CachePage conserva riceve il file scritto da PHP in pagine-statiche/,
+    # senza avviare PHP, solo se tutto coincide con la variante scritta:
+    # schema, host, tema (incitta_appearance), consenso (incitta_consenso_pagina;
+    # con il cookie del consenso ma senza questo si va a PHP), indirizzo e
+    # page=2..50. Mai con il cookie di chi e' collegato o ha un messaggio in
+    # sessione (incitta_dinamico), del "ricordami", della posizione ricordata,
+    # ne' con Authorization, X-Requested-With o Accept JSON. A cartella vuota
+    # l'ultimo controllo (-f) fallisce e la richiesta va a index.php come prima.
+    RewriteRule ^ - [E=INCITTA_PS_SCHEMA:http,E=INCITTA_PS_TEMA:t-system,E=INCITTA_PS_CONSENSO:c-nd,E=INCITTA_PS_FILE:-,E=INCITTA_PS_OK:0]
+    RewriteCond %{HTTPS} =on
+    RewriteRule ^ - [E=INCITTA_PS_SCHEMA:https]
+    RewriteCond %{HTTP_COOKIE} (^|;\s*)incitta_appearance=(light|dark)(;|$)
+    RewriteRule ^ - [E=INCITTA_PS_TEMA:t-%2]
+    RewriteCond %{HTTP_COOKIE} (^|;\s*)consenso=
+    RewriteRule ^ - [E=INCITTA_PS_CONSENSO:c-manca]
+    RewriteCond %{HTTP_COOKIE} (^|;\s*)incitta_consenso_pagina=([A-Za-z0-9._-]{1,64})(;|$)
+    RewriteRule ^ - [E=INCITTA_PS_CONSENSO:c-%2]
+    RewriteCond %{QUERY_STRING} ^$ [OR]
+    RewriteCond %{QUERY_STRING} ^((utm_[a-z]{1,20}|fbclid|gclid)=[^&]{0,300}(&|$)){1,8}$
+    RewriteRule ^ - [E=INCITTA_PS_FILE:index]
+    RewriteCond %{QUERY_STRING} ^page=([2-9]|[1-4][0-9]|50)$
+    RewriteRule ^ - [E=INCITTA_PS_FILE:pagina-%1]
+    RewriteCond %{HTTP_HOST} ^([a-z0-9.-]+(:[0-9]{1,5})?)$
+    RewriteRule ^ - [E=INCITTA_PS_HOST:%1]
+    RewriteCond %{ENV:INCITTA_PS_FILE} ^(index|pagina-[0-9]+)$
+    RewriteCond %{ENV:INCITTA_PS_HOST} .
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{HTTP:Authorization} ^$
+    RewriteCond %{HTTP:X-Requested-With} ^$
+    RewriteCond %{HTTP:Accept} !json [NC]
+    RewriteCond %{HTTP_COOKIE} !(^|;\s*)(incitta_dinamico|incitta_location|remember_[A-Za-z0-9_]+)=
+    RewriteRule ^ - [E=INCITTA_PS_OK:1]
+    RewriteCond %{ENV:INCITTA_PS_OK} =1
+    RewriteCond %{DOCUMENT_ROOT}/pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/%{ENV:INCITTA_PS_FILE}.html -f
+    RewriteRule ^$ pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/%{ENV:INCITTA_PS_FILE}.html [E=INCITTA_STATIC:1,L]
+    RewriteCond %{ENV:INCITTA_PS_OK} =1
+    RewriteCond %{DOCUMENT_ROOT}/pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/$1/%{ENV:INCITTA_PS_FILE}.html -f
+    RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+){0,7})$ pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/$1/%{ENV:INCITTA_PS_FILE}.html [E=INCITTA_STATIC:1,L]
 
     # Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d
@@ -55,4 +105,20 @@ Options -Indexes
         Header always set X-Frame-Options "SAMEORIGIN"
     </FilesMatch>
     Header set Cache-Control "public, max-age=31536000, immutable" env=INCITTA_VERSIONED_ASSET
+
+    # Le pagine statiche (issue #160): le stesse intestazioni che PHP manda con
+    # la pagina (SecurityHeaders, PreventSharedResponseCache). La script-src
+    # con le impronte degli script e' nella <meta> di ogni file, scritta da PHP.
+    # Se cambia SECURITY_CSP, SECURITY_REFERRER_POLICY o
+    # SECURITY_PERMISSIONS_POLICY nell'ambiente, va cambiata anche qui.
+    Header set X-Page-Cache "static" env=INCITTA_STATIC
+    Header set Content-Type "text/html; charset=utf-8" env=INCITTA_STATIC
+    Header set Cache-Control "no-cache, private" env=INCITTA_STATIC
+    Header set X-LiteSpeed-Cache-Control "no-cache" env=INCITTA_STATIC
+    Header always set X-Content-Type-Options "nosniff" env=INCITTA_STATIC
+    Header always set X-Frame-Options "SAMEORIGIN" env=INCITTA_STATIC
+    Header always set Referrer-Policy "strict-origin-when-cross-origin" env=INCITTA_STATIC
+    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()" env=INCITTA_STATIC
+    Header always set Content-Security-Policy "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; worker-src 'self' blob:" env=INCITTA_STATIC
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=INCITTA_STATIC_HTTPS
 </IfModule>

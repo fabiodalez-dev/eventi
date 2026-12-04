@@ -26,6 +26,7 @@
  * collegamento alla scheda è un `href` normale.
  */
 import { sponsorshipContext } from './sponsorship-context.js';
+import { fetchWithCsrf } from './static-page.js';
 
 /** Per quanto tempo di fila l'elemento deve restare visibile. Uguale a `sponsorship.viewable_ms`. */
 export const VIEWABLE_MS = 1000;
@@ -126,7 +127,7 @@ export function post(url, body, token = null) {
     const headers = { 'X-CSRF-TOKEN': csrfToken(), Accept: 'application/json', 'Content-Type': 'application/json' };
     if (token) headers['X-Impression-Token'] = token;
 
-    void fetch(url, { method: 'POST', keepalive: true, credentials: 'same-origin', headers, body: JSON.stringify(body) })
+    void fetchWithCsrf(url, { method: 'POST', keepalive: true, credentials: 'same-origin', headers, body: JSON.stringify(body) })
         .catch(() => {
             /* Una misura persa non è un problema di chi sta navigando: nessun
                messaggio, nessun tentativo ripetuto. */

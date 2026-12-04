@@ -108,7 +108,7 @@ Cosa fa `deploy:pull`, in ordine, e cosa succede se un passo fallisce:
 |---|---|---|
 | Controlli, a sito aperto | manifesto della CI per quel commit, ramo degli asset con soli file statici, nessuna modifica ai file tracciati, nessun file già presente sul disco (non tracciato o ignorato) nei percorsi che il commit aggiunge, attesa dopo un annullamento, commit discendente da quello in uso (`git merge-base --is-ancestor`) | si ferma: niente è stato toccato |
 | Preparazione, a sito aperto | `backup:run --only-db`, `backup:clean`, snapshot in `storage/app/private/releases/<data>-<sha>/` (`code.tar` e `build.tar.gz`), poi `artisan down` | si ferma: sito aperto |
-| Codice, a sito chiuso | `git merge --ff-only`, `composer install --no-dev`, asset estratti in `public/build` | **il rilascio si annulla da sé** e il sito riapre sul codice di prima |
+| Codice, a sito chiuso | se il commit cambia `public/.htaccess`, `git checkout -- public/.htaccess` (toglie il blocco aggiunto da cPanel, che fermerebbe l'allineamento), poi `git merge --ff-only`, `composer install --no-dev`, asset estratti in `public/build` | **il rilascio si annulla da sé** e il sito riapre sul codice di prima |
 | Database e cache, a sito chiuso | `migrate --force`, seeder di ruoli e cookie, `schedule-monitor:sync`, `filament:assets`, `optimize`, `queue:restart`, `deploy:verify`, `artisan up` | **il sito resta in manutenzione** e dopo dieci minuti arriva l'allarme |
 
 L'annullamento rimette le cose nell'ordine inverso: `git reset --keep <commit di prima>`, `composer install` sul lock tornato quello di prima (solo se composer era già partito), `build.tar.gz` dello snapshot estratto in `public` (solo se gli asset erano già stati toccati), poi `deploy:verify`, `optimize` (solo se composer era partito: `composer install` cancella `bootstrap/cache/config.php`) e `artisan up`. Si usa `git reset --keep` e non `code.tar` perché toglie i file che il commit nuovo aveva aggiunto, riallinea l'indice e lascia stare la riga che cPanel aggiunge a `public/.htaccess`; `code.tar` resta per un ripristino a mano. Se uno dei passi dell'annullamento non riesce il sito resta chiuso: vale la procedura qui sotto.
@@ -227,7 +227,7 @@ pulizie: `model:prune` sulle richieste WhatsApp oltre i trenta giorni e
 
 Sempre di notte, `activitylog:clean --force` toglie dal registro attività e di sicurezza (`activity_log`, che per ogni accesso porta indirizzo IP e user-agent) le righe oltre i novanta giorni dichiarati nell'informativa sulla privacy (`config/activitylog.php`, `ACTIVITYLOG_CLEAN_AFTER_DAYS`: se cambia, cambia anche l'informativa in `PageSeeder`). Oltre quella soglia la cronologia del pannello e dell'app non mostra più la modifica e «Ripristina» non la raggiunge. `sanctum:prune-expired --hours=24` toglie i token dell'app scaduti da più di un giorno. Lo storico degli import non ha bisogno di una pulizia a parte: `ImportRunner` tiene le ultime 50 esecuzioni per sorgente (`import.history_size`).
 
-**I lavori al minuto.** Dal 2 dicembre 2026 sono sette voci (prima dieci), nessuna sorvegliata da `schedule-monitor`: sette erano sorvegliate e, a due righe per esecuzione, scrivevano da sole circa ventimila righe di storico al giorno. Tre comandi — `ticketing:promote`, `social:publish-due`, `events:publish-due` — e la sincronizzazione delle abilitazioni appena cominciate girano in un processo solo, `scheduler:tick` (`App\Services\Operations\MinuteTick`): ognuno conserva il proprio blocco contro le sovrapposizioni, e un errore di uno viene scritto nel registro degli errori senza fermare gli altri. Per provarne uno a mano: `php artisan scheduler:tick --only=events:publish-due`. L'esito di ogni lavoro (ultimo successo, ultimo errore, fallimenti di fila) sta in una voce di cache per lavoro, `scheduler-tick:esito:<nome>`, ed è quello che la pagina dei cron mostra per le loro righe; vedi «I lavori al minuto» più sotto. Restano voci a sé `health:queue-check-heartbeat`, `health:schedule-check-heartbeat`, il worker `queue:work google_calendar`, `social:daily`, `sponsorships:plan` e `carpool:maintain`. La pagina **Sistema → Cron e programmazioni** elenca ancora i tre comandi, sotto `scheduler:tick`.
+**I lavori al minuto.** Dal 2 dicembre 2026 sono sette voci (prima dieci), nessuna sorvegliata da `schedule-monitor`: sette erano sorvegliate e, a due righe per esecuzione, scrivevano da sole circa ventimila righe di storico al giorno. Tre comandi — `ticketing:promote`, `social:publish-due`, `events:publish-due` — e la sincronizzazione delle abilitazioni appena cominciate girano in un processo solo, `scheduler:tick` (`App\Services\Operations\MinuteTick`): ognuno conserva il proprio blocco contro le sovrapposizioni, e un errore di uno viene scritto nel registro degli errori senza fermare gli altri. Per provarne uno a mano: `php artisan scheduler:tick --only=events:publish-due`. L'esito di ogni lavoro (ultimo successo, ultimo errore, fallimenti di fila) sta in una voce di cache per lavoro, `scheduler-tick:esito:<nome>`, ed è quello che la pagina dei cron mostra per le loro righe; vedi «I lavori al minuto» più sotto. Restano voci a sé `health:queue-check-heartbeat`, `health:schedule-check-heartbeat`, il worker `queue:work google_calendar`, `social:daily`, `sponsorships:plan` e `carpool:maintain`. `page-cache:static` (la potatura delle pagine statiche, «Pagine statiche» più sotto) è un'ottava voce che parte solo se le copie sono accese o la cartella `public/pagine-statiche` esiste ancora: a copie spente e cartella vuota non avvia niente. La pagina **Sistema → Cron e programmazioni** elenca ancora i tre comandi, sotto `scheduler:tick`.
 
 **Coda e import.** `retry_after` della coda `database` è 180 secondi (`DB_QUEUE_RETRY_AFTER`, in produzione non impostata): deve restare sopra il lavoro più lungo, l'import di una sorgente (`import.job.timeout`, 120). Una sorgente si legge una volta sola per volta, da qualunque parte parta (coda, `import:run --sync`, «Leggi adesso»): `ImportRunner` tiene un lock per sorgente (`import.lock_seconds`, 300, rinnovato a ogni evento scritto). Un lavoro che trova la sorgente occupata torna in coda e nel log compare `import.skipped`.
 
@@ -616,6 +616,81 @@ Tre cose che sembrano dettagli e falsano tutto:
 - **il banco resta piu' lento della produzione** di circa un secondo e mezzo di
   LCP, perche' parla HTTP/1.1. La misura che conta e' quella sul sito vero:
   `npx lighthouse https://eventi.fabiodalez.it/ --only-categories=performance,accessibility,seo`.
+
+## Pagine statiche (issue #160)
+
+Le pagine che `CachePage` conserva per gli anonimi possono essere servite da LiteSpeed come file, senza avviare PHP. Come funziona e cosa resta a PHP: [FRONTEND-CACHE](FRONTEND-CACHE.md), «Pagine statiche». Sono spente finché non le accendo.
+
+### Prima di accendere: le regole sono arrivate
+
+Il rilascio che porta le regole cambia `public/.htaccess`, e `deploy:pull` toglie da solo il blocco che cPanel aggiunge in fondo al file (il file versionato ha già la direttiva per PHP 8.4). Dopo quel rilascio:
+
+```bash
+ssh fabiodalez.it "cd ~/eventi && git status --short public/.htaccess && grep -c pagine-statiche public/.htaccess"
+curl -s -o /dev/null -w '%{http_code}\n' https://eventi.fabiodalez.it/
+```
+
+Il primo non deve stampare righe di `git status` e deve contare le regole (più di zero); il secondo deve dire 200 (sotto PHP 8.3 l'applicazione non parte). Se cPanel rimette il suo blocco, il rilascio successivo continua a funzionare come prima.
+
+### La misura di prima
+
+Trenta richieste alla stessa pagina, tempo fino al primo byte, mediana e novantesimo percentile. Da lanciare da casa, non dal server, la sera e la mattina:
+
+```bash
+for i in $(seq 1 30); do curl -s -o /dev/null -w '%{time_starttransfer}\n' https://eventi.fabiodalez.it/eventi; done | sort -n | awk '{a[NR]=$1} END {print "mediana", a[int(NR/2)+1], "p90", a[int(NR*0.9)]}'
+```
+
+Ripeterla per `/` e `/eventi/oggi`, e annotare i numeri.
+
+### Accendere
+
+```bash
+ssh fabiodalez.it "cd ~/eventi && grep -q '^PAGE_CACHE_STATIC=' .env || echo 'PAGE_CACHE_STATIC=true' >> .env"
+ssh fabiodalez.it "cd ~/eventi && php artisan config:cache && php artisan page-cache:warm && php artisan page-cache:static"
+```
+
+`PAGE_CACHE_STATIC_MAX_MB` (predefinito 100) è il tetto della cartella. L'ultimo comando dice quante copie ci sono e quanto pesano: dopo `page-cache:warm` almeno sei.
+
+### Verificare che LiteSpeed rispetti le regole
+
+Ogni comando, la riga da guardare:
+
+```bash
+curl -sD - -o /dev/null https://eventi.fabiodalez.it/eventi | grep -iE '^(HTTP|x-page-cache|content-security-policy|cache-control|strict-transport|x-frame-options|set-cookie)'
+```
+
+Atteso: `HTTP/2 200`, `x-page-cache: static`, `cache-control: no-cache, private`, la CSP con `frame-ancestors 'self'`, `x-frame-options: SAMEORIGIN`, **nessun** `set-cookie`. Se dice `miss` o `hit` la pagina l'ha servita PHP: ripetere una volta (la prima visita scrive il file). Se manca `strict-transport-security` LiteSpeed non ripassa le regole dopo la riscrittura interna: le altre intestazioni ci sono comunque, e l'HSTS lo dà già ogni risposta di PHP con validità di un anno.
+
+```bash
+curl -s https://eventi.fabiodalez.it/eventi | grep -o '<meta http-equiv="Content-Security-Policy"[^>]*>'
+curl -sD - -o /dev/null -H 'Cookie: incitta_dinamico=1' https://eventi.fabiodalez.it/eventi | grep -i x-page-cache
+curl -sD - -o /dev/null 'https://eventi.fabiodalez.it/eventi?q=jazz' | grep -i x-page-cache
+curl -sD - -o /dev/null -H 'Accept: application/json' https://eventi.fabiodalez.it/eventi | grep -i x-page-cache
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://eventi.fabiodalez.it/eventi
+curl -s -o /dev/null -w '%{http_code}\n' https://eventi.fabiodalez.it/pagine-statiche/
+curl -sD - -o /dev/null 'https://eventi.fabiodalez.it/eventi?utm_source=prova' | grep -i x-page-cache
+```
+
+Attesi, nell'ordine: la `<meta>` con `script-src` fatta di `'sha256-…'` e `https://eventi.fabiodalez.it/build/` (niente `'unsafe-inline'`); `hit` o `miss` (chi è collegato passa da PHP); nessuna riga (la ricerca non è in cache); nessuna riga; `405` (PHP risponde al POST come prima); `403` (la cartella non si apre da fuori); `static`.
+
+Poi dal browser, con un account collegato: aprire la home e guardare negli strumenti per sviluppatori, scheda Rete, le intestazioni del documento: `X-Page-Cache` non deve mai essere `static`. Da anonimo, nella stessa scheda, dopo il caricamento deve partire una richiesta a `/pagina/frammenti` sulle pagine con sponsorizzazioni o «In corso», e le card sponsorizzate devono avere `data-sponsorship-token` pieno.
+
+### La misura di dopo
+
+Lo stesso comando di «prima», più lo stesso con il cookie che forza PHP, per avere i due numeri nella stessa ora:
+
+```bash
+for i in $(seq 1 30); do curl -s -o /dev/null -w '%{time_starttransfer}\n' https://eventi.fabiodalez.it/eventi; done | sort -n | awk '{a[NR]=$1} END {print "statica: mediana", a[int(NR/2)+1], "p90", a[int(NR*0.9)]}'
+for i in $(seq 1 30); do curl -s -o /dev/null -w '%{time_starttransfer}\n' -H 'Cookie: incitta_dinamico=1' https://eventi.fabiodalez.it/eventi; done | sort -n | awk '{a[NR]=$1} END {print "PHP: mediana", a[int(NR/2)+1], "p90", a[int(NR*0.9)]}'
+```
+
+### Spegnere
+
+```bash
+ssh fabiodalez.it "cd ~/eventi && sed -i 's/^PAGE_CACHE_STATIC=.*/PAGE_CACHE_STATIC=false/' .env && php artisan config:cache && php artisan page-cache:static --purge"
+```
+
+L'ultimo comando svuota la cartella subito; senza, lo fa la potatura entro un minuto. Le regole di `.htaccess` restano e, a cartella vuota, non fanno niente. Se qualcosa va storto con LiteSpeed (403 o pagine bianche dove non dovrebbero esserci) basta questo: non serve un rilascio.
 
 ## File che non vanno mai sincronizzati
 

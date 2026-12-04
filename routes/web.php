@@ -17,6 +17,7 @@ use App\Http\Controllers\Web\SeoController;
 use App\Http\Controllers\Web\SocialDownloadController;
 use App\Http\Controllers\Web\SponsorshipMetricController;
 use App\Http\Controllers\Web\SponsorshipOpportunityController;
+use App\Http\Controllers\Web\StaticPageController;
 use App\Http\Controllers\Web\StripeWebhookController;
 use App\Http\Controllers\Web\WebManifestController;
 use App\Http\Controllers\Web\WidgetController;
@@ -133,6 +134,22 @@ Route::get('/s/{code}/qr.svg', [EventShareController::class, 'qr'])
     ->withoutMiddleware([StartSession::class, AddQueuedCookiesToResponse::class, ShareErrorsFromSession::class, PreventRequestForgery::class,
         AuthenticateWebSession::class])
     ->name('event-shares.qr');
+
+/*
+ * Le due richieste leggere delle pagine statiche (issue #160,
+ * `StaticPageController`). I frammenti senza sessione e senza cookie, come
+ * `/s/{code}`: chi li chiede è una pagina servita a tutti, e ogni chiamata
+ * scriverebbe altrimenti una sessione per niente. Il token, al contrario,
+ * vale solo con la sessione.
+ */
+Route::get('/pagina/frammenti', [StaticPageController::class, 'fragments'])
+    ->middleware('throttle:240,1,static-page-fragments')
+    ->withoutMiddleware([StartSession::class, AddQueuedCookiesToResponse::class, ShareErrorsFromSession::class, PreventRequestForgery::class,
+        AuthenticateWebSession::class])
+    ->name('static-pages.fragments');
+Route::get('/sessione/token', [StaticPageController::class, 'token'])
+    ->middleware('throttle:60,1,static-page-token')
+    ->name('static-pages.token');
 Route::post('/s/{code}/share', [EventShareController::class, 'share'])
     ->where('code', '[A-Za-z0-9]{7}')->middleware('throttle:60,1,event-share-actions')->name('event-shares.share');
 

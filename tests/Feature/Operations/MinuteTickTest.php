@@ -76,7 +76,18 @@ it('mette in calendario un giro solo al posto dei tre comandi', function (): voi
         ->and($voci['scheduler:tick']->withoutOverlapping)->toBeFalse()
         ->and(array_keys(MinuteTick::JOBS))->toBe(['ticketing:promote', 'social:publish-due', MinuteTick::GRANTS_STARTED, 'events:publish-due'])
         // Dieci voci al minuto prima (nove processi e una funzione), sette adesso.
-        ->and($voci)->toHaveCount(7);
+        ->and(collect($voci)->except('page-cache:static'))->toHaveCount(7);
+});
+
+it('la potatura delle pagine statiche non avvia un processo finché sono spente e la cartella non c\'è', function (): void {
+    config()->set('page_cache.static.enabled', false);
+    $voce = vociAlMinuto()['page-cache:static'] ?? null;
+
+    expect($voce)->not->toBeNull()
+        ->and($voce->filtersPass(app()))->toBe(is_dir(public_path(config()->string('page_cache.static.directory'))));
+
+    config()->set('page_cache.static.enabled', true);
+    expect($voce->filtersPass(app()))->toBeTrue();
 });
 
 it('lascia fuori dalla sorveglianza ogni lavoro al minuto', function (): void {

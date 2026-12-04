@@ -236,29 +236,13 @@ final class SponsorSlots
         $marker = '@@sponsor-fill-'.bin2hex(random_bytes(8)).':';
 
         $html = preg_replace_callback(self::PLACEHOLDER, function (array $match) use (&$fragments, &$promoted, $now, $marker): string {
-            $payload = self::decode($match[1]);
-            $fragment = '';
+            $drawn = $this->draw($match[1], $now);
 
-            if ($payload !== null) {
-                try {
-                    [$fragment, $occurrenceId] = $this->fragmentFor($payload, $now);
-
-                    if ($occurrenceId !== null) {
-                        $promoted[] = $occurrenceId;
-                    }
-                } catch (Throwable $exception) {
-                    report($exception);
-                    $fragment = '';
-                }
+            if ($drawn !== null && $drawn['occurrence'] !== null) {
+                $promoted[] = $drawn['occurrence'];
             }
 
-            /* Lo spazio è andato al contenuto della redazione: un segno vuoto
-               lo dice al browser, che può contare l'occasione non venduta. */
-            if ($fragment === '' && $payload !== null) {
-                $fragment = self::vacant($payload['p'], (int) $payload['c']);
-            }
-
-            $fragments[] = $payload === null ? '' : self::open($match[1]).$fragment.self::close();
+            $fragments[] = $drawn === null ? '' : self::open($match[1]).$drawn['html'].self::close();
 
             return $marker.(count($fragments) - 1).'@@';
         }, $html) ?? $html;
@@ -268,6 +252,43 @@ final class SponsorSlots
         }
 
         return preg_replace_callback('/'.preg_quote($marker, '/').'(\d+)@@/', static fn (array $match): string => $fragments[(int) $match[1]] ?? '', $html) ?? $html;
+    }
+
+    /**
+     * Un'estrazione per una regione: il frammento da mettere al suo posto
+     * (con i segnaposto dei gettoni) e, per la cima dell'elenco, la data che
+     * va tolta dalla griglia. `null` per un carico che non si legge.
+     *
+     * La usa `fill()` a ogni risposta servita da PHP, e `/pagina/frammenti`
+     * per le pagine statiche, che chiedono la regione dopo il caricamento.
+     *
+     * @return array{html: string, occurrence: int|null}|null
+     */
+    public function draw(string $encoded, ?CarbonImmutable $now = null): ?array
+    {
+        $payload = self::decode($encoded);
+
+        if ($payload === null) {
+            return null;
+        }
+
+        $fragment = '';
+        $occurrenceId = null;
+
+        try {
+            [$fragment, $occurrenceId] = $this->fragmentFor($payload, $now ?? CarbonImmutable::now('UTC'));
+        } catch (Throwable $exception) {
+            report($exception);
+            $fragment = '';
+        }
+
+        /* Lo spazio è andato al contenuto della redazione: un segno vuoto
+           lo dice al browser, che può contare l'occasione non venduta. */
+        if ($fragment === '') {
+            $fragment = self::vacant($payload['p'], (int) $payload['c']);
+        }
+
+        return ['html' => $fragment, 'occurrence' => $occurrenceId];
     }
 
     /**
