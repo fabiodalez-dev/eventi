@@ -24,13 +24,20 @@ use Illuminate\Http\Request;
  *   altri `resources/js/static-page.js` chiede il token a `/sessione/token`
  *   prima di inviare un modulo, e ripete una chiamata che ha ricevuto 419.
  * - **Nonce della CSP**: tolto. Al suo posto una `<meta http-equiv>` con la
- *   `script-src` di **questa** pagina: l'impronta SHA-256 di ogni script in
- *   linea e l'indirizzo esatto di ogni script esterno (la cartella
- *   `/build/` per quelli di Vite). Niente `'unsafe-inline'`, niente
- *   `'self'`: è più stretta della politica con il nonce. Una pagina con uno
- *   script che non si sa descrivere così — gli script del consenso scritti
- *   dal pannello, che possono caricarne altri da chissà dove — non diventa
- *   statica e resta a PHP.
+ *   `script-src` di **questa** pagina, che autorizza gli stessi script che il
+ *   nonce avrebbe autorizzato: quelli che nello scheletro portano
+ *   `nonce="@@csp-nonce@@"`, cioè quelli scritti dalle nostre viste con
+ *   `@cspNonce`, da Vite e da Livewire. Ognuno entra per impronta SHA-256 se
+ *   è in linea, per indirizzo esatto se è esterno (la cartella `/build/` per
+ *   Vite, l'indirizzo dell'analitica). Niente `'unsafe-inline'`, niente
+ *   `'self'`, niente `'strict-dynamic'`. Uno script eseguibile **senza** il
+ *   segnaposto del nonce è proprio ciò che il nonce esiste per bloccare (un
+ *   `<script>` finito in pagina dal testo di un utente): dargli un'impronta
+ *   lo renderebbe eseguibile, quindi la pagina non diventa statica e resta a
+ *   PHP, dove la CSP con il nonce lo blocca. Lo stesso per gli script che
+ *   non si sanno descrivere per impronta o indirizzo (gli script del
+ *   consenso scritti dal pannello, che possono caricarne altri da chissà
+ *   dove).
  * - **«In corso», «Inizia tra poco»**: disegnati adesso, e il browser li
  *   chiede di nuovo a `/pagina/frammenti` dopo il caricamento. Il server li
  *   rimanda solo se sono cambiati (l'impronta è nel descrittore), così la
@@ -53,6 +60,13 @@ final class StaticPageDocument
 
     /** Un segnaposto dello scheletro che qui non si è saputo risolvere. */
     private const LEFTOVER = '/@@(?:csrf-token|csp-nonce|live-now|home-next|sponsor-)/';
+
+    /**
+     * L'attributo che `CachePage::depersonalise()` lascia al posto del nonce:
+     * c'è solo sugli script autorizzati dal nonce, perché un segnaposto
+     * scritto nel testo di un utente `CachePage` lo spegne prima.
+     */
+    private const NONCE_ATTRIBUTE = ' nonce="@@csp-nonce@@"';
 
     public function __construct(private readonly SponsorSlots $slots) {}
 
@@ -97,10 +111,24 @@ final class StaticPageDocument
             $html,
         ) ?? $html;
 
-        $html = self::anonymous($html);
-        $html = str_replace(['@@csrf-token@@', ' nonce="@@csp-nonce@@"'], '', $html);
+        /* I frammenti appena disegnati portano il nonce di questa richiesta:
+           per le regole qui sotto valgono come lo scheletro, quindi il loro
+           nonce diventa il segnaposto. */
+        $nonce = app(Csp::class)->issued();
 
-        if (preg_match(self::LEFTOVER, $html) === 1 || count($descriptor['s']) > 10 || count($descriptor['t']) > 20 || count($descriptor['o']) > 20) {
+        if ($nonce !== null) {
+            $html = str_replace(' nonce="'.e($nonce).'"', self::NONCE_ATTRIBUTE, $html);
+        }
+
+        $html = self::anonymous($html);
+        $html = str_replace('@@csrf-token@@', '', $html);
+
+        /* Le sorgenti si leggono finché il segnaposto del nonce dice ancora
+           quali script lo avevano. */
+        $scriptSrc = $this->scriptSources($html, $request);
+        $html = str_replace(self::NONCE_ATTRIBUTE, '', $html);
+
+        if ($scriptSrc === null || preg_match(self::LEFTOVER, $html) === 1 || count($descriptor['s']) > 10 || count($descriptor['t']) > 20 || count($descriptor['o']) > 20) {
             return null;
         }
 
@@ -108,12 +136,6 @@ final class StaticPageDocument
             if (preg_match(sprintf(self::LIVE_REGION, $name, $name), $html, $region) === 1) {
                 $descriptor['l'][$name] = sha1($region[1]);
             }
-        }
-
-        $scriptSrc = $this->scriptSources($html, $request);
-
-        if ($scriptSrc === null) {
-            return null;
         }
 
         $head = '<meta http-equiv="Content-Security-Policy" content="'.e($this->policy($scriptSrc)).'">';
@@ -167,7 +189,8 @@ final class StaticPageDocument
 
     /**
      * Le sorgenti della `script-src` di questa pagina, o `null` se c'è uno
-     * script che non si sa autorizzare per indirizzo o per impronta.
+     * script eseguibile senza il segnaposto del nonce, o uno che non si sa
+     * autorizzare per indirizzo o per impronta.
      *
      * @return list<string>|null
      */
@@ -182,19 +205,30 @@ final class StaticPageDocument
             ? $assets['scheme'].'://'.$assets['host'].(isset($assets['port']) ? ':'.$assets['port'] : '')
             : $origin;
         $analytics = config('analytics.src');
+        $strict = config()->boolean('security.script_src.enabled');
         $sources = [];
 
         preg_match_all('#<script\b([^>]*)>(.*?)</script\s*>#is', $html, $scripts, PREG_SET_ORDER);
 
         foreach ($scripts as [, $attributes, $body]) {
             $src = preg_match('/\ssrc\s*=\s*"([^"]*)"/i', $attributes, $found) === 1 ? html_entity_decode($found[1]) : null;
+            $type = preg_match('/\stype\s*=\s*"([^"]*)"/i', $attributes, $found) === 1 ? strtolower(trim($found[1])) : '';
+
+            if ($src === null && in_array($type, self::INERT_TYPES, true)) {
+                continue;
+            }
+
+            /* Il nonce lo dà solo il server, e solo agli script delle sue
+               viste: uno script eseguibile senza è un'iniezione. Con la
+               `script-src` spenta (`SECURITY_SCRIPT_SRC=false`) PHP non la
+               blocca e non c'è nonce da confrontare: la `<meta>` non avrà
+               `script-src`, come la risposta di PHP. */
+            if ($strict && ! str_contains($attributes, self::NONCE_ATTRIBUTE)) {
+                return null;
+            }
 
             if ($src === null) {
-                $type = preg_match('/\stype\s*=\s*"([^"]*)"/i', $attributes, $found) === 1 ? strtolower(trim($found[1])) : '';
-
-                if (! in_array($type, self::INERT_TYPES, true)) {
-                    $sources[] = "'sha256-".base64_encode(hash('sha256', $body, true))."'";
-                }
+                $sources[] = "'sha256-".base64_encode(hash('sha256', $body, true))."'";
 
                 continue;
             }

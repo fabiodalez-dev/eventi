@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\HostingHtaccess;
 use App\Support\ReleaseCollisions;
 use App\Support\ReleaseSnapshots;
 use Illuminate\Filesystem\Filesystem;
@@ -246,5 +247,33 @@ it('con la riga di cPanel un commit che cambia public/.htaccess si allinea solo 
     $git('merge', '--ff-only', $regole)->mustRun();
 
     expect(file_get_contents($this->progetto.'/public/.htaccess'))->toContain('pagine-statiche')
+        ->and(trim($git('status', '--porcelain', '--untracked-files=no')->mustRun()->getOutput()))->toBe('');
+});
+
+it('con il blocco di cPanel già nel file versionato un commit che cambia public/.htaccess si allinea senza togliere niente', function (): void {
+    $git = fn (string ...$argomenti): Process => nelRepository($this->progetto, ['git', '-c', 'commit.gpgsign=false', ...$argomenti]);
+    $htaccess = $this->progetto.'/public/.htaccess';
+
+    /* Il primo rilascio dopo la issue #160 ha portato il blocco nel file
+       versionato; quello dopo cambia di nuovo le regole. */
+    $git('checkout', '--', 'public/.htaccess')->mustRun();
+    $git('checkout', '-q', $this->dopo)->mustRun();
+    file_put_contents($htaccess, "RewriteEngine On\n\n".HostingHtaccess::BLOCK."\n");
+    $git('commit', '-q', '-am', 'blocco di cPanel versionato')->mustRun();
+    $conBlocco = trim($git('rev-parse', 'HEAD')->mustRun()->getOutput());
+    file_put_contents($htaccess, "RewriteEngine On\nRewriteRule ^pagine-statiche(/|$) - [F]\n\n".HostingHtaccess::BLOCK."\n");
+    $git('commit', '-q', '-am', 'regole nuove')->mustRun();
+    $regole = trim($git('rev-parse', 'HEAD')->mustRun()->getOutput());
+    $git('checkout', '-q', 'main')->mustRun();
+    $git('reset', '-q', '--hard', $conBlocco)->mustRun();
+
+    /* Sul server il file è quello versionato: niente da togliere. */
+    expect(trim($git('status', '--porcelain', '--untracked-files=no')->mustRun()->getOutput()))->toBe('')
+        ->and(HostingHtaccess::isOnlyPhp84Handler((string) file_get_contents($htaccess), (string) file_get_contents($htaccess)))->toBeFalse();
+
+    $git('merge', '--ff-only', $regole)->mustRun();
+
+    expect(file_get_contents($htaccess))->toContain('pagine-statiche')
+        ->and(HostingHtaccess::endsWithPhp84Handler((string) file_get_contents($htaccess)))->toBeTrue()
         ->and(trim($git('status', '--porcelain', '--untracked-files=no')->mustRun()->getOutput()))->toBe('');
 });

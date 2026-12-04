@@ -35,7 +35,17 @@ use Throwable;
  *   lui ciò che il server fa davvero, non cambia.
  *
  * Nessuno dei due è cifrato (`bootstrap/app.php`): il web server li deve
- * leggere, e non contengono niente che non sia già nella pagina.
+ * leggere, e non contengono niente che non sia già nella pagina. Sono nel
+ * registro dei cookie tecnici (`CookieDeclarationSeeder`).
+ *
+ * Si scrivono **solo a copie accese** (`StaticPages::active()`): spente, il
+ * sito non manda un cookie in più rispetto a prima. Gira nel gruppo `web` e
+ * nei tre pannelli Filament, che non passano da quel gruppo: chi accede da
+ * `/admin`, `/gestione` o `/organizza` riceve `incitta_dinamico` con la
+ * prima risposta del pannello. Una sessione già aperta quando le copie si
+ * accendono lo riceve alla prima risposta di PHP; fino ad allora una pagina
+ * servita dal disco è quella anonima, uguale per tutti: mai i dati di
+ * qualcun altro (docs/FRONTEND-CACHE.md).
  */
 final class StaticPageCookies
 {
@@ -43,7 +53,7 @@ final class StaticPageCookies
     {
         $response = $next($request);
 
-        if (! $request->hasSession()) {
+        if (! $request->hasSession() || ! StaticPages::active()) {
             return $response;
         }
 

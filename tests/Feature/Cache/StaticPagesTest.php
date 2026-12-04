@@ -5,9 +5,14 @@ declare(strict_types=1);
 use App\DTOs\ConsentState;
 use App\Enums\ConsentCategory;
 use App\Enums\SponsorshipPlacement;
+use App\Enums\UserRole;
+use App\Enums\VenueRole;
 use App\Models\ConsentScript;
+use App\Models\CookieDeclaration;
+use App\Models\Organizer;
 use App\Models\Sponsorship;
 use App\Models\User;
+use App\Models\Venue;
 use App\Services\Cache\StaticPageDescriptor;
 use App\Services\Cache\StaticPages;
 use App\Services\Sponsorship\Delivery\Draw;
@@ -17,12 +22,15 @@ use App\Support\ContentVersion;
 use App\Support\Csp;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Database\Seeders\CookieDeclarationSeeder;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 /*
@@ -190,6 +198,43 @@ it('toglie dalla copia token CSRF e nonce, e mette una CSP con le impronte degli
         ->and($politica)->not->toContain('frame-ancestors')
         /* La `<meta>` sta prima di qualunque script: altrimenti non li riguarderebbe. */
         ->and(strpos($html, 'http-equiv="Content-Security-Policy"'))->toBeLessThan(strpos($html, '<script'));
+});
+
+it('dà l\'impronta solo agli script che nello scheletro hanno il nonce: con uno iniettato non scrive la copia', function (): void {
+    $pagine = app(StaticPages::class);
+    $citta = (int) $this->city->getKey();
+    $generazione = $pagine->generation($citta);
+    $scheletro = fn (string $corpo): string => '<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">'
+        .'<script nonce="@@csp-nonce@@">window.tema = 1;</script>'
+        .'<script type="module" src="'.SITO.'/build/assets/app.js" nonce="@@csp-nonce@@"></script>'
+        .'</head><body><h1>Concerto</h1>'.$corpo.'<script type="application/ld+json">{}</script></body></html>';
+
+    /* Ciò che un titolo non sfuggito, o un `{!! !!}` di troppo, metterebbe in
+       pagina: in linea o esterno, sempre senza il nonce, che il server dà
+       solo alle sue viste. Il segnaposto scritto nel testo lo spegne già
+       `CachePage` (`&#64;@`). */
+    foreach ([
+        'in linea' => '<script>alert(1)</script>',
+        'modulo in linea' => '<script type="module">alert(1)</script>',
+        'esterno' => '<script src="https://male.example/x.js"></script>',
+        'esterno dalla cartella di Vite' => '<script src="/build/assets/app.js"></script>',
+        'segnaposto contraffatto' => '<script nonce="&#64;@csp-nonce@@">alert(1)</script>',
+    ] as $caso => $iniezione) {
+        $richiesta = Request::create(SITO.'/prova/'.Str::slug($caso), 'GET');
+
+        expect($pagine->store($richiesta, $scheletro($iniezione), $citta, $generazione, true))->toBeFalse($caso)
+            ->and(copieScritte())->toBe([], $caso);
+    }
+
+    expect($pagine->store(Request::create(SITO.'/locali', 'GET'), $scheletro(''), $citta, $generazione, true))->toBeTrue()
+        ->and(copieScritte())->toBe(['https/incitta.test/t-system/c-nd/locali/index.html']);
+
+    $html = html_entity_decode((string) file_get_contents(copia('t-system/c-nd/locali/index.html')), ENT_QUOTES);
+
+    expect($html)->toContain("'sha256-".base64_encode(hash('sha256', 'window.tema = 1;', true))."'")
+        ->and($html)->toContain(SITO.'/build/')
+        ->and($html)->not->toContain('nonce=')
+        ->and($html)->not->toContain("'sha256-".base64_encode(hash('sha256', '{}', true))."'");
 });
 
 it('separa le varianti di tema e consenso come le legge il web server', function (): void {
@@ -449,4 +494,48 @@ it('tiene il cookie in chiaro del consenso allineato alla scelta vera', function
 
     $revoca = $nomi(visita('/eventi', [StaticPages::CONSENT_COOKIE => (string) StaticPages::consentVariant(sceltaAccettata())]));
     expect($revoca)->toHaveKey(StaticPages::CONSENT_COOKIE, null);
+});
+
+it('a copie spente non scrive nessuno dei due cookie: il sito manda gli stessi cookie di prima', function (): void {
+    config()->set('page_cache.static.enabled', false);
+    $nomi = fn (TestResponse $r): array => collect($r->headers->getCookies())->map->getName()->all();
+
+    $this->actingAs(User::factory()->create());
+    $collegato = $nomi($this->get(SITO.'/eventi')->assertOk());
+    auth()->logout();
+    $scelta = $nomi($this->post(SITO.'/consenso', ['action' => 'accept_all']));
+
+    expect($collegato)->not->toContain(StaticPages::DYNAMIC_COOKIE)
+        ->and($collegato)->not->toContain(StaticPages::CONSENT_COOKIE)
+        ->and($scelta)->toContain('consenso')
+        ->and($scelta)->not->toContain(StaticPages::DYNAMIC_COOKIE)
+        ->and($scelta)->not->toContain(StaticPages::CONSENT_COOKIE);
+});
+
+it('i pannelli danno il cookie di PHP a chi è collegato, anche se non passano dal gruppo web', function (): void {
+    (new RolesAndPermissionsSeeder)->run();
+    $persona = User::factory()->create();
+    $persona->assignRole(UserRole::Admin->value);
+    $persona->assignRole(UserRole::VenueOwner->value);
+    $locale = Venue::factory()->approved()->create(['city_id' => $this->city->id]);
+    $persona->venues()->attach($locale, ['role' => VenueRole::Owner->value, 'invited_at' => now(), 'accepted_at' => now()]);
+    $organizzazione = Organizer::create(['name' => 'Suoni in città', 'city_id' => $this->city->id, 'is_active' => true, 'owner_id' => $persona->id]);
+
+    foreach (['/admin', '/gestione/'.$locale->slug, '/organizza/'.$organizzazione->slug] as $pannello) {
+        $risposta = $this->actingAs($persona)->get(SITO.$pannello)->assertOk();
+        $cookie = collect($risposta->headers->getCookies())->first(fn ($c): bool => $c->getName() === StaticPages::DYNAMIC_COOKIE);
+
+        expect($cookie)->not->toBeNull($pannello)
+            ->and($cookie?->getValue())->toBe('1')
+            ->and($cookie?->isHttpOnly())->toBeTrue();
+    }
+});
+
+it('mette i due cookie nel registro dei cookie tecnici dell\'informativa', function (): void {
+    $this->seed(CookieDeclarationSeeder::class);
+
+    $righe = CookieDeclaration::query()->whereIn('name', [StaticPages::DYNAMIC_COOKIE, StaticPages::CONSENT_COOKIE])->get();
+
+    expect($righe)->toHaveCount(2)
+        ->and($righe->every(fn (CookieDeclaration $riga): bool => $riga->category === ConsentCategory::Necessary))->toBeTrue();
 });

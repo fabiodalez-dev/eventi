@@ -4,15 +4,22 @@
 # L'applicazione richiede PHP >= 8.4.1. Sul target di deploy attuale
 # (cPanel/CloudLinux) l'interruttore MultiPHP del pannello risulta impostato su
 # ea-php84 ma il web continua a essere servito da 8.3, e Composer rifiuta di
-# avviarsi. Questa direttiva forza l'handler corretto per directory.
+# avviarsi. Due direttive forzano l'handler corretto per directory:
 #
-# Deve stare QUI, nel file versionato: il deploy sincronizza public/ con
-# --delete, quindi una direttiva aggiunta a mano sul server viene cancellata
-# al primo rilascio successivo. E' gia successo una volta.
+# - AddType qui sotto, versionata da sempre;
+# - AddHandler nel blocco di cPanel in fondo al file, IDENTICO a quello che
+#   cPanel aggiunge da solo (stesse righe, stessi commenti), versionato dalla
+#   issue #160. In produzione il sito ha sempre girato con tutte e due, e non
+#   e' provato che AddType basti da sola: con il blocco nel file versionato
+#   il rilascio non lo deve togliere (git non si ferma piu' sul file
+#   modificato) e cPanel, che trova le sue righe, non lo riaggiunge.
 #
-# Su un host non cPanel questo handler non esiste: rimuovere il blocco al
-# momento della migrazione, altrimenti Apache servirebbe i .php come file da
-# scaricare.
+# AddType resta: e' innocua accanto ad AddHandler, ed e' la direttiva con cui
+# il sito ha sempre girato.
+#
+# Su un host non cPanel questi handler non esistono: rimuovere entrambi i
+# blocchi al momento della migrazione, altrimenti Apache servirebbe i .php
+# come file da scaricare.
 # ---------------------------------------------------------------------------
 <IfModule mime_module>
     AddType application/x-httpd-ea-php84 .php .php8 .phtml
@@ -27,6 +34,17 @@ Options -Indexes
 
     RewriteEngine On
 
+    # Pagine statiche (issue #160, docs/FRONTEND-CACHE.md): la cartella non si
+    # apre da fuori. La regola guarda il percorso gia' decodificato e
+    # normalizzato, quindi %70agine-statiche, /./, /eventi/../ e // non la
+    # aggirano. Passa solo la riscrittura interna fatta piu' sotto, che
+    # lascia INCITTA_STATIC: Apache, che dopo la riscrittura ripassa le
+    # regole, la rinomina REDIRECT_INCITTA_STATIC; un server che le applica
+    # una volta sola (LiteSpeed) non torna qui.
+    RewriteCond %{ENV:REDIRECT_INCITTA_STATIC} !=1
+    RewriteCond %{ENV:INCITTA_STATIC} !=1
+    RewriteRule ^/*pagine-statiche(/|$) - [NC,F]
+
     # Vite filenames are content hashed; only these assets are immutable.
     RewriteRule ^build/assets/ - [E=INCITTA_VERSIONED_ASSET:1]
 
@@ -38,15 +56,10 @@ Options -Indexes
     RewriteCond %{HTTP:x-xsrf-token} .
     RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
 
-    # Pagine statiche (issue #160, docs/FRONTEND-CACHE.md): la cartella non si
-    # apre da fuori. THE_REQUEST e' la riga della richiesta originale, che una
-    # riscrittura interna non cambia: le copie le serve solo la regola sotto.
-    RewriteCond %{THE_REQUEST} ^[A-Z]+\s+/+pagine-statiche([/?\s]|$) [NC]
-    RewriteRule ^ - [F]
     # La seconda passata di Apache, dopo la riscrittura verso una copia: qui
-    # nascono le variabili delle intestazioni in fondo al file.
+    # rinasce la variabile delle intestazioni in fondo al file. L'HSTS non ne
+    # ha bisogno (vedi in fondo).
     RewriteRule ^pagine-statiche/ - [E=INCITTA_STATIC:1]
-    RewriteRule ^pagine-statiche/https/ - [E=INCITTA_STATIC_HTTPS:1]
 
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
@@ -60,11 +73,13 @@ Options -Indexes
     # con il cookie del consenso ma senza questo si va a PHP), indirizzo e
     # page=2..50. Mai con il cookie di chi e' collegato o ha un messaggio in
     # sessione (incitta_dinamico), del "ricordami", della posizione ricordata,
-    # ne' con Authorization, X-Requested-With o Accept JSON. A cartella vuota
-    # l'ultimo controllo (-f) fallisce e la richiesta va a index.php come prima.
-    RewriteRule ^ - [E=INCITTA_PS_SCHEMA:http,E=INCITTA_PS_TEMA:t-system,E=INCITTA_PS_CONSENSO:c-nd,E=INCITTA_PS_FILE:-,E=INCITTA_PS_OK:0]
+    # ne' con Authorization, X-Requested-With o Accept JSON, ne' con il sito in
+    # manutenzione (artisan down scrive storage/framework/down, accanto a
+    # public/). A cartella vuota l'ultimo controllo (-f) fallisce e la
+    # richiesta va a index.php come prima.
+    RewriteRule ^ - [E=INCITTA_PS_SCHEMA:http,E=INCITTA_PS_HSTS:HTTP,E=INCITTA_PS_TEMA:t-system,E=INCITTA_PS_CONSENSO:c-nd,E=INCITTA_PS_FILE:-,E=INCITTA_PS_OK:0]
     RewriteCond %{HTTPS} =on
-    RewriteRule ^ - [E=INCITTA_PS_SCHEMA:https]
+    RewriteRule ^ - [E=INCITTA_PS_SCHEMA:https,E=INCITTA_PS_HSTS:HTTPS]
     RewriteCond %{HTTP_COOKIE} (^|;\s*)incitta_appearance=(light|dark)(;|$)
     RewriteRule ^ - [E=INCITTA_PS_TEMA:t-%2]
     RewriteCond %{HTTP_COOKIE} (^|;\s*)consenso=
@@ -85,13 +100,14 @@ Options -Indexes
     RewriteCond %{HTTP:X-Requested-With} ^$
     RewriteCond %{HTTP:Accept} !json [NC]
     RewriteCond %{HTTP_COOKIE} !(^|;\s*)(incitta_dinamico|incitta_location|remember_[A-Za-z0-9_]+)=
+    RewriteCond %{DOCUMENT_ROOT}/../storage/framework/down !-f
     RewriteRule ^ - [E=INCITTA_PS_OK:1]
     RewriteCond %{ENV:INCITTA_PS_OK} =1
     RewriteCond %{DOCUMENT_ROOT}/pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/%{ENV:INCITTA_PS_FILE}.html -f
-    RewriteRule ^$ pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/%{ENV:INCITTA_PS_FILE}.html [E=INCITTA_STATIC:1,L]
+    RewriteRule ^$ pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/%{ENV:INCITTA_PS_FILE}.html [E=INCITTA_STATIC:1,E=INCITTA_STATIC_%{ENV:INCITTA_PS_HSTS}:1,L]
     RewriteCond %{ENV:INCITTA_PS_OK} =1
     RewriteCond %{DOCUMENT_ROOT}/pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/$1/%{ENV:INCITTA_PS_FILE}.html -f
-    RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+){0,7})$ pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/$1/%{ENV:INCITTA_PS_FILE}.html [E=INCITTA_STATIC:1,L]
+    RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+){0,7})$ pagine-statiche/%{ENV:INCITTA_PS_SCHEMA}/%{ENV:INCITTA_PS_HOST}/%{ENV:INCITTA_PS_TEMA}/%{ENV:INCITTA_PS_CONSENSO}/$1/%{ENV:INCITTA_PS_FILE}.html [E=INCITTA_STATIC:1,E=INCITTA_STATIC_%{ENV:INCITTA_PS_HSTS}:1,L]
 
     # Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d
@@ -120,5 +136,18 @@ Options -Indexes
     Header always set Referrer-Policy "strict-origin-when-cross-origin" env=INCITTA_STATIC
     Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()" env=INCITTA_STATIC
     Header always set Content-Security-Policy "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; worker-src 'self' blob:" env=INCITTA_STATIC
+    # L'HSTS solo sulle copie servite in HTTPS (in locale e in CI, in HTTP, non
+    # c'e'). La variabile nasce con la riscrittura stessa, al primo giro: con
+    # il suo nome se il server non ripassa le regole (LiteSpeed), con
+    # REDIRECT_ davanti dopo la riscrittura interna di Apache. Le due righe
+    # la cercano in tutti e due i modi, senza dipendere dal secondo giro.
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=INCITTA_STATIC_HTTPS
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=REDIRECT_INCITTA_STATIC_HTTPS
 </IfModule>
+
+# php -- BEGIN cPanel-generated handler, do not edit
+# Set the “ea-php84” package as the default “PHP” programming language.
+<IfModule mime_module>
+  AddHandler application/x-httpd-ea-php84 .php .php8 .phtml
+</IfModule>
+# php -- END cPanel-generated handler, do not edit

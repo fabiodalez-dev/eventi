@@ -56,4 +56,18 @@ return [
      */
     'automatic_attempts' => (int) env('DEPLOY_AUTOMATIC_ATTEMPTS', 2),
 
+    /*
+     * Dopo `artisan up` il rilascio chiede la home (`url`, se vuoto
+     * `APP_URL`) e pretende 200: è l'unico passo che vede il sito come lo
+     * vede un visitatore, con il PHP del web server e non quello della riga
+     * di comando. Se non risponde il rilascio fallisce in modo visibile
+     * (`release-failed.json`, controllo di salute rosso), ma il sito resta
+     * aperto sul codice nuovo: le migrazioni sono già passate. Spenta nei
+     * test (`phpunit.xml`), dove un web server non c'è.
+     */
+    'http_check' => [
+        'enabled' => filter_var(env('DEPLOY_HTTP_CHECK', true), FILTER_VALIDATE_BOOLEAN),
+        'url' => env('DEPLOY_HTTP_CHECK_URL'),
+    ],
+
 ];

@@ -18,3 +18,18 @@ HTACCESS;
         ->and(HostingHtaccess::isOnlyPhp84Handler($base, $base.$handler."\nDeny from all"))->toBeFalse()
         ->and(HostingHtaccess::isOnlyPhp84Handler($base, $base.str_replace('ea-php84', 'ea-php83', $handler)))->toBeFalse();
 });
+
+/*
+ * Dalla issue #160 il blocco di cPanel è nel file versionato, identico e in
+ * fondo: dopo il rilascio il file sul server lo contiene già, cPanel non lo
+ * riaggiunge e git non ha niente da sovrascrivere al rilascio dopo.
+ */
+it('il public/.htaccess versionato finisce con il blocco di cPanel, identico', function () {
+    $versionato = (string) file_get_contents(dirname(__DIR__, 2).'/public/.htaccess');
+
+    expect(HostingHtaccess::endsWithPhp84Handler($versionato))->toBeTrue()
+        ->and(substr_count($versionato, '# php -- BEGIN cPanel-generated handler, do not edit'))->toBe(1)
+        ->and($versionato)->toContain('AddType application/x-httpd-ea-php84 .php .php8 .phtml')
+        /* Sul server già allineato non c'è niente da togliere. */
+        ->and(HostingHtaccess::isOnlyPhp84Handler($versionato, $versionato))->toBeFalse();
+});

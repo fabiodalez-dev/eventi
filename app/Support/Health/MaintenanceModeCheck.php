@@ -80,6 +80,22 @@ final class MaintenanceModeCheck extends Check
             return Result::make()->shortSummary('sito aperto')->ok('Il sito e aperto.');
         }
 
+        if ($ultimo['released']) {
+            return Result::make()
+                ->shortSummary('home non raggiungibile')
+                ->meta([
+                    'commit' => mb_substr($ultimo['sha'], 0, 7),
+                    'passo' => $ultimo['step'],
+                    'fallito_alle' => $ultimo['failed_at']->toIso8601String(),
+                ])
+                ->failed(sprintf(
+                    'Il rilascio di %s e arrivato e il sito e aperto sul codice nuovo, ma alle %s UTC la home non rispondeva: %s. Procedura in docs/RUNBOOK.md, «La home non risponde dopo un rilascio».',
+                    mb_substr($ultimo['sha'], 0, 7),
+                    $ultimo['failed_at']->utc()->format('H:i'),
+                    $ultimo['step'],
+                ));
+        }
+
         return Result::make()
             ->shortSummary('rilascio annullato')
             ->meta([
