@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <lint>
-    <!-- Newer AndroidX/Compose releases require compileSdk 37. This project is
-         intentionally pinned to the newest SDK installed by stable tooling. -->
+    <!-- Gli aggiornamenti di AGP e delle librerie arrivano con Dependabot e si
+         provano uno per uno: qui non servono avvisi che cambiano a ogni rilascio. -->
     <issue id="AndroidGradlePluginVersion" severity="ignore" />
     <issue id="GradleDependency" severity="ignore" />
     <issue id="NewerVersionAvailable" severity="ignore" />

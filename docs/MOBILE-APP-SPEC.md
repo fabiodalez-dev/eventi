@@ -2,7 +2,7 @@
 
 ## Stack e build
 
-- Kotlin 2.4.21, Jetpack Compose, min SDK 26, target/compile SDK 36 (Android Gradle plugin 8.12: le librerie che chiedono compileSdk 37 o AGP 9 restano alla versione precedente finché non si migra).
+- Kotlin 2.4.21, Jetpack Compose, min SDK 26, compile SDK 37, target SDK 36. Android Gradle plugin 9.5.3 con il Kotlin integrato (niente plugin `org.jetbrains.kotlin.android`: la versione di Kotlin la fissano i plugin compose e serialization), Gradle 9.6.1, JDK 21. Il target resta 36 finché non decido come gestire su Android 17 il permesso della rete locale, che servirebbe alle prove contro `10.0.2.2`.
 - Package: `it.fabiodalez.incitta`; debug: `it.fabiodalez.incitta.debug`.
 - API predefinita: `https://eventi.fabiodalez.it/api/v1/`.
 - Build riproducibile: `cd android && ./gradlew test assembleDebug`.
