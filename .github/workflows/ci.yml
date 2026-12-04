@@ -537,7 +537,9 @@ jobs:
       # android/app/lint-baseline.xml, quelli nuovi si leggono nel referto.
       # assembleRelease: il codice minificato da R8 con la firma di debug, senza
       # segreti e senza google-services.json, come l'APK che si installa a mano.
-      - run: ./gradlew testDebugUnitTest compileDebugKotlin compileDebugAndroidTestKotlin lintDebug assembleRelease
+      # verify*LocalNetworkPermission: ACCESS_LOCAL_NETWORK (targetSdk 37) sta
+      # nel manifest unito del debug e non in quello della release.
+      - run: ./gradlew testDebugUnitTest compileDebugKotlin compileDebugAndroidTestKotlin lintDebug verifyDebugLocalNetworkPermission verifyReleaseLocalNetworkPermission assembleRelease
         working-directory: android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

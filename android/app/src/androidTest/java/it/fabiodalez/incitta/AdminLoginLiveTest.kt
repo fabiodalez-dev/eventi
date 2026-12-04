@@ -9,7 +9,9 @@ import org.junit.Test
 
 /** Explicit opt-in smoke test, no credentials in source or test output. */
 class AdminLoginLiveTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    /* Prima di aprire l'attività: con targetSdk 37 e l'API su 10.0.2.2 serve ACCESS_LOCAL_NETWORK. */
+    @get:Rule(order = 0) val localNetwork = LocalNetworkPermissionRule()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun administratorSignsInAndLoadsMap() {
         val args = InstrumentationRegistry.getArguments()

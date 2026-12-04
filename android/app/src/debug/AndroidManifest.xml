@@ -1,3 +1,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+        Solo nel debug: con targetSdk 37 Android 17 blocca le connessioni verso la
+        rete locale senza questo permesso di runtime, e nello sviluppo l'app
+        sull'emulatore parla con il server sul Mac a 10.0.2.2. La release parla
+        solo con eventi.fabiodalez.it e non lo dichiara: lo verifica il task
+        Gradle verifyReleaseLocalNetworkPermission.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <application>
+        <!--
+            Chiede il permesso una volta, all'apertura di MainActivity, se
+            l'indirizzo dell'API è sulla rete locale. Non esportato, e solo
+            nel debug come il codice che lo implementa (src/debug/java).
+        -->
+        <provider
+            android:name=".debug.LocalNetworkPermissionRequester"
+            android:authorities="${applicationId}.debug.local-network"
+            android:exported="false" />
+    </application>
 </manifest>
