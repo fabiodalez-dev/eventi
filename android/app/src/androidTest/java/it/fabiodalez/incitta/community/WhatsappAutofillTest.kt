@@ -42,14 +42,18 @@ class WhatsappAutofillTest {
     private fun callback(id: String? = request.id, code: String? = "123456") = Intent(WhatsappAutofill.ACTION)
         .putExtra("request_id", id).putExtra("code", code)
 
+    /* Il mittente è WhatsApp, come sul telefono: qui si prova il resto dei controlli. Chi non è WhatsApp è nelle prove in fondo. */
+    private fun receive(intent: Intent, creator: WhatsappSender.Creator = WhatsappSender.Creator.Package("com.whatsapp")) =
+        WhatsappAutofill.receive(context, intent, creator)
+
     @Test fun validCodeIsBoundToTheServerChallengeAndStaysReadableUntilCleared() {
         WhatsappAutofill.bind(context, request.id, session.token, challenge)
-        assertTrue(WhatsappAutofill.receive(context, callback()))
+        assertTrue(receive(callback()))
         assertEquals(false, WhatsappAutofill.received.value?.seen)
         assertEquals("123456", WhatsappAutofill.take(context, session.token, challenge))
         assertEquals("123456", WhatsappAutofill.take(context, session.token, challenge))
         assertEquals(true, WhatsappAutofill.received.value?.seen)
-        assertFalse(WhatsappAutofill.receive(context, callback()))
+        assertFalse(receive(callback()))
         WhatsappAutofill.clear(context)
         assertNull(WhatsappAutofill.take(context, session.token, challenge))
         assertNull(store.readWhatsappRequest())
@@ -57,7 +61,7 @@ class WhatsappAutofillTest {
 
     @Test fun anotherChallengeCannotConsumeTheCode() {
         WhatsappAutofill.bind(context, request.id, session.token, challenge)
-        assertTrue(WhatsappAutofill.receive(context, callback()))
+        assertTrue(receive(callback()))
         assertNull(WhatsappAutofill.take(context, session.token, UUID.randomUUID().toString()))
         assertEquals(false, WhatsappAutofill.received.value?.seen)
         assertEquals("123456", WhatsappAutofill.take(context, session.token, challenge))
@@ -65,15 +69,15 @@ class WhatsappAutofillTest {
 
     @Test fun missingMalformedOrForgedNonceCannotFillTheForm() {
         listOf(null, "", "not-a-uuid", UUID.randomUUID().toString(), " ${request.id}").forEach {
-            assertFalse(WhatsappAutofill.receive(context, callback(id = it)))
+            assertFalse(receive(callback(id = it)))
             assertNull(WhatsappAutofill.received.value)
         }
     }
 
     @Test fun onlyTheOtpActionAndAsciiSixDigitCodeAreAccepted() {
-        assertFalse(WhatsappAutofill.receive(context, callback().setAction(Intent.ACTION_VIEW)))
+        assertFalse(receive(callback().setAction(Intent.ACTION_VIEW)))
         listOf(null, "", "12345", "1234567", "１２３４５６", "123456\n").forEach {
-            assertFalse(WhatsappAutofill.receive(context, callback(code = it)))
+            assertFalse(receive(callback(code = it)))
             assertNull(WhatsappAutofill.received.value)
         }
     }
@@ -82,25 +86,25 @@ class WhatsappAutofillTest {
         store.writeWhatsappRequest(request.copy(createdAt = System.currentTimeMillis() - WhatsappPendingRequest.MAX_AGE_MS))
         WhatsappAutofill.bind(context, request.id, session.token, challenge)
         assertNull(store.readWhatsappRequest()?.challengeId)
-        assertFalse(WhatsappAutofill.receive(context, callback()))
+        assertFalse(receive(callback()))
     }
 
     @Test fun changingAccountClearsStoredAndReceivedCodes() {
-        assertTrue(WhatsappAutofill.receive(context, callback()))
+        assertTrue(receive(callback()))
         sessions.accept(session.copy(token = "another-session", user = User(92, email = "other@example.test")))
         assertNull(store.readWhatsappRequest())
         assertNull(WhatsappAutofill.received.value)
-        assertFalse(WhatsappAutofill.receive(context, callback()))
+        assertFalse(receive(callback()))
     }
 
     @Test fun logoutRejectsAnOtherwiseValidCallback() {
         sessions.close()
         assertNull(store.readWhatsappRequest())
-        assertFalse(WhatsappAutofill.receive(context, callback()))
+        assertFalse(receive(callback()))
     }
 
     @Test fun codeArrivingBeforeTheHttpResponseWaitsForItsChallenge() {
-        assertTrue(WhatsappAutofill.receive(context, callback()))
+        assertTrue(receive(callback()))
         assertNull(WhatsappAutofill.take(context, session.token, challenge))
         WhatsappAutofill.bind(context, request.id, session.token, challenge)
         assertEquals("123456", WhatsappAutofill.take(context, session.token, challenge))
@@ -108,20 +112,20 @@ class WhatsappAutofillTest {
 
     @Test fun duplicateCallbackCannotReplaceTheFirstCode() {
         WhatsappAutofill.bind(context, request.id, session.token, challenge)
-        assertTrue(WhatsappAutofill.receive(context, callback()))
-        assertFalse(WhatsappAutofill.receive(context, callback(code = "654321")))
+        assertTrue(receive(callback()))
+        assertFalse(receive(callback(code = "654321")))
         assertEquals("123456", WhatsappAutofill.take(context, session.token, challenge))
     }
 
     @Test fun handshakeSurvivesMemoryLossButPlaintextOtpIsNeverPersisted() {
         WhatsappAutofill.bind(context, request.id, session.token, challenge)
-        assertTrue(WhatsappAutofill.receive(context, callback()))
+        assertTrue(receive(callback()))
         val stored = context.getSharedPreferences("incitta", Context.MODE_PRIVATE).all.toString()
         listOf("123456", request.id, challenge, session.token).forEach { assertFalse(stored.contains(it)) }
         WhatsappAutofill.discard()
         assertNull(WhatsappAutofill.take(context, session.token, challenge))
         assertEquals(challenge, store.readWhatsappRequest()?.challengeId)
-        assertTrue(WhatsappAutofill.receive(context, callback()))
+        assertTrue(receive(callback()))
     }
 
     @Test fun obsoleteHttpResponseCannotBindTheNewHandshake() {
@@ -129,7 +133,7 @@ class WhatsappAutofillTest {
         store.writeWhatsappRequest(replacement)
         WhatsappAutofill.bind(context, request.id, session.token, challenge)
         assertNull(store.readWhatsappRequest()?.challengeId)
-        assertFalse(WhatsappAutofill.receive(context, callback()))
+        assertFalse(receive(callback()))
     }
 
     @Test fun malformedOrCrossSessionChallengeBindingIsRejected() {
@@ -137,5 +141,41 @@ class WhatsappAutofillTest {
         assertNull(store.readWhatsappRequest()?.challengeId)
         WhatsappAutofill.bind(context, request.id, "other-session", challenge)
         assertNull(store.readWhatsappRequest()?.challengeId)
+    }
+
+    @Test fun whatsappBusinessIsAcceptedLikeWhatsapp() {
+        WhatsappAutofill.bind(context, request.id, session.token, challenge)
+        assertTrue(receive(callback(), WhatsappSender.Creator.Package("com.whatsapp.w4b")))
+        assertEquals("123456", WhatsappAutofill.take(context, session.token, challenge))
+    }
+
+    @Test fun aSenderThatIsNotWhatsappNeverFillsTheFormEvenWithTheRightNonce() {
+        WhatsappAutofill.bind(context, request.id, session.token, challenge)
+        val untrusted = listOf(
+            WhatsappSender.Creator.Missing,
+            WhatsappSender.Creator.WrongType,
+            WhatsappSender.Creator.Package(null),
+            WhatsappSender.Creator.Package("com.whatsapp.evil"),
+            WhatsappSender.Creator.Package(context.packageName),
+        )
+        untrusted.forEach {
+            assertFalse(it.toString(), receive(callback(), it))
+            assertNull(WhatsappAutofill.received.value)
+            assertNull(WhatsappAutofill.take(context, session.token, challenge))
+        }
+        // Il rifiuto non consuma il passaggio: il codice vero di WhatsApp, se arriva dopo, compila ancora il campo.
+        assertEquals(challenge, store.readWhatsappRequest()?.challengeId)
+        assertTrue(receive(callback()))
+        assertEquals("123456", WhatsappAutofill.take(context, session.token, challenge))
+    }
+
+    @Test fun theRealIntentPathRefusesACallbackWhoseCiWasNotCreatedByWhatsapp() {
+        WhatsappAutofill.bind(context, request.id, session.token, challenge)
+        // Nessun punto di prova: il mittente lo legge `WhatsappSender.read` dal PendingIntent vero, passato per un Parcel.
+        val fromThisApp = throughParcel(callback().putExtra(WhatsappSender.EXTRA_CREATOR, ownPendingIntent(context)))
+        assertFalse(WhatsappAutofill.receive(context, fromThisApp))
+        assertFalse(WhatsappAutofill.receive(context, throughParcel(callback())))
+        assertNull(WhatsappAutofill.received.value)
+        assertNull(WhatsappAutofill.take(context, session.token, challenge))
     }
 }

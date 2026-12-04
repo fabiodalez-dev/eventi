@@ -56,4 +56,37 @@ return [
      */
     'taxonomy_ttl_hours' => 24,
 
+    /*
+     * Le copie in HTML statico servite dal web server senza avviare PHP
+     * (issue #160, `App\Services\Cache\StaticPages`, docs/FRONTEND-CACHE.md).
+     *
+     * **Spente finché non le accendo io in produzione.** Accese, ogni pagina
+     * che `CachePage` conserva per un anonimo viene scritta anche come file in
+     * `public/pagine-statiche`, e le regole di `public/.htaccess` la servono
+     * alla visita successiva che corrisponde esattamente alla stessa
+     * variante. Spente, non si scrive niente e la potatura programmata svuota
+     * la cartella entro un minuto: le regole del web server, a cartella
+     * vuota, non fanno niente.
+     */
+    'static' => [
+        'enabled' => filter_var(env('PAGE_CACHE_STATIC', false), FILTER_VALIDATE_BOOLEAN),
+
+        /*
+         * La cartella, dentro `public/` perché il web server la deve
+         * raggiungere senza PHP, e fuori da tutto ciò che il rilascio tocca
+         * (`build/`, i file tracciati, `storage`). Il nome è anche nelle
+         * regole di `public/.htaccess`: cambiarlo qui senza cambiarlo là
+         * spegne le copie, non le rompe.
+         */
+        'directory' => 'pagine-statiche',
+
+        /*
+         * Il tetto alla dimensione totale delle copie, in megabyte. La quota
+         * del disco è già stata esaurita una volta: oltre il tetto non si
+         * scrive più niente finché la potatura non ha tolto le copie più
+         * vecchie.
+         */
+        'max_megabytes' => max(1, (int) env('PAGE_CACHE_STATIC_MAX_MB', 100)),
+    ],
+
 ];

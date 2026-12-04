@@ -1,3 +1,5 @@
+import { fetchWithCsrf } from './static-page.js';
+
 /** Aggregated first-party metrics. Consent is checked again by the server. */
 export function contentAnalytics() {
     const context = document.querySelector('[data-content-analytics]');
@@ -6,7 +8,7 @@ export function contentAnalytics() {
     let viewed = false;
     const send = (metric, endpoint = context.dataset.url) => {
         if (!allowed) return;
-        void fetch(endpoint, {
+        void fetchWithCsrf(endpoint, {
             method: 'POST', keepalive: true, credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json',
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '' },

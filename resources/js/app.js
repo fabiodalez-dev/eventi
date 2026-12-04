@@ -11,6 +11,7 @@ import { sponsorshipBanners } from './sponsorship-banner';
 /* Le misure delle card sponsorizzate: vista a metà per un secondo, gettone usa
    e getta, nessun identificativo salvato (vedi il modulo). */
 import { sponsorshipMetrics } from './sponsorship-metrics';
+import { fetchWithCsrf, staticPage } from './static-page';
 import './calendar-preview';
 import { placeChoices } from './place-choices';
 import { navigationMovement } from './scroll-navigation';
@@ -600,7 +601,7 @@ function savedHearts() {
         });
     } };
     attach();
-    for (const name of ['event-browser:updated', 'calendar-day:updated']) {
+    for (const name of ['event-browser:updated', 'calendar-day:updated', 'pagina-statica:aggiornata']) {
         document.addEventListener(name, () => { attach(); void synchronize(); });
     }
 }
@@ -751,7 +752,7 @@ function consentBanner() {
         data.set("action", scelta);
 
         try {
-            const response = await fetch(form.getAttribute("action"), {
+            const response = await fetchWithCsrf(form.getAttribute("action"), {
                 method: "POST",
                 headers: {
                     Accept: "application/json",
@@ -1179,7 +1180,14 @@ function start() {
      * tutte le date».
      */
     consentBanner();
-    sponsorshipMetrics();
+    /* Su una pagina statica i gettoni arrivano dopo il caricamento
+       (`static-page.js`): le misure partono quando ci sono. Le card e le
+       locandine arrivate con i frammenti si preparano come dopo un filtro. */
+    document.addEventListener('pagina-statica:aggiornata', () => {
+        cardLayout();
+        rivelaLocandine();
+    });
+    void staticPage().finally(() => sponsorshipMetrics());
     sponsorshipBanners();
     void mergeGuestSaves();
 }

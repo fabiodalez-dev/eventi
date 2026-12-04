@@ -3,11 +3,14 @@
 declare(strict_types=1);
 
 use App\Support\Health\MaintenanceModeCheck;
+use App\Support\HostingHtaccess;
 use App\Support\ReleaseFailure;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Sleep;
 use Spatie\Health\Enums\Status;
 
 /**
@@ -54,6 +57,18 @@ final class FintoServerDiRilascio
     /** Main riscritto: il commit da rilasciare non discende da quello in uso. */
     public bool $nonDiscende = false;
 
+    /**
+     * `public/.htaccess` com'è nel commit in uso (`git show HEAD:public/.htaccess`).
+     * Se non è vuoto, `git status` confronta con lui il file sul disco.
+     */
+    public string $htaccessVersionato = '';
+
+    /** `public/.htaccess` nel commit in arrivo, se il commit lo cambia. */
+    public ?string $htaccessInArrivo = null;
+
+    /** Il file versionato di prima, per `git reset` dopo un allineamento riuscito. */
+    private ?string $htaccessDiPrima = null;
+
     public function __construct(
         public readonly string $prima,
         public readonly string $dopo,
@@ -86,6 +101,12 @@ final class FintoServerDiRilascio
             return Process::result(exitCode: 1);
         }
 
+        /* Come git: un file modificato che il commit in arrivo cambia non si
+           sovrascrive. */
+        if ($etichetta === 'git merge' && $this->htaccessInArrivo !== null && $this->htaccessSporco()) {
+            return Process::result(errorOutput: "error: Your local changes to the following files would be overwritten by merge:\n\tpublic/.htaccess", exitCode: 1);
+        }
+
         return Process::result(output: $this->effetto($etichetta, $comando));
     }
 
@@ -97,6 +118,16 @@ final class FintoServerDiRilascio
             static fn (string $c): bool => ! str_starts_with($c, 'git rev-parse')
                 && ! in_array($c, ['git fetch', 'git log', 'git show', 'git ls-tree', 'git status', 'git ls-files', 'git diff', 'git merge-base'], true),
         ));
+    }
+
+    public function htaccess(): string
+    {
+        return (string) @file_get_contents(public_path('.htaccess'));
+    }
+
+    private function htaccessSporco(): bool
+    {
+        return $this->htaccessVersionato !== '' && $this->htaccess() !== $this->htaccessVersionato;
     }
 
     public function dimentica(): void
@@ -149,11 +180,19 @@ final class FintoServerDiRilascio
             case 'git log':
                 return in_array('origin/assets', $comando, true) ? 'asset per '.$this->dopo : 'abc1234 un rilascio';
             case 'git show':
+                if (($comando[2] ?? '') === 'HEAD:public/.htaccess') {
+                    return $this->htaccessVersionato;
+                }
+
                 return (string) json_encode(['sha' => $this->dopo, 'checks' => 'passed', 'run_id' => '123']);
+            case 'git checkout':
+                file_put_contents(public_path('.htaccess'), $this->htaccessVersionato);
+
+                return '';
             case 'git ls-tree':
                 return "100644 blob abc\tmanifest.json";
             case 'git status':
-                return $this->modificheTracciate;
+                return $this->modificheTracciate !== '' || ! $this->htaccessSporco() ? $this->modificheTracciate : 'M public/.htaccess';
             case 'git ls-files':
                 return $this->nonTracciati;
             case 'git diff':
@@ -186,9 +225,20 @@ final class FintoServerDiRilascio
             case 'git merge':
                 $this->head = $comando[3];
 
+                if ($this->htaccessInArrivo !== null) {
+                    $this->htaccessDiPrima = $this->htaccessVersionato;
+                    $this->htaccessVersionato = $this->htaccessInArrivo;
+                    file_put_contents(public_path('.htaccess'), $this->htaccessInArrivo);
+                }
+
                 return '';
             case 'git reset':
                 $this->head = $comando[3];
+
+                if ($this->htaccessDiPrima !== null && $comando[3] === $this->prima) {
+                    $this->htaccessVersionato = $this->htaccessDiPrima;
+                    file_put_contents(public_path('.htaccess'), $this->htaccessDiPrima);
+                }
 
                 return '';
             default:
@@ -279,6 +329,143 @@ it('riapre subito il sito se git non riesce ad allineare il codice', function ()
         ->and(app()->isDownForMaintenance())->toBeFalse()
         ->and($this->server->head)->toBe($this->server->prima)
         ->and(ReleaseFailure::last())->toMatchArray(['sha' => $this->server->dopo, 'step' => 'allinea il commit verificato', 'reopened' => true]);
+});
+
+/**
+ * Il server vero prima della issue #160: cPanel ha aggiunto in fondo al
+ * `public/.htaccess` di allora il suo blocco per PHP 8.4, e il commit in
+ * arrivo cambia lo stesso file (le regole delle pagine statiche, che portano
+ * anche il blocco, identico). `git merge --ff-only` si rifiuterebbe di
+ * sovrascriverlo a ogni giro.
+ */
+function htaccessConIlBloccoDiCpanel(FintoServerDiRilascio $server): string
+{
+    $server->htaccessVersionato = "<IfModule mime_module>\n    AddType application/x-httpd-ea-php84 .php\n</IfModule>\n";
+    $sulServer = $server->htaccessVersionato."\n".HostingHtaccess::BLOCK."\n";
+    file_put_contents(public_path('.htaccess'), $sulServer);
+    $server->inArrivo .= "M\0public/.htaccess\0";
+    $server->htaccessInArrivo = $server->htaccessVersionato."RewriteRule ^pagine-statiche(/|$) - [F]\n\n".HostingHtaccess::BLOCK."\n";
+
+    return $sulServer;
+}
+
+it('sul file di prima con il blocco di cPanel, lo toglie, allinea, e il file nuovo lo riporta', function (): void {
+    htaccessConIlBloccoDiCpanel($this->server);
+
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    expect(array_slice($this->server->passi(), 4, 3))->toBe(['artisan down', 'git checkout', 'git merge'])
+        ->and($this->server->righe)->toContain('git checkout -- public/.htaccess')
+        ->and($this->server->head)->toBe($this->server->dopo)
+        ->and($this->server->htaccess())->toBe($this->server->htaccessInArrivo)
+        ->and($this->server->htaccess())->toContain('AddHandler application/x-httpd-ea-php84')
+        ->and(app()->isDownForMaintenance())->toBeFalse();
+});
+
+it('senza togliere il blocco di cPanel git si rifiuterebbe di allineare', function (): void {
+    htaccessConIlBloccoDiCpanel($this->server);
+
+    $risultato = ($this->server)(Process::command(['git', 'merge', '--ff-only', $this->server->dopo]));
+
+    expect($risultato->successful())->toBeFalse()
+        ->and($risultato->errorOutput())->toContain('would be overwritten');
+});
+
+it('sul file nuovo, che ha già il blocco, non c\'è niente da togliere e il rilascio non si ferma', function (): void {
+    /* Il server dopo il primo rilascio con il blocco versionato: pulito. */
+    $this->server->htaccessVersionato = "Options -Indexes\n\n".HostingHtaccess::BLOCK."\n";
+    file_put_contents(public_path('.htaccess'), $this->server->htaccessVersionato);
+    $this->server->inArrivo .= "M\0public/.htaccess\0";
+    $this->server->htaccessInArrivo = "Options -Indexes\nRewriteEngine On\n\n".HostingHtaccess::BLOCK."\n";
+
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    expect($this->server->passi())->not->toContain('git checkout')
+        ->and($this->server->head)->toBe($this->server->dopo)
+        ->and($this->server->htaccess())->toContain('AddHandler application/x-httpd-ea-php84');
+});
+
+it('con il blocco di cPanel e un commit che non tocca public/.htaccess lo lascia dov\'è', function (): void {
+    $sulServer = htaccessConIlBloccoDiCpanel($this->server);
+    $this->server->inArrivo = "A\0app/Nuovo.php\0";
+    $this->server->htaccessInArrivo = null;
+
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    expect($this->server->passi())->not->toContain('git checkout')
+        ->and($this->server->htaccess())->toBe($sulServer);
+});
+
+it('se dopo aver tolto il blocco di cPanel l\'allineamento fallisce, lo rimette e riapre sul codice di prima', function (): void {
+    $sulServer = htaccessConIlBloccoDiCpanel($this->server);
+    $this->server->guasti = ['git merge' => 1];
+
+    $this->artisan('deploy:pull')
+        ->expectsOutputToContain('il sito è di nuovo aperto')
+        ->assertExitCode(1);
+
+    expect(app()->isDownForMaintenance())->toBeFalse()
+        ->and($this->server->head)->toBe($this->server->prima)
+        ->and($this->server->htaccess())->toBe($sulServer);
+});
+
+it('se il rilascio si annulla dopo l\'allineamento, il codice di prima torna con il blocco di cPanel', function (): void {
+    $sulServer = htaccessConIlBloccoDiCpanel($this->server);
+    $this->server->guasti = ['composer install' => 1];
+
+    $this->artisan('deploy:pull')
+        ->expectsOutputToContain('il sito è di nuovo aperto')
+        ->assertExitCode(1);
+
+    expect($this->server->passi())->toContain('git reset')
+        ->and($this->server->head)->toBe($this->server->prima)
+        ->and($this->server->htaccess())->toBe($sulServer)
+        ->and(app()->isDownForMaintenance())->toBeFalse();
+});
+
+it('dopo up chiede la home: se risponde 200 il rilascio è riuscito', function (): void {
+    config(['deploy.http_check.enabled' => true, 'deploy.http_check.url' => null, 'app.url' => 'https://incitta.test']);
+    Http::fake(['https://incitta.test' => Http::response('ok', 200)]);
+
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    Http::assertSent(fn ($richiesta): bool => $richiesta->url() === 'https://incitta.test');
+    expect(ReleaseFailure::last())->toBeNull();
+});
+
+it('se dopo up la home non risponde 200 il rilascio fallisce in modo visibile, a sito aperto sul codice nuovo', function (int $stato, int $richieste): void {
+    Sleep::fake();
+    config(['deploy.http_check.enabled' => true, 'deploy.http_check.url' => 'https://incitta.test/']);
+    Http::fake(['https://incitta.test/' => Http::response('errore', $stato)]);
+
+    $this->artisan('deploy:pull')
+        ->expectsOutputToContain('NON RISPONDE')
+        ->assertExitCode(1);
+
+    $controllo = MaintenanceModeCheck::new()->run();
+
+    expect(ReleaseFailure::last())->toMatchArray([
+        'sha' => $this->server->dopo,
+        'step' => 'verifica HTTP della home (risposta '.$stato.')',
+        'reopened' => true,
+        'released' => true,
+    ])
+        ->and($this->server->head)->toBe($this->server->dopo)
+        ->and(app()->isDownForMaintenance())->toBeFalse()
+        ->and($controllo->status)->toEqual(Status::failed())
+        ->and($controllo->getNotificationMessage())->toContain('la home non rispondeva');
+
+    /* Un errore si riprova tre volte prima di arrendersi; un reindirizzamento
+       è già una risposta, e non è 200. */
+    Http::assertSentCount($richieste);
+})->with(['500' => [500, 3], '503' => [503, 3], '302' => [302, 1]]);
+
+it('a verifica spenta (test, CI) non chiede niente', function (): void {
+    Http::fake();
+
+    $this->artisan('deploy:pull')->assertExitCode(0);
+
+    Http::assertNothingSent();
 });
 
 it('non riapre se un allineamento fallito ha lasciato il codice a metà', function (): void {

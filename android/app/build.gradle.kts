@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
@@ -25,14 +24,14 @@ android {
     check(!playStore || !deviceTests) { "Play publishing cannot use instrumentation-test packaging" }
     testBuildType = if (deviceTests) "release" else "debug"
     namespace = "it.fabiodalez.incitta"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "it.fabiodalez.incitta"
         minSdk = 26
         targetSdk = 36
-        versionCode = 60
-        versionName = "1.33.0"
+        versionCode = 61
+        versionName = "1.34.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -111,18 +110,39 @@ android {
     )
 }
 
-val generateArchivoFont by tasks.registering(Copy::class) {
-    from(rootProject.file("../resources/fonts/og-title.ttf"))
-    into(layout.buildDirectory.dir("generated/incittaRes/font"))
-    rename { "archivo_semibold.ttf" }
+/*
+ * Il carattere dei titoli è lo stesso del sito (resources/fonts/og-title.ttf):
+ * lo copio fra le risorse generate come font/archivo_semibold.ttf. Da AGP 9 una
+ * cartella generata non si aggiunge più al source set con un Provider: passa
+ * dalla variant API, che collega da sola il task alla fusione delle risorse.
+ */
+abstract class GenerateArchivoFont : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val source: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val resDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val fontDir = resDir.get().asFile.resolve("font")
+        fontDir.deleteRecursively()
+        fontDir.mkdirs()
+        source.get().asFile.copyTo(fontDir.resolve("archivo_semibold.ttf"))
+    }
 }
 
-android.sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/incittaRes"))
-tasks.named("preBuild").configure { dependsOn(generateArchivoFont) }
+androidComponents.onVariants { variant ->
+    val task = tasks.register<GenerateArchivoFont>("generate${variant.name.replaceFirstChar(Char::uppercaseChar)}ArchivoFont") {
+        source.set(rootProject.layout.projectDirectory.file("../resources/fonts/og-title.ttf"))
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(task, GenerateArchivoFont::resDir)
+}
 
 dependencies {
     implementation("com.whatsapp.otp:whatsapp-otp-android-sdk:1.0.0")
-    implementation(platform("com.google.firebase:firebase-bom:34.18.0"))
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
     val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
     implementation(composeBom)
@@ -136,7 +156,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    implementation("androidx.navigation:navigation-compose:2.9.5")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
     /* Lo sblocco della redazione con il blocco del telefono (biometria o PIN,
        decisione 2 del piano della redazione). Chiede una FragmentActivity:
        per questo MainActivity lo è. */
@@ -149,17 +169,17 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.glance:glance-material3:1.2.0")
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("com.squareup.okhttp3:okhttp:5.2.1")
-    implementation("io.coil-kt.coil3:coil-compose:3.3.0")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
-    implementation("org.maplibre.gl:android-sdk-opengl:13.7.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
     implementation("com.google.zxing:core:3.5.4")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")

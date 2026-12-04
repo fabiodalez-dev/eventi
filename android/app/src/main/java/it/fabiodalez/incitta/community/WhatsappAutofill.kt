@@ -6,7 +6,6 @@ import android.content.Intent
 import android.util.Log
 import com.whatsapp.otp.android.sdk.WhatsAppOtpHandler
 import com.whatsapp.otp.android.sdk.WhatsAppOtpIncomingIntentHandler
-import it.fabiodalez.incitta.BuildConfig
 import it.fabiodalez.incitta.appContainer
 import it.fabiodalez.incitta.data.WhatsappPendingRequest
 import java.util.UUID
@@ -68,12 +67,16 @@ internal object WhatsappAutofill {
         incoming.value?.takeIf { it.request.id == id }?.let { incoming.value = it.copy(request = bound) }
     }
 
-    /** [sender] is a test seam: in the app it is always the creator package of the intent's `_ci_` PendingIntent. */
-    fun receive(context: Context, intent: Intent, sender: String? = WhatsappSender.of(intent)): Boolean {
+    /**
+     * [creator] is a test seam: in the app it is always what [WhatsappSender.read] finds in the intent's `_ci_`.
+     * A sender that is not WhatsApp or WhatsApp Business is refused before anything else is read: nothing is stored,
+     * nothing opens, and the person types the code by hand.
+     */
+    fun receive(context: Context, intent: Intent, creator: WhatsappSender.Creator = WhatsappSender.read(intent)): Boolean {
         if (intent.action != ACTION) return false
-        if (!WhatsappSender.trusted(sender)) {
-            if (BuildConfig.DEBUG) logUntrusted(sender)
-            if (!WhatsappSender.accepts(sender)) return false
+        if (!WhatsappSender.trusted(creator)) {
+            logUntrusted(WhatsappSender.describe(creator))
+            if (!WhatsappSender.accepts(creator)) return false
         }
         val container = context.appContainer
         val session = container.session.value ?: return false
@@ -85,10 +88,14 @@ internal object WhatsappAutofill {
         return true
     }
 
-    /** Package name only: never the code, the request id, the phone or the token. Timber is only a transitive dependency and no tree is planted, so it would log nothing. */
+    /**
+     * Package name only: never the code, the request id, the phone or the token. Kept in release builds too, so the
+     * check can be diagnosed on a phone with the Play build (`adb logcat -s WhatsappOtp`). Timber is only a transitive
+     * dependency and no tree is planted, so it would log nothing.
+     */
     @SuppressLint("LogNotTimber")
-    private fun logUntrusted(sender: String?) {
-        Log.w(TAG, "one-tap intent from untrusted sender: " + (sender ?: "<none>"))
+    private fun logUntrusted(sender: String) {
+        Log.w(TAG, "one-tap intent from untrusted sender: $sender")
     }
 
     fun take(context: Context, token: String, challengeId: String): String? {
