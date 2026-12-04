@@ -9,6 +9,7 @@ use App\Filament\Support\PanelNavigation;
 use App\Http\Middleware\AuthenticatePanel;
 use App\Http\Middleware\AuthenticatePanelSession;
 use App\Http\Middleware\RevalidateImpersonation;
+use App\Http\Middleware\StaticPageCookies;
 use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -151,6 +152,9 @@ class AdminPanelProvider extends PanelProvider
                 StartSession::class,
                 AuthenticatePanelSession::class,
                 RevalidateImpersonation::class,
+                /* Chi è collegato al pannello non deve ricevere dal web
+                   server le pagine pubbliche statiche (issue #160). */
+                StaticPageCookies::class,
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
                 SubstituteBindings::class,

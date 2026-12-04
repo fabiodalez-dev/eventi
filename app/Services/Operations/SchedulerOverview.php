@@ -138,6 +138,7 @@ final class SchedulerOverview
             str_starts_with($name, 'scheduler:tick') => 'Esegue in un solo processo i lavori al minuto elencati qui sotto, ciascuno con il proprio blocco anti-sovrapposizione.',
             str_starts_with($name, 'activitylog:clean') => 'Cancella dal registro attività e di sicurezza le righe oltre i novanta giorni dichiarati nell’informativa.',
             str_starts_with($name, 'sanctum:prune-expired') => 'Cancella i token dell’app scaduti da più di un giorno.',
+            str_starts_with($name, 'page-cache:static') => 'Pota le copie statiche delle pagine pubbliche: giorno o rilascio nuovo, copie oltre la durata della cache, tetto di spazio. Gira solo se le copie sono accese o la cartella esiste; a copie spente la svuota.',
             default => 'Attività registrata nello scheduler applicativo. La frequenza e il comando sono quelli effettivamente in uso.',
         };
     }

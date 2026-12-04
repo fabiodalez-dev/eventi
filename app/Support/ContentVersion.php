@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Models\City;
+use App\Services\Cache\StaticPages;
 use Illuminate\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Il numero di versione del programma di una città: **il solo segnale di
@@ -113,6 +115,17 @@ final class ContentVersion
             $lock->block(self::WAIT_SECONDS, $write);
         } catch (LockTimeoutException) {
             $write();
+        }
+
+        /* Le copie statiche (issue #160) non hanno una chiave che il numero
+           possa rendere irraggiungibile: le serve il web server finché
+           esistono. Si tolgono adesso, **dopo** il numero nuovo, così una
+           pagina che si stava disegnando con i dati di prima vede la
+           generazione cambiata e non riscrive la sua copia. */
+        try {
+            app(StaticPages::class)->invalidateCity($id);
+        } catch (Throwable $exception) {
+            report($exception);
         }
     }
 

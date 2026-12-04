@@ -1,3 +1,5 @@
+import { fetchWithCsrf } from './static-page.js';
+
 export function rememberedLocation() {
     const panel = document.querySelector('[data-remembered-location]');
     if (!panel || panel.dataset.bound) return;
@@ -13,7 +15,7 @@ export function rememberedLocation() {
         window.location.assign(url.toString());
     });
     async function send(method, body) {
-        const response = await fetch(panel.dataset.endpoint, {
+        const response = await fetchWithCsrf(panel.dataset.endpoint, {
             method, credentials: 'same-origin', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json',
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },

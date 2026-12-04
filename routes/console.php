@@ -12,6 +12,7 @@ use App\Models\SearchMiss;
 use App\Models\SocialBatch;
 use App\Models\User;
 use App\Models\WhatsappChallenge;
+use App\Services\Cache\StaticPages;
 use App\Services\Calendar\GoogleCalendarClient;
 use App\Services\Events\EditionAlerts;
 use App\Services\Search\SavedSearchMatcher;
@@ -111,6 +112,19 @@ Schedule::command('page-cache:warm')
     ->everyFiveMinutes()
     ->withoutOverlapping(10)
     ->runInBackground();
+
+/*
+ * Le copie statiche delle pagine pubbliche (issue #160): generazioni cambiate
+ * (il giorno nuovo a mezzanotte, un rilascio), copie oltre il TTL, tetto
+ * alla dimensione. Gira solo se sono accese o se la cartella c'è ancora: a
+ * copie spente la svuota, ed è ciò che rende sicuro spegnerle. Fuori dalla
+ * sorveglianza come gli altri lavori al minuto.
+ */
+Schedule::command('page-cache:static')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->when(fn (): bool => config()->boolean('page_cache.static.enabled') || is_dir(app(StaticPages::class)->root()))
+    ->doNotMonitor();
 
 Artisan::command('ticketing:demo {--force : Explicitly permit demonstration accounts on the public site}', function (): int {
     if (! app()->environment(['local', 'testing']) && ! $this->option('force')) {

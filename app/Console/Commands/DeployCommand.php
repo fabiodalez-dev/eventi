@@ -14,8 +14,10 @@ use Illuminate\Console\Command;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
+use Throwable;
 
 /**
  * Il rilascio, eseguito **dal server su se stesso**.
@@ -57,6 +59,13 @@ class DeployCommand extends Command
         {--if-behind : Rilascia solo se il ramo ha commit nuovi E gli asset sono pronti}';
 
     protected $description = 'Porta il server all\'ultimo commit del ramo e riallinea database, permessi e cache.';
+
+    /**
+     * `public/.htaccess` com'era sul server, quando il rilascio ne ha tolto
+     * il blocco di cPanel per allineare (vedi `release()`); `null` se non
+     * l'ha toccato.
+     */
+    private ?string $bloccoDiCpanelTolto = null;
 
     /**
      * Il PHP con cui gira l'applicazione, che sulla shared hosting **non è**
@@ -460,9 +469,32 @@ class DeployCommand extends Command
         }
 
         $allineamento = 'allinea il commit verificato';
-        $passi = [
-            $allineamento => ['git', 'merge', '--ff-only', $sha],
-        ];
+        $passi = [];
+
+        /*
+         * **Il blocco di cPanel e un `.htaccess` che cambia.** cPanel
+         * aggiunge in fondo a `public/.htaccess` il proprio blocco per PHP
+         * 8.4 (`HostingHtaccess::BLOCK`); finché il commit non tocca il file,
+         * `merge --ff-only` lo lascia stare. Se lo tocca, git si rifiuta di
+         * sovrascriverlo e il rilascio si ferma ogni volta. Succede una volta
+         * sola: dalla issue #160 il blocco è nel file versionato, identico,
+         * quindi su un server già allineato non c'è niente da togliere.
+         *
+         * Sul server con il file di prima il blocco si toglie per allineare,
+         * e il file che arriva lo riporta. Il contenuto di prima si tiene da
+         * parte: se l'allineamento fallisce, o il rilascio si annulla dopo,
+         * il blocco torna al suo posto prima di riaprire. Non è provato che
+         * `AddType` da sola basti, e senza `AddHandler` il sito potrebbe
+         * riaprire su PHP 8.3, cioè in 500.
+         */
+        $this->bloccoDiCpanelTolto = null;
+
+        if ($hostingOnly && str_contains("\0".$inArrivo."\0", "\0public/.htaccess\0")) {
+            $this->bloccoDiCpanelTolto = (string) file_get_contents(public_path('.htaccess'));
+            $passi['togli il blocco di cPanel da public/.htaccess'] = ['git', 'checkout', '--', 'public/.htaccess'];
+        }
+
+        $passi[$allineamento] = ['git', 'merge', '--ff-only', $sha];
 
         if (! $this->option('skip-composer')) {
             $passi['dipendenze PHP'] = $this->composerInstall();
@@ -542,7 +574,10 @@ class DeployCommand extends Command
                 $this->line('  comando: '.implode(' ', $comando));
                 $this->line(trim($processo->errorOutput() ?: $processo->output()) ?: '  (nessun output)');
 
-                return $nome === $allineamento
+                /* Fino all'allineamento compreso (anche `git checkout` del
+                   blocco di cPanel) git non ha cambiato commit: si riapre se
+                   tutto è com'era. */
+                return $nome === $allineamento || ! in_array($allineamento, $avviati, true)
                     ? $this->riapriSeIntatto($precedente, (string) $dirty, $sha, $nome)
                     : $this->annulla(
                         $precedente,
@@ -664,6 +699,11 @@ class DeployCommand extends Command
             return $this->restaChiuso($sha, 'up');
         }
 
+        $home = $this->verificaLaHome();
+        if ($home !== null) {
+            return $this->apertoMaGuasto($sha, $home);
+        }
+
         ReleaseFailure::clear();
 
         $this->info('Rilasciato '.($this->gitOutput(['git', 'log', '-1', '--format=%h %s']) ?? mb_substr($sha, 0, 7)));
@@ -719,6 +759,14 @@ class DeployCommand extends Command
      */
     private function riapriSeIntatto(string $precedente, string $dirty, string $sha, string $passo): int
     {
+        /* Il blocco di cPanel tolto prima di allineare torna al suo posto: è
+           lo stato di prima, e il confronto qui sotto lo pretende. */
+        if ($this->bloccoDiCpanelTolto !== null
+            && $this->gitOutput(['git', 'rev-parse', 'HEAD']) === $precedente
+            && $this->gitOutput(['git', 'status', '--porcelain', '--untracked-files=no']) === '') {
+            $this->rimettiIlBloccoDiCpanel();
+        }
+
         $intatto = $this->gitOutput(['git', 'rev-parse', 'HEAD']) === $precedente
             && $this->gitOutput(['git', 'status', '--porcelain', '--untracked-files=no']) === $dirty;
 
@@ -729,6 +777,91 @@ class DeployCommand extends Command
         }
 
         return $this->riapri($precedente, $sha, $passo);
+    }
+
+    /**
+     * `public/.htaccess` torna com'era sul server prima del rilascio: il file
+     * versionato di prima con, in fondo, il blocco di cPanel con `AddHandler`.
+     * Si chiama solo con il codice di prima già al suo posto.
+     */
+    private function rimettiIlBloccoDiCpanel(): void
+    {
+        if ($this->bloccoDiCpanelTolto === null) {
+            return;
+        }
+
+        $this->line('← blocco di cPanel in public/.htaccess');
+
+        if (@file_put_contents(public_path('.htaccess'), $this->bloccoDiCpanelTolto) === false) {
+            $this->error('Non riesco a rimettere il blocco di cPanel in public/.htaccess.');
+        }
+
+        $this->bloccoDiCpanelTolto = null;
+    }
+
+    /**
+     * La home risponde 200 dopo `up`? `null` se sì (o se la verifica è
+     * spenta), altrimenti il passo da registrare.
+     *
+     * È l'ultima difesa contro ciò che `deploy:verify` non vede perché gira
+     * nella riga di comando: il PHP del web (un `.htaccess` senza
+     * `AddHandler` lo riporta a 8.3), le regole di riscrittura, i permessi.
+     * Spenta dove non c'è un web server (`DEPLOY_HTTP_CHECK=false` nei test);
+     * il valore predefinito sta anche qui per la ragione di
+     * `deploy.assets_branch`.
+     */
+    private function verificaLaHome(): ?string
+    {
+        $attiva = config('deploy.http_check.enabled');
+
+        if ($attiva === false || $attiva === 'false' || $attiva === '0' || $attiva === 0) {
+            return null;
+        }
+
+        $indirizzo = config('deploy.http_check.url');
+        $indirizzo = is_string($indirizzo) && $indirizzo !== '' ? $indirizzo : config('app.url');
+
+        if (! is_string($indirizzo) || ! str_starts_with($indirizzo, 'http')) {
+            return 'verifica HTTP della home (indirizzo mancante: APP_URL)';
+        }
+
+        $this->line('→ verifica HTTP di '.$indirizzo);
+
+        try {
+            $risposta = Http::withoutRedirecting()
+                ->withUserAgent('inCitta-deploy')
+                ->timeout(20)
+                ->retry(3, 2000, throw: false)
+                ->get($indirizzo);
+        } catch (Throwable $errore) {
+            return 'verifica HTTP della home ('.mb_substr($errore->getMessage(), 0, 120).')';
+        }
+
+        return $risposta->status() === 200 ? null : 'verifica HTTP della home (risposta '.$risposta->status().')';
+    }
+
+    /**
+     * Il rilascio è arrivato e il sito è aperto, ma la home non risponde:
+     * non si annulla da sé (le migrazioni sono già passate), si dice forte.
+     * Lo legge il controllo di salute sulla manutenzione, che lo segnala
+     * rosso finché un rilascio non riesce.
+     */
+    private function apertoMaGuasto(string $sha, string $passo): int
+    {
+        ReleaseFailure::record($sha, $passo, reopened: true, released: true);
+
+        Log::critical('Rilascio arrivato, ma la home non risponde 200.', [
+            'commit' => $sha,
+            'passo' => $passo,
+        ]);
+
+        $this->error(sprintf(
+            'Il rilascio di %s è arrivato ma la home NON RISPONDE: %s. Il sito è aperto sul codice nuovo. Procedura in docs/RUNBOOK.md, «La home non risponde dopo un rilascio».',
+            mb_substr($sha, 0, 7),
+            $passo,
+        ));
+
+        return self::FAILURE;
     }
 
     /**
@@ -779,6 +912,12 @@ class DeployCommand extends Command
             $this->line("← {$nome}");
 
             $processo = $this->esegui($comando);
+
+            /* Il codice di prima è tornato con il suo `.htaccess`, senza il
+               blocco di cPanel tolto per allineare: torna anche lui. */
+            if ($nome === 'codice di prima' && $processo->successful()) {
+                $this->rimettiIlBloccoDiCpanel();
+            }
 
             if (! $processo->successful()) {
                 $this->error("Il ripristino si è fermato a «{$nome}»:");

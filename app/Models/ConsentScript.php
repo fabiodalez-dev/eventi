@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ConsentCategory;
+use App\Services\Cache\StaticPages;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
@@ -45,7 +46,15 @@ class ConsentScript extends Model
 
     protected static function booted(): void
     {
-        static::saved(fn () => Cache::forever('consent_scripts_revision', (string) Str::uuid()));
-        static::deleted(fn () => Cache::forever('consent_scripts_revision', (string) Str::uuid()));
+        /* Le copie statiche (issue #160) non hanno una chiave da cambiare:
+           si tolgono, perché le pagine del consenso accettato cambiano. */
+        static::saved(function (): void {
+            Cache::forever('consent_scripts_revision', (string) Str::uuid());
+            StaticPages::forgetAll();
+        });
+        static::deleted(function (): void {
+            Cache::forever('consent_scripts_revision', (string) Str::uuid());
+            StaticPages::forgetAll();
+        });
     }
 }

@@ -10,7 +10,8 @@ use Throwable;
 /**
  * L'ultimo rilascio che non è andato a buon fine: quale commit, a quale
  * passo, quando, se il sito è aperto (riaperto dopo l'annullamento, o mai
- * chiuso) e quante volte di fila quel commit è fallito a sito aperto.
+ * chiuso, o aperto sul codice nuovo ma con la home che non risponde) e
+ * quante volte di fila quel commit è fallito a sito aperto.
  *
  * Serve a due cose. Il rilascio automatico lo legge per non riprovare ogni
  * cinque minuti lo stesso commit che ha appena fallito (ogni tentativo chiude
@@ -35,7 +36,7 @@ final class ReleaseFailure
      * quelli che il giro automatico ripeterebbe. Un fallimento a sito chiuso
      * ricomincia il conto, perché da lì il giro automatico non riparte comunque.
      */
-    public static function record(string $sha, string $step, bool $reopened): void
+    public static function record(string $sha, string $step, bool $reopened, bool $released = false): void
     {
         $prima = self::last();
         $tentativi = $reopened && $prima !== null && $prima['reopened'] && $prima['sha'] === $sha
@@ -47,6 +48,7 @@ final class ReleaseFailure
             'step' => $step,
             'reopened' => $reopened,
             'attempts' => $tentativi,
+            'released' => $released,
             'failed_at' => CarbonImmutable::now()->toIso8601String(),
         ]));
     }
@@ -77,7 +79,12 @@ final class ReleaseFailure
         return $ultimo['reopened'] && $massimo > 0 && $ultimo['attempts'] >= $massimo;
     }
 
-    /** @return array{sha: string, step: string, reopened: bool, attempts: int, failed_at: CarbonImmutable}|null */
+    /**
+     * `released` è vero quando il commit è arrivato e il sito è aperto sul
+     * codice nuovo, ma la verifica dopo `up` (la home in HTTP) non è passata.
+     *
+     * @return array{sha: string, step: string, reopened: bool, attempts: int, released: bool, failed_at: CarbonImmutable}|null
+     */
     public static function last(): ?array
     {
         if (! is_file(self::path())) {
@@ -101,6 +108,7 @@ final class ReleaseFailure
             'step' => is_string($dati['step'] ?? null) ? $dati['step'] : '',
             'reopened' => ($dati['reopened'] ?? false) === true,
             'attempts' => is_int($dati['attempts'] ?? null) && $dati['attempts'] > 0 ? $dati['attempts'] : 1,
+            'released' => ($dati['released'] ?? false) === true,
             'failed_at' => $quando,
         ];
     }

@@ -9,6 +9,7 @@ use App\Filament\Venue\Pages\Dashboard;
 use App\Http\Middleware\AuthenticatePanel;
 use App\Http\Middleware\AuthenticatePanelSession;
 use App\Http\Middleware\RevalidateImpersonation;
+use App\Http\Middleware\StaticPageCookies;
 use App\Models\User;
 use App\Models\Venue;
 use Filament\FontProviders\LocalFontProvider;
@@ -118,6 +119,9 @@ class VenuePanelProvider extends PanelProvider
                 StartSession::class,
                 AuthenticatePanelSession::class,
                 RevalidateImpersonation::class,
+                /* Chi è collegato al pannello non deve ricevere dal web
+                   server le pagine pubbliche statiche (issue #160). */
+                StaticPageCookies::class,
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
                 SubstituteBindings::class,

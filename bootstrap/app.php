@@ -6,6 +6,8 @@ use App\Http\Middleware\InstallerSession;
 use App\Http\Middleware\PreventSharedResponseCache;
 use App\Http\Middleware\RevalidateImpersonation;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\StaticPageCookies;
+use App\Services\Cache\StaticPages;
 use App\Support\Api\ApiExceptionRenderer;
 use App\Support\Auth\PostLoginDestination;
 use App\Support\SecurityLog;
@@ -78,6 +80,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Un'impersonificazione cade quando chi la fa perde i poteri: vedi la classe.
         $middleware->appendToGroup('web', RevalidateImpersonation::class);
 
+        // I cookie che dicono al web server chi può ricevere una pagina statica (issue #160): vedi la classe.
+        $middleware->appendToGroup('web', StaticPageCookies::class);
+
         /*
          * Gli indirizzi che non esistono più (tabella `redirects`).
          *
@@ -127,7 +132,7 @@ return Application::configure(basePath: dirname(__DIR__))
          * preferenza d'aspetto, non un segreto; il valore si accetta solo se
          * è uno dei due temi.
          */
-        $middleware->encryptCookies(except: ['incitta_appearance']);
+        $middleware->encryptCookies(except: ['incitta_appearance', StaticPages::DYNAMIC_COOKIE, StaticPages::CONSENT_COOKIE]);
 
         /*
          * Chi apre `/accedi` (o un'altra pagina riservata agli ospiti) quando

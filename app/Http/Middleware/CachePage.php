@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Services\Cache\FrontendCacheConfiguration;
+use App\Services\Cache\StaticPages;
 use App\Services\RememberedLocation;
 use App\Services\Sponsorship\Delivery\ImpressionToken;
 use App\Services\Sponsorship\SponsorSlots;
@@ -52,6 +53,14 @@ use Throwable;
  * Le intestazioni non si conservano: si conserva il corpo. È ciò che evita di
  * riemettere a un visitatore il cookie di sessione di un altro — l'errore che
  * trasforma una cache in una falla.
+ *
+ * ## Le copie statiche (issue #160)
+ *
+ * Con `PAGE_CACHE_STATIC` accesa, lo scheletro conservato qui si scrive
+ * anche come file HTML che il web server serve senza PHP
+ * (`App\Services\Cache\StaticPages`). Questa classe resta la sola a decidere
+ * che cosa si conserva e per chi: le copie statiche nascono solo dalle
+ * pagine che passano di qui.
  */
 final class CachePage
 {
@@ -104,8 +113,15 @@ final class CachePage
             return $next($request);
         }
 
+        /* La generazione delle copie statiche si legge prima di disegnare:
+           se cambia mentre si disegna, la copia non si scrive. */
+        $static = $this->staticGeneration($request, is_string($cached));
+
         if (is_string($cached)) {
-            return response($this->restore($this->decompress($cached)), 200)
+            $skeleton = $this->decompress($cached);
+            $this->writeStatic($request, $skeleton, $static, overwrite: false);
+
+            return response($this->restore($skeleton), 200)
                 ->header('Content-Type', 'text/html; charset=utf-8')
                 ->header('X-Page-Cache', 'hit');
         }
@@ -115,22 +131,29 @@ final class CachePage
         $drawn = $response->getContent();
 
         if ($this->isCacheable($request) && $this->isStorable($response)) {
-            $content = (string) $response->getContent();
+            $skeleton = null;
 
             try {
+                $skeleton = $this->depersonalise((string) $response->getContent());
                 $store = Cache::store(config('page_cache.store') ?: null);
-                Cache::lock('page-cache-index-lock', 10)->block(3, function () use ($store, $key, $content): void {
+                Cache::lock('page-cache-index-lock', 10)->block(3, function () use ($store, $key, $skeleton): void {
                     $keys = $store->get('page-cache-index', []);
                     $keys = is_array($keys) ? array_values(array_filter($keys, static fn ($item): bool => is_string($item) && $item !== $key)) : [];
                     $keys[] = $key;
                     while (count($keys) > config()->integer('page_cache.max_entries')) {
                         $store->forget(array_shift($keys));
                     }
-                    $store->put($key, $this->compress($this->depersonalise($content)), now()->addMinutes(config()->integer('page_cache.ttl_minutes')));
+                    $store->put($key, $this->compress($skeleton), now()->addMinutes(config()->integer('page_cache.ttl_minutes')));
                     $store->forever('page-cache-index', $keys);
                 });
             } catch (Throwable $exception) {
                 report($exception);
+            }
+
+            /* Una pagina appena disegnata sostituisce la copia statica: è il
+               giro di `page-cache:warm` che tiene fresche le più viste. */
+            if ($skeleton !== null) {
+                $this->writeStatic($request, $skeleton, $static, overwrite: true);
             }
         }
 
@@ -155,6 +178,58 @@ final class CachePage
         $response->headers->set('X-Page-Cache', 'miss');
 
         return $response;
+    }
+
+    /**
+     * La città e la generazione delle copie statiche per questa richiesta, o
+     * `null` se la richiesta non avrà copia (`StaticPages::target()`).
+     *
+     * @return array{city: int, generation: string}|null
+     */
+    private function staticGeneration(Request $request, bool $hit): ?array
+    {
+        if (! StaticPages::active()) {
+            return null;
+        }
+
+        try {
+            $target = app(StaticPages::class)->target($request);
+
+            /* Servita dalla cache e con la copia già scritta: niente da fare,
+               e niente impronta da calcolare. */
+            if ($target === null || ($hit && app(StaticPages::class)->exists($target))) {
+                return null;
+            }
+
+            $city = app(CurrentCity::class)->get();
+            $cityId = $city === null ? 0 : (int) $city->getKey();
+
+            return ['city' => $cityId, 'generation' => app(StaticPages::class)->generation($cityId)];
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+    }
+
+    /**
+     * Scrive la copia statica. Un errore — disco pieno, permessi, una pagina
+     * che non si sa rendere statica — non tocca mai la risposta: la pagina
+     * resta a PHP come prima.
+     *
+     * @param  array{city: int, generation: string}|null  $static
+     */
+    private function writeStatic(Request $request, string $skeleton, ?array $static, bool $overwrite): void
+    {
+        if ($static === null || $static['city'] < 1) {
+            return;
+        }
+
+        try {
+            app(StaticPages::class)->store($request, $skeleton, $static['city'], $static['generation'], $overwrite);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     /** Keep file-cache entries small while preserving compatibility with old entries. */
@@ -620,6 +695,31 @@ final class CachePage
     }
 
     /**
+     * «In corso» e «Inizia tra poco» disegnati adesso, fra i loro due
+     * marcatori. Li usano questa classe a ogni risposta e le pagine statiche
+     * (`StaticPageDocument`, `/pagina/frammenti`).
+     */
+    public static function liveNowFragment(): string
+    {
+        $component = app(LiveNow::class);
+
+        return '<!-- page-cache-live-now:start -->'.self::neutralised(view('components.live-now', [
+            'ongoing' => $component->ongoing,
+            'startingSoon' => $component->startingSoon,
+        ])->render()).'<!-- page-cache-live-now:end -->';
+    }
+
+    /** Il prossimo evento accanto al calendario, come `liveNowFragment()`. */
+    public static function homeNextFragment(): string
+    {
+        $next = app(HomeNextEvent::class);
+
+        return '<!-- page-cache-home-next:start -->'
+            .($next->shouldRender() ? self::neutralised($next->render()->with($next->data())->render()) : '')
+            .'<!-- page-cache-home-next:end -->';
+    }
+
+    /**
      * E li rimette, quelli di **questa** risposta.
      *
      * Il nonce lo ha già generato `SecurityHeaders` all'andata, prima ancora
@@ -629,20 +729,11 @@ final class CachePage
     private function restore(string $content): string
     {
         if (str_contains($content, self::LIVE_NOW_PLACEHOLDER)) {
-            $component = app(LiveNow::class);
-            $fragment = '<!-- page-cache-live-now:start -->'.self::neutralised(view('components.live-now', [
-                'ongoing' => $component->ongoing,
-                'startingSoon' => $component->startingSoon,
-            ])->render()).'<!-- page-cache-live-now:end -->';
-            $content = str_replace(self::LIVE_NOW_PLACEHOLDER, $fragment, $content);
+            $content = str_replace(self::LIVE_NOW_PLACEHOLDER, self::liveNowFragment(), $content);
         }
 
         if (str_contains($content, self::HOME_NEXT_PLACEHOLDER)) {
-            $next = app(HomeNextEvent::class);
-            $fragment = '<!-- page-cache-home-next:start -->'
-                .($next->shouldRender() ? self::neutralised($next->render()->with($next->data())->render()) : '')
-                .'<!-- page-cache-home-next:end -->';
-            $content = str_replace(self::HOME_NEXT_PLACEHOLDER, $fragment, $content);
+            $content = str_replace(self::HOME_NEXT_PLACEHOLDER, self::homeNextFragment(), $content);
         }
 
         /* Le sponsorizzazioni: un'estrazione dal piano per ogni buco, poi un

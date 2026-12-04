@@ -56,6 +56,14 @@ final class CookieDeclarationSeeder extends Seeder
             ],
             [
                 'category' => ConsentCategory::Necessary,
+                'name' => 'incitta_dinamico',
+                'provider' => null,
+                'purpose' => 'Dice al server che, finché hai fatto l\'accesso o c\'è un messaggio da mostrarti, le pagine vanno preparate per te invece di darti la copia già pronta, uguale per tutti. Contiene solo «1».',
+                'duration' => 'Durata della sessione',
+                'sort_order' => 11,
+            ],
+            [
+                'category' => ConsentCategory::Necessary,
                 'name' => 'XSRF-TOKEN',
                 'provider' => null,
                 'purpose' => 'Impedisce che un altro sito invii moduli al posto tuo.',
@@ -69,6 +77,14 @@ final class CookieDeclarationSeeder extends Seeder
                 'purpose' => 'Ricorda la scelta che hai fatto sui cookie, così non te la chiediamo a ogni pagina.',
                 'duration' => '180 giorni',
                 'sort_order' => 30,
+            ],
+            [
+                'category' => ConsentCategory::Necessary,
+                'name' => 'incitta_consenso_pagina',
+                'provider' => null,
+                'purpose' => 'Copia leggibile dal server della scelta sui cookie (versione dell\'informativa e categorie accettate, nessun identificativo), per darti la copia già pronta della pagina che corrisponde alla tua scelta.',
+                'duration' => '180 giorni, come la scelta',
+                'sort_order' => 31,
             ],
             [
                 'category' => ConsentCategory::Necessary,
