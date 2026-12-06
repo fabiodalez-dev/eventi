@@ -11,6 +11,7 @@ import it.fabiodalez.incitta.ui.management.analytics.SubjectAnalyticsRoute
 import it.fabiodalez.incitta.ui.management.calendarimport.CalendarImportRoute
 import it.fabiodalez.incitta.ui.management.collaborators.CollaboratorsRoute
 import it.fabiodalez.incitta.ui.management.collaborators.MyAccessRoute
+import it.fabiodalez.incitta.ui.management.dates.EventDatesRoute
 import it.fabiodalez.incitta.ui.management.events.EventEditorRoute
 import it.fabiodalez.incitta.ui.management.events.EventOverviewRoute
 import it.fabiodalez.incitta.ui.management.events.EventsListRoute
@@ -64,6 +65,7 @@ internal suspend fun resolvePanel(repository: ManagementRepository, destination:
             if (page.edit) EventEditorRoute(id) else EventOverviewRoute(id)
         }
         is PanelPage.Comments -> CommentsModerationRoute(subject = key, event = page.eventId)
+        is PanelPage.EventDates -> EventDatesRoute(page.eventId)
         PanelPage.Profile -> ProfileRoute
         PanelPage.Collaborators -> CollaboratorsRoute
         PanelPage.MyAccess -> MyAccessRoute

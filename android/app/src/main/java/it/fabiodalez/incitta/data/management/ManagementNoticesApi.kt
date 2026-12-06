@@ -27,7 +27,8 @@ data class ManagementNoticeTarget(
     @SerialName("subject_id") val subjectId: Long = 0,
     /*
      * `event` (scheda dell'evento), `comments` (commenti dell'evento), `home`
-     * (pagina del soggetto); con Q3 `sponsorships` (l'ordine deciso),
+     * (pagina del soggetto), `dates` (le date dell'evento, per la data
+     * esaurita di D74); con Q3 `sponsorships` (l'ordine deciso),
      * `sponsorship_stats` (la campagna del riepilogo), `statistics` (rapporto
      * mensile) e, per l'account, `applications` e `invitations`.
      */
@@ -70,6 +71,8 @@ internal const val NOTICE_HOST = "gestione"
 internal const val NOTICE_EVENT = "event"
 internal const val NOTICE_COMMENTS = "comments"
 internal const val NOTICE_HOME = "home"
+/* D74: le date di un evento (la data esaurita), `id` l'evento. */
+internal const val NOTICE_DATES = "dates"
 /* Q3: gli avvisi che erano solo email. */
 internal const val NOTICE_SPONSORSHIPS = "sponsorships"
 internal const val NOTICE_SPONSORSHIP_STATS = "sponsorship_stats"
@@ -79,7 +82,7 @@ internal const val NOTICE_ME = "me"
 internal const val NOTICE_APPLICATIONS = "applications"
 internal const val NOTICE_INVITATIONS = "invitations"
 /* Le aree di un soggetto, e quelle che vogliono un id (l'evento, l'ordine, la campagna). */
-private val NOTICE_AREAS_WITH_ID = setOf(NOTICE_EVENT, NOTICE_COMMENTS, NOTICE_SPONSORSHIPS, NOTICE_SPONSORSHIP_STATS)
+private val NOTICE_AREAS_WITH_ID = setOf(NOTICE_EVENT, NOTICE_COMMENTS, NOTICE_DATES, NOTICE_SPONSORSHIPS, NOTICE_SPONSORSHIP_STATS)
 private val NOTICE_AREAS = NOTICE_AREAS_WITH_ID + setOf(NOTICE_HOME, NOTICE_STATISTICS)
 private val NOTICE_ACCOUNT_AREAS = setOf(NOTICE_APPLICATIONS, NOTICE_INVITATIONS)
 
@@ -116,11 +119,13 @@ internal data class ManagedNoticeMeta(
 @Serializable
 internal data class ManagedNoticePage(val data: List<ManagedNotice> = emptyList(), val meta: ManagedNoticeMeta = ManagedNoticeMeta())
 
-/** Le preferenze che riguardano chi gestisce: il rapporto mensile (W-ST-10). */
+/** Le preferenze che riguardano chi gestisce: il rapporto mensile (W-ST-10) e le date esaurite (D74). */
 @Serializable
 internal data class ManagerPreferences(
     @SerialName("venue_report") val venueReport: Boolean = true,
     @SerialName("venue_report_available") val venueReportAvailable: Boolean = false,
+    @SerialName("managed_sold_out") val managedSoldOut: Boolean = true,
+    @SerialName("managed_sold_out_available") val managedSoldOutAvailable: Boolean = false,
 )
 
 @Serializable
@@ -132,6 +137,8 @@ internal interface ManagementNoticesSource {
     suspend fun markRead(id: String)
     suspend fun preferences(): ManagerPreferences
     suspend fun setVenueReport(enabled: Boolean): ManagerPreferences
+    /** L'avviso delle date esaurite degli eventi gestiti (D74). */
+    suspend fun setManagedSoldOut(enabled: Boolean): ManagerPreferences
     /** L'id di un evento del soggetto dal suo slug (gli indirizzi del pannello portano lo slug). */
     suspend fun eventBySlug(subject: ManagementSubject, slug: String): ManagedEventRef
 }
@@ -149,6 +156,9 @@ internal class ManagementNoticesApi(private val api: ApiClient, private val toke
 
     override suspend fun setVenueReport(enabled: Boolean): ManagerPreferences =
         api.execute<ApiEnvelope<ManagerPreferences>>("me/notification-preferences", "PATCH", buildJsonObject { put("venue_report", enabled) }.toString(), token).data
+
+    override suspend fun setManagedSoldOut(enabled: Boolean): ManagerPreferences =
+        api.execute<ApiEnvelope<ManagerPreferences>>("me/notification-preferences", "PATCH", buildJsonObject { put("managed_sold_out", enabled) }.toString(), token).data
 
     override suspend fun eventBySlug(subject: ManagementSubject, slug: String): ManagedEventRef =
         api.get<ApiEnvelope<ManagedEventRef>>("${subject.apiPath}/events/by-slug/${URLEncoder.encode(slug, Charsets.UTF_8.name())}", token).data

@@ -26,6 +26,7 @@ import it.fabiodalez.incitta.data.management.SubjectRef
 import it.fabiodalez.incitta.ui.management.analytics.SubjectAnalyticsRoute
 import it.fabiodalez.incitta.ui.management.common.Loadable
 import it.fabiodalez.incitta.ui.management.common.UiText
+import it.fabiodalez.incitta.ui.management.dates.EventDatesRoute
 import it.fabiodalez.incitta.ui.management.events.EventEditorRoute
 import it.fabiodalez.incitta.ui.management.events.EventOverviewRoute
 import it.fabiodalez.incitta.ui.management.feedback.CommentsModerationRoute
@@ -85,12 +86,31 @@ class NotificationsViewModelTest {
         assertEquals(UiText.Res(R.string.management_notices_report_off), viewModel.uiState.value.message)
     }
 
+    /* D74: l'interruttore delle date esaurite, accanto a quello del rapporto mensile. */
+    @Test fun theSoldOutNoticeCanBeTurnedOffAndOnFromTheArea() = runTest(dispatcher) {
+        val notices = FakeNotices()
+        val viewModel = ManagementNoticesViewModel(repository(TestScope(testScheduler), notices), SavedStateHandle(mapOf("subject" to "venue:12")))
+        assertTrue(viewModel.uiState.value.preferences!!.managedSoldOutAvailable)
+        assertTrue(viewModel.uiState.value.preferences!!.managedSoldOut)
+
+        viewModel.setManagedSoldOut(false)
+        assertFalse(viewModel.uiState.value.preferences!!.managedSoldOut)
+        assertTrue("il rapporto mensile non cambia", viewModel.uiState.value.preferences!!.venueReport)
+        assertEquals(UiText.Res(R.string.management_notices_sold_out_off), viewModel.uiState.value.message)
+        assertFalse(viewModel.uiState.value.savingReport)
+
+        viewModel.setManagedSoldOut(true)
+        assertEquals(UiText.Res(R.string.management_notices_sold_out_on), viewModel.uiState.value.message)
+        assertEquals(listOf("sold_out:false", "sold_out:true"), notices.calls.filter { it.startsWith("sold_out") })
+    }
+
     @Test fun theOrganizerHasNoMonthlyReportAndAnUnknownSubjectSaysSo() = runTest(dispatcher) {
         val notices = FakeNotices(page = ManagedNoticePage())
         val organizer = ManagementNoticesViewModel(repository(TestScope(testScheduler), notices), SavedStateHandle(mapOf("subject" to "organizer:3")))
         assertEquals(Loadable.Empty, organizer.uiState.value.notices)
-        assertNull(organizer.uiState.value.preferences)
-        assertFalse("preferences" in notices.calls)
+        /* D74: anche l'organizzazione legge le preferenze, per l'interruttore delle date esaurite; il rapporto mensile lo mostra solo il locale. */
+        assertTrue(organizer.uiState.value.preferences!!.managedSoldOutAvailable)
+        assertTrue("preferences" in notices.calls)
 
         val gone = ManagementNoticesViewModel(repository(TestScope(testScheduler), notices), SavedStateHandle(mapOf("subject" to "venue:99")))
         assertTrue(gone.uiState.value.missingSubject)
@@ -108,6 +128,11 @@ class NotificationsViewModelTest {
 
         val comment = resolvePanel(repository, ManagementDestination.parse(ManagementNoticeTarget("organizer", 3, "comments", 41).uri()!!, "https://x/api/v1/") as ManagementDestination.Panel, enabled = true)
         assertEquals(CommentsModerationRoute(subject = "organizer:3", event = 41), (comment as PanelResolution.Native).route)
+
+        /* D74: la data esaurita apre le date dell'evento, nell'organizzazione dell'avviso. */
+        val dates = resolvePanel(repository, ManagementDestination.parse(ManagementNoticeTarget("organizer", 3, "dates", 34).uri()!!, "https://x/api/v1/") as ManagementDestination.Panel, enabled = true)
+        assertEquals(EventDatesRoute(34), (dates as PanelResolution.Native).route)
+        assertEquals("organizer:3", dates.subject.key)
 
         val event = resolvePanel(repository, ManagementDestination.Panel(SubjectRef(SubjectKind.Venue, id = 12), PanelPage.Event(id = 34)), enabled = true)
         assertEquals(EventOverviewRoute(34), (event as PanelResolution.Native).route)
@@ -166,13 +191,16 @@ internal class FakeNotices(
 ) : ManagementNoticesSource {
     val calls = mutableListOf<String>()
     private var report = true
+    private var soldOut = true
     override suspend fun notices(subject: ManagementSubject, cursor: String?): ManagedNoticePage {
         calls += "notices:${subject.key}:$cursor"
         return if (cursor == null) page else ManagedNoticePage(listOf(ManagedNotice("b", "venue_inactive", ManagedNoticeData("Locale fermo"), read = true)))
     }
     override suspend fun markRead(id: String) { calls += "read:$id" }
-    override suspend fun preferences(): ManagerPreferences { calls += "preferences"; return ManagerPreferences(report, venueReportAvailable = true) }
-    override suspend fun setVenueReport(enabled: Boolean): ManagerPreferences { calls += "report:$enabled"; report = enabled; return ManagerPreferences(report, true) }
+    override suspend fun preferences(): ManagerPreferences { calls += "preferences"; return prefs() }
+    override suspend fun setVenueReport(enabled: Boolean): ManagerPreferences { calls += "report:$enabled"; report = enabled; return prefs() }
+    override suspend fun setManagedSoldOut(enabled: Boolean): ManagerPreferences { calls += "sold_out:$enabled"; soldOut = enabled; return prefs() }
+    private fun prefs() = ManagerPreferences(report, venueReportAvailable = true, managedSoldOut = soldOut, managedSoldOutAvailable = true)
     override suspend fun eventBySlug(subject: ManagementSubject, slug: String): ManagedEventRef {
         calls += "slug:${subject.key}:$slug"
         slugFailure?.let { throw it }

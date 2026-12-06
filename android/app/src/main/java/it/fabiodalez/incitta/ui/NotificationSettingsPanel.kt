@@ -97,6 +97,8 @@ fun NotificationSettingsPanel(session: Session, standalone: Boolean = false) {
             NotificationToggle(stringResource(R.string.notification_comments), prefs.comments, !busy) { preferences = prefs.copy(comments = it) }
             /* Come la pagina del sito: il rapporto mensile solo a chi gestisce un locale. */
             if (prefs.venueReportAvailable) NotificationToggle(stringResource(R.string.notification_venue_report), prefs.venueReport, !busy) { preferences = prefs.copy(venueReport = it) }
+            /* D74: le date esaurite degli eventi gestiti, a chi gestisce un locale o un'organizzazione. */
+            if (prefs.managedSoldOutAvailable) NotificationToggle(stringResource(R.string.notification_managed_sold_out), prefs.managedSoldOut, !busy) { preferences = prefs.copy(managedSoldOut = it) }
             NotificationTime(stringResource(R.string.notification_time), prefs.dailyDigestTime?.take(5) ?: "17:00", !busy) { preferences = prefs.copy(dailyDigestTime = it) }
             // La proposta della sera porta con sé quando arriva: un interruttore senza
             // giorni e ora lascerebbe la persona a indovinare che cosa ha acceso.

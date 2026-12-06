@@ -26,6 +26,12 @@ data class PageMeta(
 data class Occurrence(
     @SerialName("recommendation_reasons") val recommendationReasons: List<String> = emptyList(),
     @SerialName("capacity_left") val capacityLeft: Int? = null,
+    /*
+     * D74: la data è esaurita per qualunque strada — segnata a mano, posti
+     * finiti, listino esaurito — con la stessa regola della card del sito.
+     * Un server più vecchio non lo manda: allora vale lo stato `sold_out`.
+     */
+    @SerialName("sold_out") val soldOut: Boolean = false,
     @SerialName("booking_enabled") val bookingEnabled: Boolean = false,
     /** Quando aprono le prenotazioni, se la data ha la biglietteria attiva e un'apertura fissata. */
     @SerialName("booking_opens_at") val bookingOpensAt: String? = null,
@@ -342,3 +348,9 @@ fun Occurrence.placeName(): String? {
     return (place["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         ?: (place["address"] as? JsonPrimitive)?.contentOrNull
 }
+
+/**
+ * Se la data è esaurita, per qualunque strada (D74): il campo `sold_out` del
+ * server, o lo stato segnato a mano quando il server è più vecchio.
+ */
+val Occurrence.isSoldOut: Boolean get() = soldOut || status == "sold_out"
