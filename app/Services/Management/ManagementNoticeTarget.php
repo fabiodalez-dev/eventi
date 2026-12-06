@@ -31,7 +31,8 @@ use App\Models\Venue;
  *
  * Le aree: `event` (la scheda dell'evento, con lo stato e il motivo del
  * rifiuto), `comments` (i commenti di quell'evento da moderare), `home` (la
- * pagina del locale).
+ * pagina del locale), `dates` (le date dell'evento, per la data esaurita
+ * di D74).
  *
  * Q3 aggiunge gli avvisi che erano solo email, con le loro aree:
  * `sponsorships` (la pagina delle sponsorizzazioni, `id` l'ordine deciso),
@@ -52,6 +53,9 @@ final class ManagementNoticeTarget
 {
     public const AREA_HOME = 'home';
 
+    /** Le date di un evento (`id` l'evento): l'avviso della data esaurita, D74. */
+    public const AREA_DATES = 'dates';
+
     public const AREA_SPONSORSHIPS = 'sponsorships';
 
     public const AREA_SPONSORSHIP_STATS = 'sponsorship_stats';
@@ -70,6 +74,8 @@ final class ManagementNoticeTarget
         return match ($type) {
             NotificationType::EventPublished, NotificationType::EventRejected => $this->event($user, $eventId, 'event', coHosts: true),
             NotificationType::EventNewComment => $this->event($user, $eventId, 'comments', coHosts: false),
+            /* La data esaurita (D74): le date dell'evento, dove si vede quale. */
+            NotificationType::ManagedDateSoldOut => $this->event($user, $eventId, self::AREA_DATES, coHosts: false),
             NotificationType::VenueInactive => $this->venue($user, $venueId),
             default => null,
         };

@@ -120,6 +120,8 @@ it('avvisa dell\'esaurito solo chi ha quella data in agenda', function (): void 
 
     $destinatario = utenteCheHaSalvato($occurrence);
     $estraneo = User::factory()->create();
+    // Dal D74 lo scheduler controlla da sé che la data sia esaurita.
+    $occurrence->status = OccurrenceStatus::SoldOut;
 
     expect($this->scheduler->announceSoldOut($occurrence))->toBe(1);
 
@@ -219,6 +221,7 @@ it('annulla tutto tranne il tipo che gli si dice di risparmiare', function (): v
     $user = utenteCheHaSalvato($occurrence);
 
     $this->scheduler->remindersFor($occurrence, [(int) $user->getKey()]);
+    $occurrence->status = OccurrenceStatus::SoldOut;
     $this->scheduler->announceSoldOut($occurrence);
 
     $annullate = $this->scheduler->cancelPending($occurrence, NotificationType::EventSoldOut);

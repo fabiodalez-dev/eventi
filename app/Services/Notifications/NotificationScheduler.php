@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Models\Venue;
 use App\Models\VenueNotice;
 use App\Support\Capacity;
+use App\Support\SoldOut;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -257,17 +258,36 @@ final class NotificationScheduler
         return $count;
     }
 
+    /**
+     * Una data è andata esaurita (D74): lo sanno chi l'ha salvata
+     * (`EventSoldOut`, con il loro interruttore `sold_out`) e chi gestisce il
+     * locale e l'organizzazione dell'evento (`ManagedDateSoldOut`, con
+     * l'interruttore `managed_sold_out`).
+     *
+     * Si chiama da tutti i punti in cui una data può esaurirsi — lo stato
+     * cambiato a mano, i posti cambiati nel pannello, una prenotazione, una
+     * promozione dalla lista d'attesa, una fascia di biglietti esaurita — e
+     * decide da sé, con `SoldOut`, se lo è davvero: chiamarla quando non lo
+     * è non scrive niente.
+     *
+     * **Una volta sola per data.** La `dedupe_key` non contiene né l'orario
+     * né la causa: se la capienza oscilla — un posto si libera e viene
+     * ripreso — la seconda volta l'inserimento è ignorato dal vincolo unico.
+     * Le righe nascono qui anche dentro la transazione della prenotazione, e
+     * con quella si annullano; le spedisce il worker delle notifiche.
+     */
     public function announceSoldOut(EventOccurrence $occurrence): int
     {
-        $savers = $this->savers($occurrence);
-
-        if ($savers === [] || ! $this->isFuture($occurrence)) {
+        if (! $this->isFuture($occurrence)) {
+            return 0;
+        }
+        $cause = SoldOut::cause($occurrence);
+        if ($cause === null) {
             return 0;
         }
 
         $now = CarbonImmutable::now();
-
-        return $this->insert(array_map(
+        $rows = array_map(
             fn (int $userId): array => $this->row(
                 userId: $userId,
                 type: NotificationType::EventSoldOut,
@@ -277,8 +297,27 @@ final class NotificationScheduler
                 payload: [],
                 now: $now,
             ),
-            $savers,
-        ));
+            $this->savers($occurrence),
+        );
+
+        /* L'evento si rilegge: quello appeso alla data può portarsi dietro
+           relazioni lette prima di un cambio di organizzazione. */
+        $event = Event::query()->with(['venue', 'organizer.users', 'organizer.owner'])->find($occurrence->event_id);
+        if ($event instanceof Event && $event->status === EventStatus::Published && ! $event->isDemo()) {
+            foreach ($this->staff($event) as $member) {
+                $rows[] = $this->row(
+                    userId: (int) $member->getKey(),
+                    type: NotificationType::ManagedDateSoldOut,
+                    dedupeKey: sprintf('managed_sold_out:user_%d:occ_%d', (int) $member->getKey(), (int) $occurrence->getKey()),
+                    sendAt: $now,
+                    subject: $occurrence,
+                    payload: ['cause' => $cause],
+                    now: $now,
+                );
+            }
+        }
+
+        return $this->insert($rows);
     }
 
     /**
@@ -403,21 +442,10 @@ final class NotificationScheduler
             return 0;
         }
 
-        $venue = $event->venue;
-
         $now = CarbonImmutable::now();
         $rows = [];
 
-        $members = $venue instanceof Venue ? $venue->members : new Collection;
-        if ($event->organizer?->is_active) {
-            $members = $members->merge($event->organizer->users);
-            if ($event->organizer->owner !== null) {
-                $members->push($event->organizer->owner);
-            }
-        }
-
-        /** @var User $member */
-        foreach ($members->unique('id') as $member) {
+        foreach ($this->staff($event) as $member) {
             $rows[] = $this->row(
                 userId: (int) $member->getKey(),
                 type: $type,
@@ -430,6 +458,27 @@ final class NotificationScheduler
         }
 
         return $this->insert($rows);
+    }
+
+    /**
+     * Chi gestisce l'evento: i membri attivi del locale, e i membri e il
+     * referente dell'organizzazione se è attiva. Senza doppioni: la stessa
+     * persona può stare in entrambi.
+     *
+     * @return Collection<int, User>
+     */
+    private function staff(Event $event): Collection
+    {
+        $venue = $event->venue;
+        $members = $venue instanceof Venue ? $venue->members : new Collection;
+        if ($event->organizer?->is_active) {
+            $members = $members->merge($event->organizer->users);
+            if ($event->organizer->owner !== null) {
+                $members->push($event->organizer->owner);
+            }
+        }
+
+        return $members->unique('id')->values();
     }
 
     /**

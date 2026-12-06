@@ -161,6 +161,10 @@ it('aggiunge soltanto campi alle risposte di oggi: nessuno sparito, rinominato o
         'home.card.impression_token',
         'sponsorships.data.list.impression_token',
         'banner.data.impression_token',
+        // D74: la data dice se è esaurita per qualunque strada.
+        'home.hero.occurrence.sold_out',
+        'home.card.occurrence.sold_out',
+        'sponsorships.data.list.occurrence.sold_out',
     ]);
 });
 

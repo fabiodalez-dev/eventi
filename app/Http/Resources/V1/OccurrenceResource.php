@@ -18,6 +18,7 @@ use App\Support\DeclaredCosts;
 use App\Support\Description;
 use App\Support\EventUrl;
 use App\Support\MapLinks;
+use App\Support\SoldOut;
 use App\Support\TicketTiers;
 use DateTimeInterface;
 
@@ -79,6 +80,10 @@ final class OccurrenceResource
             'capacity' => $occurrence->capacity,
             'capacity_left' => $availability?->left,
             'availability' => $availability === null ? null : ['remaining' => $availability->left, 'total' => $availability->total],
+            /* Esaurita per qualunque strada — stato, posti finiti, listino
+               esaurito se già caricato — con la stessa regola della card del
+               sito (D74): l'app mostra «Esaurito» invece di «0 posti». */
+            'sold_out' => SoldOut::shown($occurrence, $availability),
             'booking_enabled' => (bool) ($occurrence->booking_enabled && $occurrence->effectiveVenue()?->ticketing_enabled),
             'booking_opens_at' => $occurrence->booking_enabled && $occurrence->effectiveVenue()?->ticketing_enabled ? $occurrence->booking_opens_at?->toIso8601String() : null,
             'title' => (string) $event->title,

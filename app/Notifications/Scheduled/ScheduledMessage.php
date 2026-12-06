@@ -252,7 +252,8 @@ final class ScheduledMessage extends Notification implements ShouldQueue
      */
     private function management(object $notifiable): ?array
     {
-        if (! $notifiable instanceof User || ! $this->message->type->isForVenueStaff()) {
+        /* `opensManagement` e non `isForVenueStaff`: la data esaurita (D74) ha un interruttore, ma porta dentro la gestione come gli altri. */
+        if (! $notifiable instanceof User || ! $this->message->type->opensManagement()) {
             return null;
         }
 

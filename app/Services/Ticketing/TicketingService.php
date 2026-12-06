@@ -204,6 +204,7 @@ final class TicketingService
             $this->notify($booking, $full ? 'waitlisted' : 'confirmed');
             $this->audit($booking, 'reserved', $user);
             app(NotificationScheduler::class)->announceAlmostFull($date);
+            app(NotificationScheduler::class)->announceSoldOut($date);
 
             return $booking->load('tickets');
         }, 3);
@@ -409,6 +410,7 @@ final class TicketingService
                 Notification::route('mail', $email)->notify(new GuestBookingConfirmation($booking->id));
             }
             app(NotificationScheduler::class)->announceAlmostFull($date);
+            app(NotificationScheduler::class)->announceSoldOut($date);
 
             return $booking->load('tickets');
         }, 3);
@@ -688,6 +690,7 @@ final class TicketingService
         if (! $this->isOpen($date) || ! $this->promotable($date)) {
             return;
         }
+        $promoted = false;
         while ($booking = Booking::query()->where('occurrence_id', $date->id)->where('status', BookingStatus::Waitlisted)->oldest('id')->first()) {
             $count = $booking->tickets()->where('status', AdmissionStatus::Waitlisted)->count();
             if ($date->booking_capacity !== null && $this->occupied($date) + $count > $date->booking_capacity) {
@@ -697,6 +700,11 @@ final class TicketingService
             $booking->tickets()->where('status', AdmissionStatus::Waitlisted)->update(['status' => AdmissionStatus::Valid->value]);
             $this->notify($booking, 'promoted');
             app(NotificationScheduler::class)->announceAlmostFull($date);
+            $promoted = true;
+        }
+        /* La coda che riempie l'ultimo posto esaurisce la data quanto una prenotazione (D74). */
+        if ($promoted) {
+            app(NotificationScheduler::class)->announceSoldOut($date);
         }
     }
 

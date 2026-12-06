@@ -224,6 +224,7 @@ return [
         'venue_access_granted' => 'Invito a gestire un locale',
         'organizer_access_granted' => 'Accesso a un\'organizzazione',
         'venue_moderated' => 'Decisione della redazione su un locale',
+        'managed_date_sold_out' => 'Data esaurita di un evento che gestisci',
     ],
 
     'application_kind' => [

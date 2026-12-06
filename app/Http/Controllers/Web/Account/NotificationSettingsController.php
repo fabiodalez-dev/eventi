@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WebPushSubscription;
 use App\Services\Notifications\ChannelSelector;
 use App\Support\Features;
+use App\Support\Notifications\ManagedSoldOutPreference;
 use App\Support\Notifications\PreferenceLinks;
 use App\Support\Notifications\VenueReportPreference;
 use Carbon\Carbon;
@@ -65,6 +66,7 @@ final class NotificationSettingsController extends Controller
                 ->usable()
                 ->exists(),
             'managesVenues' => VenueReportPreference::available($user),
+            'managesEvents' => ManagedSoldOutPreference::available($user),
             'meta' => $this->meta(__('notifications.preferences.title'), __('notifications.preferences.lead')),
         ]);
     }

@@ -44,6 +44,7 @@ class UpdateNotificationPreferencesRequest extends FormRequest
             'daily_digest' => ['sometimes', 'boolean'],
             'tonight' => ['sometimes', 'boolean'],
             'venue_report' => ['sometimes', 'boolean'],
+            'managed_sold_out' => ['sometimes', 'boolean'],
             /* `[]` non vale «nessun giorno»: verrebbe sostituito dai giorni predefiniti, e la spinta partirebbe in giorni che nessuno ha scelto. */
             'tonight_days' => ['required_if_accepted:tonight', 'sometimes', 'array', 'min:1', 'max:7'],
             'tonight_days.*' => ['integer', 'between:1,7'],

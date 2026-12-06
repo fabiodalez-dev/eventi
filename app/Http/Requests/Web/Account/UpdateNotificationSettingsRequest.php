@@ -7,6 +7,7 @@ namespace App\Http\Requests\Web\Account;
 use App\DTOs\NotificationPreferences;
 use App\DTOs\QuietHours;
 use App\Enums\NotificationDelivery;
+use App\Support\Notifications\ManagedSoldOutPreference;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -49,6 +50,7 @@ class UpdateNotificationSettingsRequest extends FormRequest
             'daily_digest_time' => ['nullable', 'date_format:H:i'],
             'tonight' => ['nullable', 'boolean'],
             'venue_report' => ['nullable', 'boolean'],
+            'managed_sold_out' => ['nullable', 'boolean'],
             'tonight_time' => ['nullable', 'date_format:H:i'],
             /* Le caselle dei giorni non arrivano affatto quando si toglie l'ultima spunta: senza `required_if_accepted` la richiesta sarebbe valida, il salvataggio confermato e i giorni di prima resterebbero al loro posto. */
             'tonight_days' => ['required_if_accepted:tonight', 'nullable', 'array', 'min:1', 'max:7'],
@@ -91,13 +93,23 @@ class UpdateNotificationSettingsRequest extends FormRequest
             'daily_digest' => $current->dailyDigest && $requested->dailyDigest,
             'tonight' => $current->tonight && $requested->tonight,
             'venue_report' => $current->venueReport && $requested->venueReport,
+            'managed_sold_out' => $current->managedSoldOut && $requested->managedSoldOut,
             'comments' => $current->comments && $requested->comments,
         ]);
     }
 
     private function requestedPreferences(): NotificationPreferences
     {
+        /* La casella delle date esaurite compare solo a chi gestisce qualcosa
+           (`ManagedSoldOutPreference`): a chi non la vede non si spegne
+           niente, altrimenti la troverebbe spenta il giorno in cui comincia
+           a gestire un locale. */
+        $managed = ManagedSoldOutPreference::available($this->route('user'))
+            ? ['managed_sold_out' => $this->boolean('managed_sold_out')]
+            : [];
+
         return NotificationPreferences::fromUser($this->route('user'))->with([
+            ...$managed,
             'delivery' => $this->validated('delivery', $this->route('user')->notificationPreferences()->delivery->value),
             'reminders' => $this->boolean('reminders'),
             'sold_out' => $this->boolean('sold_out'),
