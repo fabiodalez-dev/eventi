@@ -49,6 +49,8 @@ internal data class ManagedEventOccurrence(
     val highlight: String? = null,
     val capacity: Int? = null,
     @SerialName("capacity_left") val capacityLeft: Int? = null,
+    /* D74: esaurita per qualunque strada, anche per i posti finiti; `soldOut` più sotto è il solo stato segnato a mano. */
+    @SerialName("sold_out") val soldOutAny: Boolean = false,
     val venue: NamedRef? = null,
     val place: String? = null,
     val lineup: List<DateLineupArtist> = emptyList(),

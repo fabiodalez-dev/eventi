@@ -22,7 +22,6 @@ import it.fabiodalez.incitta.data.management.ManagementNoticesSource
 import it.fabiodalez.incitta.data.management.ManagementRepository
 import it.fabiodalez.incitta.data.management.ManagementSubject
 import it.fabiodalez.incitta.data.management.ManagerPreferences
-import it.fabiodalez.incitta.data.management.SubjectKind
 import it.fabiodalez.incitta.data.requestFailureMessage
 import it.fabiodalez.incitta.ui.Muted
 import it.fabiodalez.incitta.ui.management.ManagementGraphContext
@@ -81,7 +80,8 @@ internal class ManagementNoticesViewModel(private val repository: ManagementRepo
                     return@launch
                 }
                 val page = api().notices(subject, null)
-                val preferences = if (subject.kind == SubjectKind.Venue) loadPreferences() else null
+                /* Anche per le organizzazioni (D74): l'interruttore delle date esaurite vale per tutte e due; quello del rapporto mensile resta dei locali. */
+                val preferences = loadPreferences()
                 state.update {
                     it.copy(subject = subject, missingSubject = false, notices = if (page.data.isEmpty()) Loadable.Empty else Loadable.Ready(page.data),
                         nextCursor = page.meta.nextCursor?.takeIf { page.meta.hasMore }, preferences = preferences)
@@ -113,16 +113,23 @@ internal class ManagementNoticesViewModel(private val repository: ManagementRepo
         }
     }
 
-    fun setVenueReport(enabled: Boolean) {
+    fun setVenueReport(enabled: Boolean) = savePreference({ api().setVenueReport(enabled) }) { saved ->
+        if (saved.venueReport) R.string.management_notices_report_on else R.string.management_notices_report_off
+    }
+
+    /** L'avviso delle date esaurite degli eventi gestiti (D74): lo stesso interruttore del sito. */
+    fun setManagedSoldOut(enabled: Boolean) = savePreference({ api().setManagedSoldOut(enabled) }) { saved ->
+        if (saved.managedSoldOut) R.string.management_notices_sold_out_on else R.string.management_notices_sold_out_off
+    }
+
+    /* Un interruttore alla volta: mentre uno si salva, gli altri aspettano. */
+    private fun savePreference(save: suspend () -> ManagerPreferences, done: (ManagerPreferences) -> Int) {
         if (state.value.savingReport) return
         state.update { it.copy(savingReport = true, message = null) }
         viewModelScope.launch {
             try {
-                val saved = api().setVenueReport(enabled)
-                state.update {
-                    it.copy(preferences = saved, savingReport = false,
-                        message = UiText.Res(if (saved.venueReport) R.string.management_notices_report_on else R.string.management_notices_report_off))
-                }
+                val saved = save()
+                state.update { it.copy(preferences = saved, savingReport = false, message = UiText.Res(done(saved))) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { state.update { it.copy(savingReport = false, message = UiText.Raw(requestFailureMessage(e))) } }
         }
@@ -196,25 +203,15 @@ internal fun ManagementNoticesScreen(viewModel: ManagementNoticesViewModel, cont
             return@ManagementScaffold
         }
         Text(stringResource(R.string.management_notices_always), color = Muted)
-        state.preferences?.takeIf { it.venueReportAvailable }?.let { preferences ->
-            val on = stringResource(R.string.management_notices_report)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(on, style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.management_notices_report_help), color = Muted)
-                }
-                Switch(
-                    checked = preferences.venueReport,
-                    enabled = !state.savingReport,
-                    onCheckedChange = viewModel::setVenueReport,
-                    modifier = Modifier.semantics { stateDescription = on },
-                )
+        state.preferences?.let { preferences ->
+            if (preferences.managedSoldOutAvailable) {
+                PreferenceSwitch(stringResource(R.string.management_notices_sold_out), stringResource(R.string.management_notices_sold_out_help),
+                    preferences.managedSoldOut, !state.savingReport, viewModel::setManagedSoldOut)
             }
-            HorizontalDivider()
+            if (preferences.venueReportAvailable && subject?.kind == it.fabiodalez.incitta.data.management.SubjectKind.Venue) {
+                PreferenceSwitch(stringResource(R.string.management_notices_report), stringResource(R.string.management_notices_report_help),
+                    preferences.venueReport, !state.savingReport, viewModel::setVenueReport)
+            }
         }
         Text(stringResource(R.string.management_notices_list), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         LoadState(state.notices, onRetry = viewModel::load, emptyText = stringResource(R.string.management_notices_empty)) { notices ->
@@ -239,4 +236,21 @@ internal fun ManagementNoticesScreen(viewModel: ManagementNoticesViewModel, cont
             }
         }
     }
+}
+
+/* Un interruttore delle preferenze di chi gestisce, con il suo nome detto anche ai lettori di schermo. */
+@Composable
+private fun PreferenceSwitch(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(help, color = Muted)
+        }
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange, modifier = Modifier.semantics { stateDescription = title })
+    }
+    HorizontalDivider()
 }

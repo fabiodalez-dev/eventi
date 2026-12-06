@@ -17,6 +17,7 @@ use App\Models\Venue;
 use App\Services\Analytics\ManagementAnalytics;
 use App\Services\Analytics\OccurrenceAnalytics;
 use App\Services\Events\OrganizerEventEditor;
+use App\Support\SoldOut;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
@@ -61,7 +62,7 @@ class DatesRelationManager extends RelationManager
 
         return $table->modifyQueryUsing(fn ($query) => $analytics ? OccurrenceAnalytics::withTotals($query) : $query)
             ->description($analytics ? __('analytics.occurrence_totals') : null)
-            ->columns([TextColumn::make('starts_at')->label('Data')->dateTime('d/m/Y H:i', $this->eventRecord()->city->timezone), TextColumn::make('venue.name')->label('Locale')->placeholder('Locale principale'), TextColumn::make('status')->label('Stato')->badge()->formatStateUsing(fn (OccurrenceStatus $state): string => $state->label()), ...($analytics ? OccurrenceAnalyticsFields::columns() : [])])
+            ->columns([TextColumn::make('starts_at')->label('Data')->dateTime('d/m/Y H:i', $this->eventRecord()->city->timezone), TextColumn::make('venue.name')->label('Locale')->placeholder('Locale principale'), TextColumn::make('status')->label('Stato')->badge()->formatStateUsing(fn (OccurrenceStatus $state, EventOccurrence $record): string => SoldOut::panelLabel($record)), ...($analytics ? OccurrenceAnalyticsFields::columns() : [])])
             ->headerActions([CreateAction::make()->authorize(fn () => auth()->user()?->can('create', [EventOccurrence::class, $this->getOwnerRecord()]))
                 ->after(fn () => $this->backToReview(true))])
             ->recordActions([EditAction::make()->after(fn (EventOccurrence $record) => $this->backToReview($record->wasChanged('venue_id'))),

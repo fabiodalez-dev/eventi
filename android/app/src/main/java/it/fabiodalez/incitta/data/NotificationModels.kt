@@ -24,6 +24,9 @@ data class NotificationPreferences(
     /* Il rapporto mensile dei locali gestiti (W-ST-10): l'interruttore c'è solo con `venue_report_available`. */
     @SerialName("venue_report") val venueReport: Boolean = true,
     @SerialName("venue_report_available") val venueReportAvailable: Boolean = false,
+    /* D74: le date esaurite degli eventi gestiti; l'interruttore c'è solo con `managed_sold_out_available`. */
+    @SerialName("managed_sold_out") val managedSoldOut: Boolean = true,
+    @SerialName("managed_sold_out_available") val managedSoldOutAvailable: Boolean = false,
 )
 
 @Serializable

@@ -56,9 +56,16 @@
        compiuti — annullato, esaurito — e un fatto compiuto non lampeggia. */
     $stateIsLive = $context === 'ongoing' && $status === \App\Enums\OccurrenceStatus::Scheduled;
 
+    /* Posti rimasti: `null` finché nessuno li ha dichiarati (§8.6). La barra
+       compare solo quando c'è un numero vero — una barra piena al 100% perché
+       non sappiamo niente direbbe una cosa falsa. */
+    $capacity = \App\Support\Capacity::for($occurrence);
+
     $stateLabel = match (true) {
         $status === \App\Enums\OccurrenceStatus::Cancelled => __('events.badge.cancelled'),
-        $status === \App\Enums\OccurrenceStatus::SoldOut => __('events.badge.sold_out'),
+        /* Esaurita anche quando lo dicono i posti finiti e non lo stato (D74):
+           è la stessa risposta del campo `sold_out` dell'app. */
+        \App\Support\SoldOut::shown($occurrence, $capacity) => __('events.badge.sold_out'),
         $status === \App\Enums\OccurrenceStatus::Postponed => __('events.badge.postponed'),
         $status === \App\Enums\OccurrenceStatus::Moved => __('events.badge.moved'),
         $context === 'ongoing' => __('events.badge.ongoing'),
@@ -81,11 +88,6 @@
     $venueLine = collect([$place ?? __('events.card.no_venue'), $area])->filter()->implode(' '.__('common.separator').' ');
 
     $highlight = filled($occurrence->highlight) ? $occurrence->highlight : null;
-
-    /* Posti rimasti: `null` finché nessuno li ha dichiarati (§8.6). La barra
-       compare solo quando c'è un numero vero — una barra piena al 100% perché
-       non sappiamo niente direbbe una cosa falsa. */
-    $capacity = \App\Support\Capacity::for($occurrence);
 
     $distance = $occurrence->getAttribute(\App\Queries\EventOccurrenceQuery::DISTANCE_ALIAS);
 

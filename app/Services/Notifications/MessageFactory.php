@@ -16,6 +16,7 @@ use App\Models\City;
 use App\Models\Event;
 use App\Models\EventComment;
 use App\Models\EventOccurrence;
+use App\Models\Organizer;
 use App\Models\SavedEvent;
 use App\Models\SavedSearch;
 use App\Models\ScheduledNotification;
@@ -23,12 +24,14 @@ use App\Models\User;
 use App\Models\Venue;
 use App\Models\VenueNotice;
 use App\Queries\EventOccurrenceQuery;
+use App\Services\Management\ManagementNoticeTarget;
 use App\Settings\NewsletterSettings;
 use App\Support\Capacity;
 use App\Support\CurrentCity;
 use App\Support\DateFormatter;
 use App\Support\EventUrl;
 use App\Support\PublicName;
+use App\Support\SoldOut;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Illuminate\Support\Str;
@@ -66,6 +69,7 @@ final readonly class MessageFactory
             NotificationType::EventMoved => $this->moved($notification),
             NotificationType::EventAlmostFull => $this->almostFull($notification, $user),
             NotificationType::EventSoldOut => $this->soldOut($notification),
+            NotificationType::ManagedDateSoldOut => $this->managedSoldOut($notification, $user),
             NotificationType::VenueNewEvent => $this->venueNewEvent($notification, $user),
             NotificationType::VenueDigest => $this->venueDigest($notification, $user),
             NotificationType::DailyDigest => $this->dailyDigest($user),
@@ -321,6 +325,66 @@ final readonly class MessageFactory
             ],
             actionLabel: __('notifications.actions.open_event'),
             url: $this->eventUrl($event),
+            occurrenceId: (int) $occurrence->getKey(),
+            eventId: (int) $event->getKey(),
+        );
+    }
+
+    /**
+     * La data esaurita a chi gestisce l'evento (D74). Il collegamento porta
+     * alla scheda dell'evento nel pannello da cui la persona lo gestisce —
+     * il locale o l'organizzazione, decisi da `ManagementNoticeTarget` con la
+     * stessa barriera del pannello — dove stanno le date. Chi nel frattempo
+     * ha perso l'accesso non riceve niente: l'avviso parla del suo lavoro,
+     * e non lo è più.
+     *
+     * Non si ricontrolla che la data sia **ancora** esaurita: l'avviso
+     * racconta un fatto avvenuto, e la chiave di deduplica non ne farebbe
+     * partire un secondo se la data si esaurisse di nuovo cinque minuti dopo.
+     */
+    private function managedSoldOut(ScheduledNotification $notification, User $user): NotificationMessage|NotificationSkipReason
+    {
+        $occurrence = $this->occurrence($notification);
+        if (! $occurrence instanceof EventOccurrence) {
+            return NotificationSkipReason::MissingSubject;
+        }
+        if ($occurrence->status === OccurrenceStatus::Cancelled) {
+            return NotificationSkipReason::OccurrenceCancelled;
+        }
+        if ($this->hasStarted($occurrence)) {
+            return NotificationSkipReason::OccurrencePast;
+        }
+        $event = $occurrence->event;
+        $target = app(ManagementNoticeTarget::class)->for($user, NotificationType::ManagedDateSoldOut, (int) $event->getKey());
+        $subject = match ($target['subject_type'] ?? null) {
+            'venue' => Venue::query()->find($target['subject_id']),
+            'organizer' => Organizer::query()->find($target['subject_id']),
+            default => null,
+        };
+        if ($subject === null) {
+            return NotificationSkipReason::NothingToSend;
+        }
+        $cause = (string) $notification->context('cause', SoldOut::MANUAL);
+        if (! in_array($cause, [SoldOut::MANUAL, SoldOut::CAPACITY, SoldOut::TIERS], true)) {
+            $cause = SoldOut::MANUAL;
+        }
+        $dates = $this->dates($user);
+
+        return new NotificationMessage(
+            type: NotificationType::ManagedDateSoldOut,
+            subject: __('notifications.managed_sold_out.subject', ['title' => $event->title]),
+            heading: __('notifications.managed_sold_out.heading', ['title' => $event->title]),
+            lines: array_values(array_filter([
+                __('notifications.managed_sold_out.line', ['when' => $dates->dayAndTime($occurrence->business_date, $occurrence->starts_at)]),
+                __('notifications.managed_sold_out.cause.'.$cause),
+                $this->where($occurrence),
+                __('notifications.managed_sold_out.why'),
+            ], static fn (string $line): bool => $line !== '')),
+            actionLabel: __('notifications.actions.open_dates'),
+            url: $subject instanceof Venue
+                /* Per nome di rotta e non con la risorsa del pannello: i servizi non dipendono da Filament (deptrac). */
+                ? route('filament.venue.resources.eventi.view', ['tenant' => $subject, 'record' => $event])
+                : EventResource::getUrl('view', ['record' => $event], panel: 'organizer', tenant: $subject),
             occurrenceId: (int) $occurrence->getKey(),
             eventId: (int) $event->getKey(),
         );

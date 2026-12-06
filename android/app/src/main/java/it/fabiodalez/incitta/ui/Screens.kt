@@ -100,6 +100,8 @@ import it.fabiodalez.incitta.AppUiState
 import it.fabiodalez.incitta.data.EventDetail
 import it.fabiodalez.incitta.data.EventFilter
 import it.fabiodalez.incitta.data.Occurrence
+import it.fabiodalez.incitta.data.isSoldOut
+import androidx.compose.ui.platform.testTag
 import it.fabiodalez.incitta.data.Tag
 import it.fabiodalez.incitta.data.Venue
 import java.time.OffsetDateTime
@@ -851,6 +853,13 @@ private fun SectionTitle(title: String, detail: String) {
     HorizontalDivider(thickness = 2.dp, color = Paper)
 }
 
+/** «Esaurito» sulle card, nei tre impianti (D74). */
+@Composable
+internal fun SoldOutLabel(style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelLarge) {
+    Text(stringResource(R.string.event_card_sold_out), color = Acid, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, style = style,
+        modifier = Modifier.testTag("sold-out-label"))
+}
+
 @Composable
 internal fun EventRow(event: Occurrence, saved: Boolean, onOpen: (Occurrence) -> Unit, onSave: (Long) -> Unit, layout: String = LocalCardLayout.current) {
     when (layout) {
@@ -877,7 +886,8 @@ internal fun EventRow(event: Occurrence, saved: Boolean, onOpen: (Occurrence) ->
             Row(Modifier.fillMaxWidth().padding(if (chiaro) 14.dp else 18.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (chiaro) 6.dp else 8.dp)) {
                     event.recommendationReasons.forEach { Text(it, color = Muted, style = MaterialTheme.typography.labelMedium) }
-                    event.capacityLeft?.let { Text(stringResource(R.string.known_remaining, it), color = Muted) }
+                    /* Esaurita: lo si dice invece di «Posti residui: 0», come la card del sito (D74). */
+                    if (event.isSoldOut) SoldOutLabel() else event.capacityLeft?.let { Text(stringResource(R.string.known_remaining, it), color = Muted) }
                     InterestedBadge(event.interestedCount)
                     Text(event.category?.name.orEmpty(), color = Muted, style = MaterialTheme.typography.labelMedium)
                     Text(eventTitle(event.title), style = MaterialTheme.typography.titleLarge)
@@ -920,6 +930,7 @@ private fun EventListRow(event: Occurrence, saved: Boolean, onOpen: (Occurrence)
                 Text(eventTitle(event.title), style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(event.placeName() ?: "Luogo da verificare", color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text("${formatDay(event.startsAt)} · ${if (event.isAllDay) "Tutto il giorno" else formatClock(event.startsAt)}", color = Acid, style = MaterialTheme.typography.labelMedium)
+                if (event.isSoldOut) SoldOutLabel(MaterialTheme.typography.labelMedium)
             }
             SaveButton(saved) { onSave(event.occurrenceId) }
         }
@@ -950,6 +961,7 @@ private fun EventGridCard(event: Occurrence, saved: Boolean, onOpen: (Occurrence
                 Text(eventTitle(event.title), style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(formatDay(event.startsAt), color = Acid, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 if (!event.isAllDay) Text(formatClock(event.startsAt), color = Muted, style = MaterialTheme.typography.labelSmall)
+                if (event.isSoldOut) SoldOutLabel(MaterialTheme.typography.labelSmall)
             }
         }
     }

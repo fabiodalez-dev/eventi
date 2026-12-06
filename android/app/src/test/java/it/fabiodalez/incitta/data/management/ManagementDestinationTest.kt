@@ -98,6 +98,12 @@ class ManagementDestinationTest {
         assertEquals(ManagementDestination.Panel(SubjectRef(SubjectKind.Venue, id = 12), PanelPage.Event(id = 34)), parse(event.uri()!!))
         val comments = ManagementNoticeTarget("organizer", 3, "comments", 41)
         assertEquals(ManagementDestination.Panel(SubjectRef(SubjectKind.Organizer, id = 3), PanelPage.Comments(41)), parse(comments.uri()!!))
+        /* D74: la data esaurita porta alle date dell'evento; senza l'evento vale l'`url`. */
+        val dates = ManagementNoticeTarget("organizer", 3, "dates", 34)
+        assertEquals("incitta://gestione/organizer/3/dates/34", dates.uri())
+        assertEquals(ManagementDestination.Panel(SubjectRef(SubjectKind.Organizer, id = 3), PanelPage.EventDates(34)), parse(dates.uri()!!))
+        assertNull(ManagementNoticeTarget("venue", 12, "dates", null).uri())
+        assertNull(parse("incitta://gestione/venue/12/dates"))
         val home = ManagementNoticeTarget("venue", 12, "home", null)
         assertEquals("incitta://gestione/venue/12/home", home.uri())
         assertEquals(ManagementDestination.Panel(SubjectRef(SubjectKind.Venue, id = 12), PanelPage.Home), parse(home.uri()!!))

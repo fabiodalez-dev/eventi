@@ -3,12 +3,17 @@
 <resources>
     <string name="management_notices_title">Notifiche</string>
     <string name="management_notices_always">Gli avvisi di evento pubblicato o rifiutato, di nuovo commento e di locale fermo da tempo arrivano sempre a chi gestisce: non si possono spegnere. Dove riceverli (email, telefono o solo archivio) lo scegli nelle notifiche del tuo profilo.</string>
+    <!-- D74: le date esaurite degli eventi gestiti. -->
+    <string name="management_notices_sold_out">Date esaurite</string>
+    <string name="management_notices_sold_out_help">Un avviso quando una data di un tuo evento va esaurita: segnata a mano, posti finiti o biglietti terminati. Una volta sola per data.</string>
+    <string name="management_notices_sold_out_on">Riceverai un avviso per ogni data esaurita.</string>
+    <string name="management_notices_sold_out_off">Non riceverai più gli avvisi delle date esaurite.</string>
     <string name="management_notices_report">Rapporto mensile per email</string>
     <string name="management_notices_report_help">Il riepilogo del mese dei locali che gestisci: visite, clic e condivisioni.</string>
     <string name="management_notices_report_on">Il rapporto mensile arriverà per email.</string>
     <string name="management_notices_report_off">Il rapporto mensile non arriverà più.</string>
     <string name="management_notices_list">Avvisi ricevuti</string>
-    <string name="management_notices_empty">Nessun avviso per ora. Qui arrivano gli eventi pubblicati o rifiutati, i nuovi commenti agli eventi e l’avviso di locale fermo da tempo.</string>
+    <string name="management_notices_empty">Nessun avviso per ora. Qui arrivano gli eventi pubblicati o rifiutati, i nuovi commenti agli eventi, le date esaurite e l’avviso di locale fermo da tempo.</string>
     <string name="management_notices_unread">Da leggere</string>
     <string name="management_notices_more">Carica altri avvisi</string>
     <string name="management_notices_open_failed">Questo avviso riguarda un locale o un’organizzazione che non gestisci più.</string>

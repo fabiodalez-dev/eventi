@@ -29,6 +29,8 @@
     <string name="management_dates_scope_series">Questa e le successive</string>
     <string name="management_dates_scope_series_help">La modifica raggiunge ogni data futura generata dalla stessa ricorrenza, escluse quelle già modificate a mano.</string>
     <string name="management_dates_sold_out">Segna tutto esaurito</string>
+    <!-- D74: la data esaurita perché i posti sono finiti, con lo stato ancora «In programma». -->
+    <string name="management_dates_sold_out_badge">Posti esauriti</string>
     <string name="management_dates_sold_out_confirm">La data di %1$s diventa esaurita. Puoi rimetterla in vendita quando vuoi.</string>
     <string name="management_dates_available">Ci sono ancora posti</string>
     <string name="management_dates_available_confirm">La data di %1$s torna in vendita.</string>

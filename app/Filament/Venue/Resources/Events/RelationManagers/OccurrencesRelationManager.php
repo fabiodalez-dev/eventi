@@ -18,6 +18,7 @@ use App\Models\Booking;
 use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Services\Analytics\OccurrenceAnalytics;
+use App\Support\SoldOut;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -149,7 +150,7 @@ class OccurrencesRelationManager extends RelationManager
                 TextColumn::make('status')
                     ->label(__('manage.fields.occurrence_status'))
                     ->badge()
-                    ->formatStateUsing(fn (OccurrenceStatus $state): string => $state->label())
+                    ->formatStateUsing(fn (OccurrenceStatus $state, EventOccurrence $record): string => SoldOut::panelLabel($record))
                     ->color(fn (OccurrenceStatus $state): string => EventStatusPresentation::occurrenceColor($state)),
 
                 TextColumn::make('capacity_left')

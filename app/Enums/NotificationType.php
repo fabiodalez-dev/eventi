@@ -92,6 +92,16 @@ enum NotificationType: string
     case OrganizerAccessGranted = 'organizer_access_granted';
     case VenueModerated = 'venue_moderated';
 
+    /*
+     * Una data di un evento gestito è andata esaurita (D74): a mano, per i
+     * posti finiti o per il listino. Va a chi gestisce il locale e
+     * l'organizzazione dell'evento, come gli avvisi qui sopra, ma passa dalla
+     * coda e ha un interruttore suo (`managed_sold_out`): è una buona
+     * notizia, non un esito che la persona aspetta, e chi riempie le sale
+     * ogni sera deve poterla spegnere.
+     */
+    case ManagedDateSoldOut = 'managed_date_sold_out';
+
     public function label(): string
     {
         return __('enums.notification_type.'.$this->value);
@@ -170,7 +180,7 @@ enum NotificationType: string
      */
     public function opensManagement(): bool
     {
-        return $this->isForVenueStaff() || $this === self::VenueMonthlyReport;
+        return $this->isForVenueStaff() || $this === self::VenueMonthlyReport || $this === self::ManagedDateSoldOut;
     }
 
     /**
@@ -197,6 +207,7 @@ enum NotificationType: string
             self::DailyDigest => $preferences->dailyDigest,
             self::TonightNearby => $preferences->tonight,
             self::VenueMonthlyReport => $preferences->venueReport,
+            self::ManagedDateSoldOut => $preferences->managedSoldOut,
             self::CommentReply, self::CommentReaction => $preferences->comments,
             default => true,
         };
@@ -227,6 +238,7 @@ enum NotificationType: string
             self::DailyDigest => 'daily_digest',
             self::TonightNearby => 'tonight',
             self::VenueMonthlyReport => 'venue_report',
+            self::ManagedDateSoldOut => 'managed_sold_out',
             self::CommentReply, self::CommentReaction => 'comments',
             default => null,
         };

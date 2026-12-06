@@ -59,6 +59,13 @@ final readonly class NotificationPreferences
          */
         public bool $comments = true,
         public NotificationDelivery $delivery = NotificationDelivery::Auto,
+        /*
+         * Le date esaurite degli eventi che si gestiscono (D74): accese di
+         * default, come il rapporto mensile, perché riguardano il proprio
+         * lavoro; spegnibili, perché chi fa il tutto esaurito ogni sera non
+         * deve ricevere un avviso a sera.
+         */
+        public bool $managedSoldOut = true,
     ) {}
 
     /**
@@ -104,6 +111,7 @@ final readonly class NotificationPreferences
             tonightTime: self::time($stored['tonight_time'] ?? null, $defaults->tonightTime),
             comments: self::boolean($stored, 'comments', $defaults->comments),
             delivery: NotificationDelivery::tryFrom(is_string($stored['delivery'] ?? null) ? $stored['delivery'] : '') ?? $defaults->delivery,
+            managedSoldOut: self::boolean($stored, 'managed_sold_out', $defaults->managedSoldOut),
         );
     }
 
@@ -131,6 +139,7 @@ final readonly class NotificationPreferences
             tonightTime: self::time($changes['tonight_time'] ?? null, $this->tonightTime),
             comments: self::boolean($changes, 'comments', $this->comments),
             delivery: NotificationDelivery::tryFrom(is_string($changes['delivery'] ?? null) ? $changes['delivery'] : '') ?? $this->delivery,
+            managedSoldOut: self::boolean($changes, 'managed_sold_out', $this->managedSoldOut),
         );
     }
 
@@ -151,6 +160,7 @@ final readonly class NotificationPreferences
             'tonight_time' => $this->tonightTime,
             'comments' => $this->comments,
             'delivery' => $this->delivery->value,
+            'managed_sold_out' => $this->managedSoldOut,
         ];
     }
 
@@ -162,7 +172,7 @@ final readonly class NotificationPreferences
      */
     public static function keys(): array
     {
-        return ['reminders', 'reminder_hours', 'sold_out', 'venue_digest', 'daily_digest', 'tonight', 'tonight_days', 'tonight_time', 'venue_report', 'comments', 'delivery'];
+        return ['reminders', 'reminder_hours', 'sold_out', 'venue_digest', 'daily_digest', 'tonight', 'tonight_days', 'tonight_time', 'venue_report', 'comments', 'delivery', 'managed_sold_out'];
     }
 
     /** @return list<int> */

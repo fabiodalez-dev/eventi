@@ -49,6 +49,8 @@
     <string name="follow_none">Niente notifiche, lo guardo io</string>
     <string name="last_hours">Nelle prossime ore</string>
     <string name="known_remaining">Posti residui dichiarati: %1$d</string>
+    <!-- D74: la data esaurita sulle card, anche quando a esaurirla sono i posti finiti. -->
+    <string name="event_card_sold_out">Esaurito</string>
     <string name="declared_costs">Costi dichiarati per persona</string>
     <string name="declared_total">Totale delle voci dichiarate: %1$s</string>
     <string name="declared_partial">Totale parziale: alcune voci non sono dichiarate.</string>

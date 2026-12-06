@@ -8,6 +8,7 @@ use App\Enums\TicketTierStatus;
 use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\TicketTier;
+use App\Services\Notifications\NotificationScheduler;
 use App\Services\Ticketing\AvailabilityAlerts;
 use App\Support\TicketTiers;
 
@@ -39,6 +40,18 @@ final class TicketTierObserver
 
         /* Una fascia che smette di essere esaurita può riaprire la vendita:
            chi aveva chiesto l'avviso lo riceve. */
+        /* L'ultima fascia esaurita esaurisce la data (D74): `announceSoldOut`
+           controlla da sé che lo siano tutte. */
+        if ($tier->status === TicketTierStatus::SoldOut && ($tier->wasRecentlyCreated || $tier->wasChanged('status'))) {
+            $scheduler = app(NotificationScheduler::class);
+            $dates = $tier->occurrence_id !== null
+                ? EventOccurrence::query()->whereKey($tier->occurrence_id)->get()
+                : EventOccurrence::query()->where('event_id', $tier->event_id)->where('starts_at', '>', now())->get();
+            foreach ($dates as $date) {
+                $scheduler->announceSoldOut($date);
+            }
+        }
+
         if ($tier->wasChanged('status') && $tier->getOriginal('status') === TicketTierStatus::SoldOut) {
             $alerts = app(AvailabilityAlerts::class);
             $dates = $tier->occurrence_id !== null

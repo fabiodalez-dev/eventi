@@ -143,13 +143,14 @@ internal sealed interface ManagementDestination {
                 "/$NOTICE_ME/$NOTICE_APPLICATIONS" -> return Registration(RegistrationForm.Applications)
                 "/$NOTICE_ME/$NOTICE_INVITATIONS" -> return Invitations
             }
-            val match = Regex("^/(venue|organizer)/([1-9][0-9]{0,17})/(event|comments|home|sponsorships|sponsorship_stats|statistics)(?:/([1-9][0-9]{0,17}))?$").matchEntire(uri.path.orEmpty()) ?: return null
+            val match = Regex("^/(venue|organizer)/([1-9][0-9]{0,17})/(event|comments|dates|home|sponsorships|sponsorship_stats|statistics)(?:/([1-9][0-9]{0,17}))?$").matchEntire(uri.path.orEmpty()) ?: return null
             val kind = if (match.groupValues[1] == "venue") SubjectKind.Venue else SubjectKind.Organizer
             val subject = SubjectRef(kind, id = match.groupValues[2].toLongOrNull() ?: return null)
             val id = match.groupValues[4].takeIf(String::isNotEmpty)?.toLongOrNull()
             val page = when (match.groupValues[3]) {
                 NOTICE_EVENT -> PanelPage.Event(id = id ?: return null)
                 NOTICE_COMMENTS -> PanelPage.Comments(id ?: return null)
+                NOTICE_DATES -> PanelPage.EventDates(id ?: return null)
                 NOTICE_SPONSORSHIPS -> if (id != null) PanelPage.Sponsorships else return null
                 NOTICE_SPONSORSHIP_STATS -> PanelPage.CampaignAnalytics(id ?: return null)
                 NOTICE_STATISTICS -> if (id == null) PanelPage.Statistics else return null
@@ -181,6 +182,8 @@ internal sealed interface PanelPage {
     data class Event(val id: Long? = null, val slug: String? = null, val edit: Boolean = false) : PanelPage
     /** I commenti di un evento da moderare (avviso di nuovo commento). */
     data class Comments(val eventId: Long) : PanelPage
+    /** Le date di un evento (avviso della data esaurita, D74). */
+    data class EventDates(val eventId: Long) : PanelPage
     data object Profile : PanelPage
     data object Collaborators : PanelPage
     data object MyAccess : PanelPage

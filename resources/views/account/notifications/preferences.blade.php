@@ -74,6 +74,12 @@
                             <span>{{ __('account.profile.venue_report') }}</span>
                         </label>
                     @endif
+                    @if ($managesEvents)
+                        <label class="flex min-h-12 items-start gap-3 py-1.5 text-ink">
+                            <input type="checkbox" name="managed_sold_out" value="1" class="{{ $checkbox }}" @checked($preferences->managedSoldOut)>
+                            <span>{{ __('account.profile.managed_sold_out') }}</span>
+                        </label>
+                    @endif
                 </div>
                 <x-field name="daily_digest_time" type="time" :label="__('notifications.preferences.daily_digest_time')" :value="$user->daily_digest_time" />
             </x-card>

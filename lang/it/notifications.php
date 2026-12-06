@@ -25,6 +25,7 @@ return [
         'open_venue' => 'Apri la scheda del locale',
         'open_search' => 'Vedi tutte le date',
         'open_saved' => 'Apri i tuoi salvati',
+        'open_dates' => 'Apri le date dell’evento',
     ],
 
     'saved_weekly' => [
@@ -124,6 +125,24 @@ return [
         'heading' => ':title ha esaurito i biglietti',
         'line' => 'La data del :when risulta esaurita.',
         'why' => 'Ricevi questo avviso perché hai salvato questa data.',
+    ],
+
+    /* La campanella dei pannelli `/gestione` e `/organizza` (D74). */
+    'panel_bell' => [
+        'open' => 'Apri',
+    ],
+
+    /* A chi gestisce il locale o l'organizzazione dell'evento (D74). */
+    'managed_sold_out' => [
+        'subject' => 'Tutto esaurito: :title',
+        'heading' => 'Tutto esaurito per :title',
+        'line' => 'La data del :when è esaurita.',
+        'cause' => [
+            'manual' => 'È stata segnata come esaurita.',
+            'capacity' => 'Sono finiti i posti disponibili.',
+            'tiers' => 'Tutte le fasce di biglietti sono esaurite.',
+        ],
+        'why' => 'Ricevi questo avviso perché gestisci questo evento; puoi spegnerlo dalle preferenze delle notifiche.',
     ],
 
     'venue_digest' => [

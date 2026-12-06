@@ -19,8 +19,10 @@ use App\Queries\EventOccurrenceQuery;
 use App\Queries\VenueDashboardQuery;
 use App\Services\Analytics\ManagementAnalytics;
 use App\Services\Analytics\OccurrenceAnalytics;
+use App\Support\Capacity;
 use App\Support\Management\ManagementSubject;
 use App\Support\RecurrenceRule;
+use App\Support\SoldOut;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
@@ -125,6 +127,8 @@ final class EventDates
             'highlight' => $date->highlight,
             'capacity' => $date->capacity,
             'capacity_left' => $date->capacity_left,
+            /* Esaurita anche per i posti finiti (D74): l'app lo scrive accanto allo stato. */
+            'sold_out' => SoldOut::shown($date, Capacity::for($date)),
             'venue' => $date->venue === null ? null : ['id' => (int) $date->venue->getKey(), 'name' => $date->venue->name],
             'place' => $date->locationLabel(),
             'lineup' => $date->lineups->map(fn (Lineup $artist): array => [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Filament\Shared\ManagementBell;
 use App\Filament\Support\PanelNavigation;
 use App\Filament\Venue\Pages\Dashboard;
 use App\Http\Middleware\AuthenticatePanel;
@@ -71,6 +72,13 @@ class VenuePanelProvider extends PanelProvider
             ->themeSwitcher(false)
             ->renderHook(PanelsRenderHook::HEAD_START, fn () => view('filament.partials.theme-bootstrap'))
             ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.partials.topbar-actions'))
+            /*
+             * La campanella degli avvisi a chi gestisce (D74): gli stessi
+             * dell'area «Notifiche» dell'app, di questo soggetto. Non pigra:
+             * il soggetto si legge al montaggio, quando la pagina del
+             * pannello conosce ancora il tenant.
+             */
+            ->databaseNotifications(livewireComponent: ManagementBell::class, isLazy: false)
             ->font('Manrope Variable', provider: LocalFontProvider::class)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->brandName(fn (): string => (string) config('app.name'))

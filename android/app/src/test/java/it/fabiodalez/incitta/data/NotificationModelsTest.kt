@@ -31,4 +31,17 @@ class NotificationModelsTest {
         val patch = json.parseToJsonElement(json.encodeToString(manager)).jsonObject
         assertEquals("false", patch.getValue("venue_report").jsonPrimitive.content)
     }
+
+    /* D74: le date esaurite degli eventi gestiti hanno il loro interruttore, solo per chi gestisce. */
+    @Test fun theManagedSoldOutToggleFollowsTheServer() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val manager = json.decodeFromString<NotificationPreferences>("""{"managed_sold_out":false,"managed_sold_out_available":true}""")
+        assertTrue(manager.managedSoldOutAvailable)
+        assertFalse(manager.managedSoldOut)
+        val old = json.decodeFromString<NotificationPreferences>("{}")
+        assertFalse(old.managedSoldOutAvailable)
+        assertTrue(old.managedSoldOut)
+        val patch = json.parseToJsonElement(json.encodeToString(manager.copy(managedSoldOut = true))).jsonObject
+        assertEquals("true", patch.getValue("managed_sold_out").jsonPrimitive.content)
+    }
 }

@@ -124,6 +124,11 @@ final class EventOccurrenceObserver
         $scheduler = app(NotificationScheduler::class);
         if ($occurrence->wasChanged(['capacity', 'capacity_left', 'booking_capacity'])) {
             $scheduler->announceAlmostFull($occurrence);
+            /* Zero posti rimasti scritti a mano, o una capienza ridotta sotto
+               le prenotazioni: la data è esaurita anche senza lo stato (D74). */
+            if (! $occurrence->wasChanged('status')) {
+                $scheduler->announceSoldOut($occurrence);
+            }
         }
         if ($occurrence->wasChanged('venue_id') && ! $occurrence->wasChanged(['starts_at', 'status'])) {
             $scheduler->announceMove($occurrence, $this->previousStart($occurrence));

@@ -191,6 +191,8 @@ private fun DateCard(
             Text(dateRange(date, zone), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 StatusBadge(date.status.label)
+                /* La data dell'avviso «Tutto esaurito» (D74), quando a esaurirla sono i posti. */
+                if (date.soldOutAny && !date.soldOut) StatusBadge(stringResource(R.string.management_dates_sold_out_badge))
                 if (date.past) StatusBadge(stringResource(R.string.management_dates_past_badge))
                 if (date.series) StatusBadge(stringResource(R.string.management_dates_series_badge))
                 date.highlight?.takeIf { it.isNotBlank() }?.let { StatusBadge(it) }

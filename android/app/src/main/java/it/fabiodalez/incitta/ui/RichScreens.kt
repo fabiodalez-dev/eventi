@@ -102,6 +102,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.compose.AsyncImage
 import it.fabiodalez.incitta.AppUiState
 import it.fabiodalez.incitta.data.EventDetail
+import it.fabiodalez.incitta.data.isSoldOut
 import it.fabiodalez.incitta.data.EventFilter
 import it.fabiodalez.incitta.data.MapMarker
 import it.fabiodalez.incitta.data.Occurrence
@@ -485,11 +486,13 @@ private fun OccurrenceDateBlock(detail: EventDetail, occurrence: Occurrence, sav
     )
     // Prima quando (data e ora), poi dove.
     Text(timeRange(occurrence), color = Acid, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-    occurrenceStatusLabel(occurrence.status)?.let { Text(it, color = Acid, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
+    /* Esaurita anche quando lo dicono i posti finiti e non lo stato (D74). */
+    (occurrenceStatusLabel(occurrence.status) ?: occurrenceStatusLabel("sold_out").takeIf { occurrence.isSoldOut })
+        ?.let { Text(it, color = Acid, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
     occurrence.placeName()?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 4.dp)) }
     occurrence.statusNote?.let { Text(it, color = Muted, modifier = Modifier.padding(top = 6.dp)) }
     Text(priceText(occurrence.price), color = Acid, modifier = Modifier.padding(top = 6.dp))
-    occurrence.capacityLeft?.let { remaining -> Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.known_remaining, remaining), color = Muted, modifier = Modifier.padding(top = 4.dp)) }
+    occurrence.capacityLeft?.takeUnless { occurrence.isSoldOut }?.let { remaining -> Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.known_remaining, remaining), color = Muted, modifier = Modifier.padding(top = 4.dp)) }
     if (occurrence.contentDetails != null) {
         var showPractical by remember(occurrence.occurrenceId) { mutableStateOf(detail.occurrences.size == 1) }
         TextButton(onClick = { showPractical = !showPractical }, contentPadding = PaddingValues(0.dp), modifier = Modifier.padding(top = 6.dp)) {
