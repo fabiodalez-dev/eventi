@@ -1,6 +1,6 @@
 # inCittà — Funzionalità della piattaforma
 
-*Panoramica per ruoli e opportunità commerciali. Aggiornata al 4 dicembre 2026.*
+*Panoramica per ruoli e opportunità commerciali. Aggiornata al 6 dicembre 2026.*
 
 <!--
 COME SI AGGIORNA QUESTO FILE
@@ -98,6 +98,7 @@ Promuove la propria attività, mantiene aggiornato il programma e misura l’int
 - **Importazione da Facebook** — Incolla il collegamento a un evento pubblico accessibile e verifica i dati recuperati.
 - **Importazione da calendario ICS** — Importa un calendario, controlla l’anteprima e seleziona i contenuti da acquisire.
 - **Programmazione ricorrente** — Crea serie di date per appuntamenti periodici senza reinserire ogni evento.
+- **Avviso di tutto esaurito** — Quando una data di un proprio evento va esaurita (segnata a mano, posti prenotabili finiti o biglietti terminati) arriva un avviso, una sola volta per data, per email o push, nella campanella del pannello e nelle notifiche dell'app, con il collegamento alle date dell'evento; si spegne dalle preferenze delle notifiche. *Sito e app.*
 - **Gestione delle singole date** — Modifica orari e dettagli delle occorrenze, compresi rinvii e annullamenti.
 - **Bozze e anteprima** — Prepara l’evento e controlla come apparirà prima di inviarlo alla pubblicazione.
 - **Pubblicazione controllata** — Invia alla redazione oppure pubblica secondo le autorizzazioni assegnate al locale.
@@ -198,6 +199,7 @@ Gestisce la propria identità e gli eventi di competenza, anche quando si svolgo
 - **Recensioni e risposta pubblica** — Riceve recensioni moderate e può rispondere. *Risposta dal pannello web.*
 - **Moderazione dei commenti sui propri eventi** — Come per i locali. *Solo web.*
 - **Strumenti delle date** — Avviso «stessa sera in zona», domande a chi prenota, messaggi ai prenotati, prenotazioni al banco, lista stampabile e personale di ingresso su invito, come per i locali.
+- **Avviso di tutto esaurito** — Come per i locali: quando una data di un evento dell'organizzazione va esaurita (segnata a mano, posti prenotabili finiti o biglietti terminati) arriva un avviso, una sola volta per data, per email o push, nella campanella del pannello e nelle notifiche dell'app, con il collegamento alle date dell'evento; si spegne dalle preferenze delle notifiche. *Sito e app.*
 - **Calendario ICS pubblico** — Iscrizione al calendario dell'organizzatore senza account. *Sito e app.*
 - **Pannello allineato ai locali** — Barra di scorciatoie e nome dell'organizzatore come titolo. *Solo web.*
 - **Pagine aperte nell'app** — I link alle pagine degli organizzatori si aprono direttamente nell'app. *Android.*
@@ -273,6 +275,7 @@ Scopre cosa fare, organizza il proprio calendario e riceve aggiornamenti sugli a
 - **Spinta della sera** — Una notifica nei giorni e all'orario scelti, con poche proposte vicine. *Sito e app.*
 - **Prossime ore** — Gli eventi che iniziano a breve, con i posti realmente disponibili. *Sito e app.*
 - **Avviso «quasi esaurito»** — Arriva quando restano pochi posti, se la capienza è nota. *Sito e app.*
+- **Date esaurite riconoscibili** — Card e scheda dicono «Esaurito» anche quando a finire sono i posti prenotabili o i biglietti, non solo quando il locale segna la data come esaurita; chi l'ha salvata riceve l'avviso anche in quei casi. *Sito e app.*
 - **Livelli di notifica per chi si segue** — Per ogni locale seguito: tutto, solo le novità o niente. *Sito e app.*
 - **Proposte con il loro motivo** — Ogni proposta spiega perché compare, con accesso al catalogo completo. *Sito e app.*
 - **Informazioni pratiche e costi della data** — Con filtri di budget sul costo totale. *Sito e app.*
@@ -363,3 +366,4 @@ Il valore della piattaforma deriva dall’incontro fra offerta locale, pubblico 
 - **26 novembre 2026 (redazione, terza ondata)** — L'area «Redazione» dell'app ha ora tutto il pannello `/admin`: il social della redazione (studio della città, pacchetti, pubblicazione e programmazione su Facebook, Instagram e Telegram con la password, storico, impostazioni senza segreti, «Social di oggi»), il sistema (sorgenti di import con anteprima ed esecuzione, notifiche programmate, cron), la configurazione tecnica (testi delle email, prova della posta, newsletter, script di consenso in lettura, cookie, indirizzi cambiati, cache), il calendario della redazione, la campanella e le scorciatoie; gli indirizzi `/admin/…` aperti dall'app portano alle schermate native. Delle 166 funzioni del pannello 160 sono native; restano sul sito l'esportazione degli utenti, quella delle prove dei passaggi e il collegamento di Meta, e non sono nell'app l'impersonificazione e lo stato del sistema. Correzioni che valgono anche sul sito: una sorgente di import con credenziali non manda più le credenziali a un indirizzo cambiato, gli indirizzi con utente e password non si salvano, l'anteprima degli import ha tempi brevi e un tetto per tutto il sito, la prova della posta non mostra errori interni, le scritture di configurazione finiscono nel registro di sicurezza. App 1.32.0. *Sito e app.*
 - **2 dicembre 2026 (affidabilità)** — Nessuna funzione nuova per gli utenti: un rilascio fallito non lascia più il sito chiuso, lo stato del sistema mostra la quota dello spazio dell'account, i log e il registro attività non crescono più senza limite, salvare un evento non svuota più la cache della città, i link di accesso partono dopo la risposta. Nell'app «Proponi un evento» funziona di nuovo su Android 8–12, le richieste hanno tempi massimi e si annullano davvero, una sessione scaduta si chiude ovunque, i moduli di passaggi e community sopravvivono alla rotazione dello schermo. Il sito pubblico scarica meno JavaScript al primo caricamento e il testo secondario del tema chiaro raggiunge il contrasto AA. App 1.33.0. *Sito e app.*
 - **4 dicembre 2026 (pagine statiche e aggiornamenti)** — Le pagine pubbliche più viste possono essere servite ai visitatori anonimi come file pronti, senza passare da PHP (interruttore spento finché non viene misurato in produzione). Nell'app il codice WhatsApp si riempie da solo solo se arriva davvero da WhatsApp o WhatsApp Business. Aggiornate le librerie di pagamento, scanner dei biglietti, notifiche e strumenti dell'app. App 1.34.0. *Sito e app.*
+- **6 dicembre 2026 (tutto esaurito)** — Chi gestisce un locale o un'organizzazione riceve un avviso quando una data di un suo evento va esaurita, che sia segnata a mano, riempita dalle prenotazioni o dalla lista d'attesa, o con tutte le fasce di biglietti terminate: una sola volta per data, con l'interruttore «Date esaurite degli eventi che gestisco» nelle preferenze. L'avviso arriva per email o push, nella nuova campanella dei pannelli `/gestione` e `/organizza` (gli stessi avvisi dell'area «Notifiche» dell'app, letti o da leggere in tutti e due i posti) e nell'app, dove apre le date dell'evento. Il pubblico legge «Esaurito» sulle card e nella scheda anche quando sono finiti i posti, sul sito e nell'app, e chi ha salvato la data ne riceve l'avviso. App 1.36.0. *Sito e app.*
