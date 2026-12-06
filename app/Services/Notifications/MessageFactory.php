@@ -12,7 +12,6 @@ use App\Enums\NotificationSkipReason;
 use App\Enums\NotificationType;
 use App\Enums\OccurrenceStatus;
 use App\Filament\Organizer\Resources\Events\EventResource;
-use App\Filament\Venue\Resources\Events\EventResource as VenueEventResource;
 use App\Models\City;
 use App\Models\Event;
 use App\Models\EventComment;
@@ -383,7 +382,8 @@ final readonly class MessageFactory
             ], static fn (string $line): bool => $line !== '')),
             actionLabel: __('notifications.actions.open_dates'),
             url: $subject instanceof Venue
-                ? VenueEventResource::getUrl('view', ['record' => $event], panel: 'venue', tenant: $subject)
+                /* Per nome di rotta e non con la risorsa del pannello: i servizi non dipendono da Filament (deptrac). */
+                ? route('filament.venue.resources.eventi.view', ['tenant' => $subject, 'record' => $event])
                 : EventResource::getUrl('view', ['record' => $event], panel: 'organizer', tenant: $subject),
             occurrenceId: (int) $occurrence->getKey(),
             eventId: (int) $event->getKey(),
