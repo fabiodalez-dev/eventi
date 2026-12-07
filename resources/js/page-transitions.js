@@ -5,15 +5,18 @@ const publicPage = value => {
     return url.origin === location.origin && /^\/(?:$|eventi(?:\/|$)|locali(?:\/|$)|mappa(?:\/|$)|cerca(?:\/|$)|categorie(?:\/|$))/.test(url.pathname);
 };
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-// Saltare una transizione rifiuta le sue promesse: senza un `catch` ogni
-// navigazione verso o da una pagina non pubblica lascia in console
-// «Transition was skipped».
+// Una transizione saltata rifiuta le sue promesse, e senza un `catch` resta un
+// errore in console. Succede quando la saltiamo noi («Transition was skipped»)
+// e quando la interrompe il browser («Transition was aborted»), quindi vale
+// per tutte: la navigazione riesce comunque, manca solo l'animazione.
+const quiet = transition => {
+    for (const promise of [transition?.ready, transition?.finished, transition?.updateCallbackDone]) promise?.catch(() => {});
+};
 const skip = transition => {
-    if (!transition) return;
-    for (const promise of [transition.ready, transition.finished, transition.updateCallbackDone]) promise?.catch(() => {});
-    transition.skipTransition();
+    transition?.skipTransition();
 };
 window.addEventListener('pageswap', event => {
+    quiet(event.viewTransition);
     if (!event.viewTransition || reduced()) { skip(event.viewTransition); return; }
     const destination = event.activation?.entry?.url;
     if (!publicPage(location.href) || !publicPage(destination)) { skip(event.viewTransition); return; }
@@ -25,6 +28,7 @@ window.addEventListener('pageswap', event => {
     event.viewTransition.finished.finally(() => photo.style.removeProperty('view-transition-name')).catch(() => {});
 });
 window.addEventListener('pagereveal', event => {
+    quiet(event.viewTransition);
     if (!event.viewTransition || reduced()) { skip(event.viewTransition); return; }
     if (!publicPage(location.href) || !publicPage(window.navigation?.activation?.from?.url)) { skip(event.viewTransition); return; }
     const photo = document.querySelector('.event-detail-hero .event-poster-frame');

@@ -8,7 +8,7 @@ test di integrazione e consumato dall'app Android in `android/` contro dati real
 | Voce | Valore |
 |---|---|
 | Base | `/api/v1` |
-| Documentazione | `/docs/api` (Scramble) · JSON versionato in `docs/openapi.json` (rigenerato il 6/12/2026 con `php -d memory_limit=2G artisan scramble:export --path=docs/openapi.json`) — OpenAPI **3.1.2**, **627 operazioni** |
+| Documentazione | `/docs/api` (Scramble) · JSON versionato in `docs/openapi.json` (rigenerato il 7/12/2026 con `php -d memory_limit=2G artisan scramble:export --path=docs/openapi.json`) — OpenAPI **3.1.2**, **633 operazioni** |
 | Autenticazione | Bearer token (Sanctum) per `/me`, `auth/logout` e scritture ticketing; policy aggiuntive per il locale |
 | Formato risposte | `{data, meta{next_cursor, has_more}}` · errori `{error{code, message, fields}}` |
 | Paginazione | catalogo a cursore (`limit` 1–50); cursore illeggibile → **400**. Biglietti: `page`, 30 prenotazioni, `meta.next_page` nullable |
@@ -286,6 +286,17 @@ Tutte dietro `auth:sanctum` salvo dove indicato; stessi limitatori del sito.
 - Calendari pubblici senza token, `text/calendar`, cache di quindici minuti: `/locali/{slug}/calendario.ics`, `/organizzatori/{slug}/calendario.ics`, `/eventi/categoria/{slug}/calendario.ics`; programma settimanale `/locali/{slug}/programma.pdf?settimana=YYYY-MM-DD`.
 - Le schede evento riportano i co-organizzatori (`organizers`), le foto (`gallery`) e il video (`video`, solo descrizione: `provider`, `embed_url`, `watch_url`). La scheda del locale (`GET /v1/venues/{slug}`, non le liste) riporta `notice`: `{kind, body, until}` dell'avviso in vista oggi, oppure `null`.
 - L'app Android 1.19.0 usa tutte queste aggiunte: galleria, video e co-organizzatori nella scheda evento, raccolte con i link `/raccolte/{token}`, ricerche salvate, assenze nei biglietti, messaggio ai prenotati e prenotazione dal banco, controllo ingressi senza rete con il manifest e `scanned_at`, avviso e calendario ICS nella scheda del locale. Il dettaglio è in [MOBILE-APP-SPEC.md](MOBILE-APP-SPEC.md).
+
+## Sondaggi fra amici (D75, 7 dicembre 2026)
+
+Sotto `/v1/community`, con `auth:sanctum` e email confermata (401 e 403), gli stessi limitatori del sito e le stesse regole (`App\Services\Community\EventPolls`). Il codice di 32 caratteri è l'unica chiave: non esiste un elenco.
+
+- `POST /polls` con `dates` (da 2 a 5 id di date future dello stesso evento), `note` (facoltativa, 300 caratteri), `closes_at` (`YYYY-MM-DD`, da oggi a 14 giorni): 201, accetta `Idempotency-Key`. Il sondaggio si chiude alla fine di quel giorno nel fuso della città.
+- `GET /polls/{token}`: 404 con un codice inventato o se l'evento è stato cancellato.
+- `PUT /polls/{token}/votes/{option}` mette il voto, `DELETE` lo toglie: ripetere la stessa richiesta non cambia niente. 409 a sondaggio chiuso o con la data ritirata, 422 su `error.fields.vote` oltre le dieci persone, 404 se l'opzione è di un altro sondaggio.
+- `DELETE /polls/{token}/votes`: esce dal sondaggio togliendo tutti i propri voti. `POST /polls/{token}/close`: lo chiude prima, solo chi l'ha proposto (403 agli altri).
+
+Ogni risposta è il sondaggio aggiornato: `token`, `url`, `note`, `closes_at`, `open`, `is_owner`, `participants`, `event{title, slug, venue, timezone, poster}`, `options[]{id, occurrence_id, starts_at, count, voters[], mine}` in ordine di preferenza. `voters` sono i nomi che le regole dei profili mostrano a chi guarda; di altre persone non escono id né email.
 
 ## Aggiunte del 23 ottobre 2026 (D61)
 

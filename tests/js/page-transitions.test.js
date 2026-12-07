@@ -34,3 +34,29 @@ test('animates public navigation while leaving forms and reduced motion immediat
         }
     }
 });
+
+test('a transition the browser aborts leaves no unhandled rejection', async () => {
+    const unhandled = [];
+    const listen = reason => unhandled.push(reason.message);
+    process.on('unhandledRejection', listen);
+    for (const direction of ['pageswap', 'pagereveal']) {
+        const listeners = {};
+        vm.runInNewContext(source, {
+            URL, location: new URL('/locali/circolo', 'https://example.test'),
+            matchMedia: () => ({ matches: false }),
+            window: {
+                addEventListener: (name, callback) => { listeners[name] = callback; },
+                navigation: { activation: { from: { url: 'https://example.test/locali/circolo' } } },
+            },
+            document: { querySelectorAll: () => [], querySelector: () => null },
+        });
+        const aborted = () => Promise.reject(new Error(`${direction} aborted`));
+        listeners[direction]({
+            activation: { entry: { url: 'https://example.test/locali/circolo' } },
+            viewTransition: { ready: aborted(), finished: aborted(), updateCallbackDone: aborted(), skipTransition: () => assert.fail('skipped') },
+        });
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+    process.off('unhandledRejection', listen);
+    assert.deepEqual(unhandled, []);
+});

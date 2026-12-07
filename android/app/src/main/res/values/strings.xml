@@ -230,6 +230,44 @@
     <string name="collections_note">Nota: %1$s</string>
     <string name="collections_untitled">Evento senza titolo</string>
     <string name="collections_open_profile">Le mie raccolte</string>
+    <!-- D75: sondaggi fra amici -->
+    <string name="polls_label">Sondaggio fra amici</string>
+    <string name="polls_title">Quando andiamo a %1$s?</string>
+    <string name="polls_lead">Segna le date che ti vanno bene. Puoi sceglierne più di una.</string>
+    <string name="polls_open_until">Aperto fino al %1$s</string>
+    <string name="polls_closed">Sondaggio chiuso</string>
+    <string name="polls_note_quote">«%1$s»</string>
+    <string name="polls_open_event">Vedi l’evento</string>
+    <plurals name="polls_participants">
+        <item quantity="one">Ha risposto %1$d persona</item>
+        <item quantity="other">Hanno risposto %1$d persone</item>
+    </plurals>
+    <string name="polls_vote">Mi va bene</string>
+    <string name="polls_voted">✓ Ti va bene</string>
+    <string name="polls_vote_label">Mi va bene %1$s</string>
+    <string name="polls_voted_label">Togli il tuo voto a %1$s</string>
+    <string name="polls_favourite">La data più votata</string>
+    <string name="polls_nobody">Ancora nessuno</string>
+    <string name="polls_refresh">Aggiorna i voti</string>
+    <string name="polls_share">Manda questo link a chi vuoi invitare</string>
+    <string name="polls_share_chooser">Condividi il sondaggio</string>
+    <string name="polls_copied">Link copiato.</string>
+    <string name="polls_leave">Esci dal sondaggio</string>
+    <string name="polls_left">Hai lasciato il sondaggio: i tuoi voti non ci sono più.</string>
+    <string name="polls_close">Chiudi adesso</string>
+    <string name="polls_close_title">Chiudere il sondaggio?</string>
+    <string name="polls_close_body">Nessuno potrà più votare. L’esito resta visibile a chi ha il link. Non si può riaprire.</string>
+    <string name="polls_close_confirm">Chiudi il sondaggio</string>
+    <string name="polls_closed_done">Hai chiuso il sondaggio.</string>
+    <string name="polls_missing">Questo sondaggio non esiste oppure il suo evento è stato tolto.</string>
+    <string name="polls_login_body">Accedi per vedere le date proposte e votare. Dopo l’accesso ritrovi questo sondaggio.</string>
+    <string name="polls_verify_body">Conferma il tuo indirizzo email per proporre le date e votare.</string>
+    <string name="polls_create">Proponi le date agli amici</string>
+    <string name="polls_create_hint">Scegli da %1$d a %2$d date, poi manda il link a chi vuoi. Votano con il loro account.</string>
+    <string name="polls_create_login">Accedi per proporre le date ai tuoi amici.</string>
+    <string name="polls_note">Due parole per chi riceve il link (facoltative)</string>
+    <string name="polls_closes_at">Si chiude il</string>
+    <string name="polls_submit">Crea il sondaggio</string>
     <!-- D60: ricerche salvate -->
     <string name="saved_search_button">Avvisami per nuovi eventi come questi</string>
     <string name="saved_search_help">Ti avviso quando escono eventi nuovi con questi filtri. Le ricerche salvate si gestiscono in Profilo › Notifiche e newsletter.</string>

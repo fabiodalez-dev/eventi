@@ -411,7 +411,7 @@ private fun collectionDate(value: String): String = runCatching {
     OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault()).format(collectionDateFormatter).replaceFirstChar { it.uppercase() }
 }.getOrDefault(value.take(10))
 
-private fun copyLink(context: Context, label: String, link: String) {
+internal fun copyLink(context: Context, label: String, link: String) {
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText(label, link))
 }
 
