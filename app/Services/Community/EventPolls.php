@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Community;
 
 use App\Enums\ProfileVisibility;
+use App\Models\City;
 use App\Models\CommunityProfile;
+use App\Models\Event;
 use App\Models\EventOccurrence;
 use App\Models\EventPoll;
 use App\Models\EventPollOption;
@@ -57,7 +59,7 @@ final class EventPolls
             throw ValidationException::withMessages(['dates' => __('polls.errors.dates', ['min' => self::MIN_OPTIONS, 'max' => self::MAX_OPTIONS])]);
         }
 
-        if ($closesAt->isPast() || $closesAt->greaterThan(CarbonImmutable::now()->addDays(self::MAX_DAYS))) {
+        if ($closesAt->isPast() || $closesAt->greaterThan(CarbonImmutable::now($this->timezone($owner))->addDays(self::MAX_DAYS)->endOfDay())) {
             throw ValidationException::withMessages(['closes_at' => __('polls.errors.closes_at', ['giorni' => self::MAX_DAYS])]);
         }
 
@@ -85,22 +87,73 @@ final class EventPolls
     }
 
     /**
-     * Accende o spegne il voto di una persona su una data.
+     * Il momento in cui finisce il giorno scelto come scadenza.
+     *
+     * Il giorno è quello della città, non di UTC: «si chiude il 14» vuol dire
+     * fino alla mezzanotte del 14 sull'orologio di chi vota. Calcolato in UTC,
+     * il sondaggio restava aperto fino all'una o alle due del 15, e la pagina
+     * scriveva «aperto fino al 15» a chi aveva scelto il 14.
+     */
+    public function closingAt(User $owner, string $day): CarbonImmutable
+    {
+        $timezone = $this->timezone($owner);
+
+        return CarbonImmutable::parse($day, $timezone)->setTimezone($timezone)->endOfDay()->utc();
+    }
+
+    /**
+     * L'evento del sondaggio, o 404.
+     *
+     * Un evento si cancella in modo reversibile, quindi il sondaggio resta
+     * nel database senza niente da mostrare sopra le date.
+     */
+    public function eventOrFail(EventPoll $poll): Event
+    {
+        $event = $poll->event;
+        abort_unless($event instanceof Event, 404);
+
+        return $event;
+    }
+
+    /**
+     * Mette o toglie il voto, dicendo quale dei due: è la forma che usa l'app.
+     *
+     * Su una rete che cade la stessa richiesta può arrivare due volte, e un
+     * interruttore la seconda volta disferebbe la prima.
+     */
+    public function setVote(User $user, EventPoll $poll, EventPollOption $option, bool $wanted): void
+    {
+        $this->changeVote($user, $poll, $option, $wanted);
+    }
+
+    /** Accende o spegne il voto di una persona su una data: è il pulsante del sito. */
+    public function toggle(User $user, EventPoll $poll, EventPollOption $option): bool
+    {
+        return $this->changeVote($user, $poll, $option, null);
+    }
+
+    /**
+     * Cambia il voto e dice se adesso c'è; `$wanted` nullo vuol dire «il contrario di com'è».
      *
      * Il tetto ai partecipanti si verifica dentro la transazione e con il
      * conteggio riletto: due persone che entrano nello stesso istante non
      * devono poter diventare l'undicesima entrambe.
      */
-    public function toggle(User $user, EventPoll $poll, EventPollOption $option): bool
+    private function changeVote(User $user, EventPoll $poll, EventPollOption $option, ?bool $wanted): bool
     {
+        $this->eventOrFail($poll);
         abort_unless($option->event_poll_id === $poll->getKey(), 404);
 
-        return DB::transaction(function () use ($user, $poll, $option): bool {
+        return DB::transaction(function () use ($user, $poll, $option, $wanted): bool {
             $locked = EventPoll::query()->whereKey($poll->getKey())->lockForUpdate()->firstOrFail();
             abort_unless($locked->isOpen(), 409, __('polls.errors.closed'));
 
             $existing = EventPollVote::query()->where('event_poll_option_id', $option->getKey())
                 ->where('user_id', $user->getKey())->lockForUpdate()->first();
+
+            if (($existing !== null) === $wanted) {
+                return $wanted;
+            }
 
             if ($existing !== null) {
                 $existing->delete();
@@ -207,6 +260,16 @@ final class EventPolls
         return $visibile ? $profile->display_name : __('community.member');
     }
 
+    private function city(User $owner): ?City
+    {
+        return $owner->city ?? app(CurrentCity::class)->get();
+    }
+
+    private function timezone(User $owner): string
+    {
+        return $this->city($owner)->timezone ?? config()->string('app.timezone');
+    }
+
     /**
      * Le date che si possono mettere in un sondaggio: future, pubbliche e
      * visibili a chi propone. Filtrarle qui evita di costruire un sondaggio
@@ -217,7 +280,7 @@ final class EventPolls
      */
     private function selectable(User $owner, array $occurrenceIds): Collection
     {
-        $city = $owner->city ?? app(CurrentCity::class)->get();
+        $city = $this->city($owner);
 
         if ($city === null || $occurrenceIds === []) {
             return collect();

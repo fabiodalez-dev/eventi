@@ -9,7 +9,6 @@ use App\Http\Controllers\Controller;
 use App\Models\EventPoll;
 use App\Models\EventPollOption;
 use App\Services\Community\EventPolls;
-use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,15 +34,16 @@ final class PollController extends Controller
         ]);
 
         $poll = $this->polls->create($request->user(), array_map(intval(...), $data['dates']),
-            $data['note'] ?? null, CarbonImmutable::parse($data['closes_at'])->endOfDay());
+            $data['note'] ?? null, $this->polls->closingAt($request->user(), $data['closes_at']));
 
         return redirect()->route('polls.show', $poll->token);
     }
 
     public function show(Request $request, EventPoll $poll): View
     {
+        $event = $this->polls->eventOrFail($poll);
         $outcome = $this->polls->outcome($poll, $request->user());
-        $title = __('polls.title', ['evento' => $poll->event->title]);
+        $title = __('polls.title', ['evento' => $event->title]);
 
         return view('polls.show', ['poll' => $poll, 'outcome' => $outcome,
             'mine' => $poll->votes->where('user_id', $request->user()?->getKey())->pluck('event_poll_option_id')->all(),

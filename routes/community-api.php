@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\PollController;
 use App\Http\Controllers\Community\CommunityController;
 use App\Http\Controllers\Community\WhatsappController;
+use App\Http\Middleware\Api\IdempotentRequest;
 use App\Http\Middleware\Api\ResolveApiCity;
 use App\Http\Middleware\CommunityPrivacy;
 use Illuminate\Support\Facades\Route;
@@ -35,6 +37,13 @@ Route::prefix('v1/community')->middleware([CommunityPrivacy::class, ResolveApiCi
         Route::post('/saved/{occurrence}/attendance', [CommunityController::class, 'attendance'])->whereNumber('occurrence')->middleware('throttle:30,1,community-attendance');
         Route::post('/posts/{post}/comments', [CommunityController::class, 'comment'])->whereNumber('post')->middleware('throttle:10,1,community-comment');
         Route::delete('/comments/{comment}', [CommunityController::class, 'deleteComment'])->whereNumber('comment')->middleware('throttle:20,1,community-comment-delete');
+        /* I sondaggi fra amici vivono di link anche qui: nessun elenco, il codice è la chiave. */
+        Route::post('/polls', [PollController::class, 'store'])->middleware(['throttle:10,60,polls-create', IdempotentRequest::class])->name('community.api.polls.store');
+        Route::get('/polls/{poll:token}', [PollController::class, 'show'])->name('community.api.polls.show');
+        Route::put('/polls/{poll:token}/votes/{option}', [PollController::class, 'vote'])->whereNumber('option')->middleware('throttle:60,1,polls-vote')->name('community.api.polls.vote');
+        Route::delete('/polls/{poll:token}/votes/{option}', [PollController::class, 'unvote'])->whereNumber('option')->middleware('throttle:60,1,polls-vote')->name('community.api.polls.unvote');
+        Route::delete('/polls/{poll:token}/votes', [PollController::class, 'leave'])->middleware('throttle:60,1,polls-vote')->name('community.api.polls.leave');
+        Route::post('/polls/{poll:token}/close', [PollController::class, 'close'])->middleware('throttle:60,1,polls-vote')->name('community.api.polls.close');
         Route::post('/reports', [CommunityController::class, 'report'])->middleware('throttle:5,60,community-report');
     });
 });
