@@ -24,7 +24,9 @@ android {
     check(!playStore || !deviceTests) { "Play publishing cannot use instrumentation-test packaging" }
     testBuildType = if (deviceTests) "release" else "debug"
     namespace = "it.fabiodalez.incitta"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "it.fabiodalez.incitta"
