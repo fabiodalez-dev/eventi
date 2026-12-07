@@ -1,6 +1,6 @@
 # inCittà — Funzionalità della piattaforma
 
-*Panoramica per ruoli e opportunità commerciali. Aggiornata al 6 dicembre 2026.*
+*Panoramica per ruoli e opportunità commerciali. Aggiornata al 7 dicembre 2026.*
 
 <!--
 COME SI AGGIORNA QUESTO FILE
@@ -367,3 +367,4 @@ Il valore della piattaforma deriva dall’incontro fra offerta locale, pubblico 
 - **4 dicembre 2026 (pagine statiche e aggiornamenti)** — Le pagine pubbliche più viste possono essere servite ai visitatori anonimi come file pronti, senza passare da PHP (interruttore spento finché non viene misurato in produzione). Nell'app il codice WhatsApp si riempie da solo solo se arriva davvero da WhatsApp o WhatsApp Business. Aggiornate le librerie di pagamento, scanner dei biglietti, notifiche e strumenti dell'app. App 1.34.0. *Sito e app.*
 - **6 dicembre 2026 (tutto esaurito)** — Chi gestisce un locale o un'organizzazione riceve un avviso quando una data di un suo evento va esaurita, che sia segnata a mano, riempita dalle prenotazioni o dalla lista d'attesa, o con tutte le fasce di biglietti terminate: una sola volta per data, con l'interruttore «Date esaurite degli eventi che gestisco» nelle preferenze. L'avviso arriva per email o push, nella nuova campanella dei pannelli `/gestione` e `/organizza` (gli stessi avvisi dell'area «Notifiche» dell'app, letti o da leggere in tutti e due i posti) e nell'app, dove apre le date dell'evento. Il pubblico legge «Esaurito» sulle card e nella scheda anche quando sono finiti i posti, sul sito e nell'app, e chi ha salvato la data ne riceve l'avviso. App 1.36.0. *Sito e app.*
 - **7 dicembre 2026 (sondaggi nell'app)** — I sondaggi fra amici si creano, si votano e si chiudono anche nell'app: «Proponi le date agli amici» nella scheda di un evento con più date, con nota e giorno di chiusura, e il link ricevuto che apre il sondaggio nell'app invece che nel browser. Chi non ha ancora fatto l'accesso ritrova il sondaggio dopo essere entrato. Sul sito e nell'app il sondaggio si chiude alla fine del giorno scelto nell'ora della città (prima restava aperto una o due ore in più e mostrava il giorno dopo). App 1.37.0. *Sito e app.*
+- **7 dicembre 2026 (link del sito nell'app)** — Nessuna funzione nuova: un link del sito toccato con l'app già aperta si apre nella stessa schermata, anche se è quello con cui l'app era partita, e «indietro» riporta dove si stava lavorando, con il modulo a metà com'era.

@@ -22,6 +22,8 @@ accessibilità, indicazioni e tutti gli eventi prossimi e passati disponibili.
 Sono accettati deep link HTTPS per eventi, locali, mappa, calendario, categorie,
 tag e preset, oltre a `incitta://auth/magic?token=...`.
 
+La schermata principale è una sola (`singleTask`, D76): un link con l'app già aperta arriva a quella. La scheda, il sondaggio o la raccolta del link vanno davanti; gestione, redazione, community e passaggi aperti si mettono da parte con i loro moduli (`OpenAreas`, `LinkVisit`) e tornano con «indietro». Test: `LinkNavigationTest` (unitario), `MainActivityLinksTest` e `LinkOverManagementUiTest` (strumentati).
+
 ## Autenticazione e wishlist
 
 Il bearer è cifrato AES-GCM con una chiave non esportabile di Android Keystore.

@@ -114,6 +114,32 @@ fun InCittaApp(viewModel: MainViewModel) {
         var returnCarpool by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         var communityTotal by remember(state.session?.token) { androidx.compose.runtime.mutableIntStateOf(0) }
         val communityRevision by it.fabiodalez.incitta.data.CommunityUpdates.revision.collectAsStateWithLifecycle()
+        var tonightOpen by remember { mutableStateOf(false) }
+        /*
+         * Un link del sito arriva dove si stava lavorando: le aree aperte si
+         * mettono da parte e tornano con «indietro». `areaStates` conserva
+         * quello che c'era dentro (la pila e i moduli) finché sono da parte,
+         * e lo dimentica appena si chiudono davvero.
+         */
+        val areaStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        var parkedAreas by androidx.compose.runtime.saveable.rememberSaveable(state.session?.token, stateSaver = OpenAreas.Saver) { mutableStateOf<OpenAreas?>(null) }
+        var parkedDestination by remember(state.session?.token) { mutableStateOf<it.fabiodalez.incitta.data.management.ManagementDestination?>(null) }
+        var areaOpening by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+        fun openAreas() = OpenAreas(managementOpen, editorialOpen, collectionsOpen, tonightOpen, organizerSlug, communityRoute, carpoolRoute)
+        fun showAreas(areas: OpenAreas) {
+            managementOpen = areas.management; editorialOpen = areas.editorial; collectionsOpen = areas.collections; tonightOpen = areas.tonight
+            organizerSlug = areas.organizer; communityRoute = areas.community; carpoolRoute = areas.carpool
+        }
+        fun parkAreas() {
+            if (parkedAreas == null && openAreas().any) { parkedAreas = openAreas(); parkedDestination = managementDestination }
+            showAreas(OpenAreas()); managementDestination = null
+        }
+        fun returnToAreas() {
+            parkedAreas?.let { areas -> showAreas(areas); managementDestination = parkedDestination }
+            parkedAreas = null; parkedDestination = null
+        }
+        /* «Indietro» dalla community, dai passaggi o da un organizzatore aperti da un link sopra un'altra area. */
+        fun returnFromDestination() { if (state.linkVisit.phase != it.fabiodalez.incitta.LinkPhase.OVER) returnToAreas() }
         val appUri = androidx.compose.ui.platform.LocalUriHandler.current
         fun openDestination(url: String) {
             /* Q1: `/proponi-evento` è la schermata nativa, da ospiti e da collegati. */
@@ -158,7 +184,6 @@ fun InCittaApp(viewModel: MainViewModel) {
                 carpoolRoute = null; communityRoute = null
             }
         }
-        var tonightOpen by remember { mutableStateOf(false) }
         /*
          * «Proponi un evento» si apre sopra quello che c'è (la scheda di un
          * evento, la community…) e tornando indietro lo si ritrova. Se invece
@@ -189,6 +214,27 @@ fun InCittaApp(viewModel: MainViewModel) {
             tabSeen = state.tab
             tonightOpen = false; communityRoute = null; carpoolRoute = null
         }
+        var linkSeen by remember { mutableStateOf(state.linkVisit) }
+        LaunchedEffect(state.linkVisit) {
+            /* L'app chiusa dal sistema durante la visita: la scheda del link non c'è più, le aree sì. */
+            if (state.linkVisit.opening == 0 && parkedAreas != null && !openAreas().any) { returnToAreas(); return@LaunchedEffect }
+            if (linkSeen == state.linkVisit) return@LaunchedEffect
+            linkSeen = state.linkVisit
+            when (state.linkVisit.phase) {
+                it.fabiodalez.incitta.LinkPhase.OVER -> parkAreas()
+                it.fabiodalez.incitta.LinkPhase.RETURNED -> returnToAreas()
+                it.fabiodalez.incitta.LinkPhase.TAB -> { showAreas(OpenAreas()); managementDestination = null; parkedAreas = null; parkedDestination = null }
+                it.fabiodalez.incitta.LinkPhase.NONE -> Unit
+            }
+        }
+        /* Andati altrove senza «indietro» (la barra in basso): quello che era da parte non serve più, come quando si chiude un'area. */
+        LaunchedEffect(parkedAreas, openAreas(), state.linkVisit.phase) {
+            if (parkedAreas != null && !openAreas().any && state.linkVisit.phase != it.fabiodalez.incitta.LinkPhase.OVER) { parkedAreas = null; parkedDestination = null }
+            if (!managementOpen && parkedAreas?.management != true) areaStates.removeState(OpenAreas.MANAGEMENT)
+            if (!editorialOpen && parkedAreas?.editorial != true) areaStates.removeState(OpenAreas.EDITORIAL)
+            if (communityRoute == null && parkedAreas?.community == null) areaStates.removeState(OpenAreas.COMMUNITY)
+            if (carpoolRoute == null && parkedAreas?.carpool == null) areaStates.removeState(OpenAreas.CARPOOL)
+        }
         /* Un sondaggio appena aperto chiude ciò che gli starebbe davanti; alla rinascita dopo una rotazione no, perché non è un'apertura nuova. */
         var pollSeen by remember { mutableStateOf(state.poll?.opening) }
         LaunchedEffect(state.poll?.opening) {
@@ -200,7 +246,19 @@ fun InCittaApp(viewModel: MainViewModel) {
             }
         }
         LaunchedEffect(state.communityDestination) {
-            state.communityDestination?.let { tonightOpen = false; openDestination(it); viewModel.consumeCommunityDestination(it) }
+            state.communityDestination?.let { url ->
+                val base = it.fabiodalez.incitta.BuildConfig.API_BASE_URL
+                val community = it.fabiodalez.incitta.data.CommunityDestination.parse(url, base)
+                val staysInManagement = it.fabiodalez.incitta.data.management.ManagementDestination.parse(url, base) != null && community == null
+                val staysInEditorial = it.fabiodalez.incitta.data.editorial.EditorialDestination.parse(url, base) != null
+                /* Gestione e redazione coprono tutto il resto: un link che non è loro le mette da parte, e «indietro» le ritrova. */
+                if ((managementOpen && !staysInManagement) || (editorialOpen && !staysInEditorial && !staysInManagement)) parkAreas()
+                /* Lo stesso indirizzo di prima, dopo aver girato dentro la community o i passaggi: si riparte da lì. */
+                if (community != null && community.route == (if (community.area == "carpool") carpoolRoute else communityRoute)) areaOpening += 1
+                tonightOpen = false
+                openDestination(url)
+                viewModel.consumeCommunityDestination(url)
+            }
         }
         /* Q2: dopo l'accesso il modulo di registrazione torna nella gestione, con la bozza del telefono. */
         LaunchedEffect(state.applicationScope, state.session?.token) {
@@ -327,7 +385,7 @@ fun InCittaApp(viewModel: MainViewModel) {
 
         BackHandler(
             enabled = tonightOpen || organizerSlug != null || state.selected != null || state.selectedVenue != null || state.tab != AppTab.HOME,
-            onBack = { if (tonightOpen && state.selected == null && state.selectedVenue == null && state.bookingDate == null) tonightOpen = false else if (organizerSlug != null) organizerSlug = null else viewModel.goBack() },
+            onBack = { if (tonightOpen && state.selected == null && state.selectedVenue == null && state.bookingDate == null) tonightOpen = false else if (organizerSlug != null) { organizerSlug = null; returnFromDestination() } else viewModel.goBack() },
         )
 
         // Paint and reserve the system navigation area even when our tabs fade out.
@@ -418,13 +476,13 @@ fun InCittaApp(viewModel: MainViewModel) {
                         onBack = { managementOpen = false; managementDestination = null },
                     )
                 }
-                managementOpen -> androidx.compose.runtime.key(state.session?.token) { it.fabiodalez.incitta.ui.management.ManagementScreen(state.session, padding, destination = managementDestination) { managementOpen = false; managementDestination = null; viewModel.refreshProfile() } }
-                editorialOpen -> androidx.compose.runtime.key(state.session?.token) { it.fabiodalez.incitta.ui.editorial.EditorialScreen(state.session, padding, onOpenInApp = { url -> openDestination(url) }, destination = editorialDestination, onDestinationOpened = { editorialDestination = null }) { editorialOpen = false; editorialDestination = null; viewModel.refreshProfile() } }
-                carpoolRoute != null -> androidx.compose.runtime.key(state.session?.token) { CarpoolScreen(state.session, padding, carpoolRoute!!,
-                    onBack = { carpoolRoute = null },
+                managementOpen -> areaStates.SaveableStateProvider(OpenAreas.MANAGEMENT) { androidx.compose.runtime.key(state.session?.token) { it.fabiodalez.incitta.ui.management.ManagementScreen(state.session, padding, destination = managementDestination) { managementOpen = false; managementDestination = null; viewModel.refreshProfile() } } }
+                editorialOpen -> areaStates.SaveableStateProvider(OpenAreas.EDITORIAL) { androidx.compose.runtime.key(state.session?.token) { it.fabiodalez.incitta.ui.editorial.EditorialScreen(state.session, padding, onOpenInApp = { url -> openDestination(url) }, destination = editorialDestination, onDestinationOpened = { editorialDestination = null }) { editorialOpen = false; editorialDestination = null; returnFromDestination(); viewModel.refreshProfile() } } }
+                carpoolRoute != null -> areaStates.SaveableStateProvider(OpenAreas.CARPOOL) { androidx.compose.runtime.key(state.session?.token, areaOpening) { CarpoolScreen(state.session, padding, carpoolRoute!!,
+                    onBack = { carpoolRoute = null; returnFromDestination() },
                     onLogin = { path -> returnCarpool = path; carpoolRoute = null; viewModel.selectTab(AppTab.ACCOUNT) },
                     onVerify = { path -> returnCarpool = path; carpoolRoute = null; communityRoute = "whatsapp" },
-                    onDestination = ::openDestination) }
+                    onDestination = ::openDestination) } }
                 tonightOpen && selected == null && selectedVenue == null && state.bookingDate == null -> Box(Modifier.fillMaxSize().padding(padding)) {
                     tonightState.SaveableStateProvider("tonight-${state.session?.user?.id}") {
                     TonightWizard(state.session,
@@ -436,14 +494,14 @@ fun InCittaApp(viewModel: MainViewModel) {
                     OrganizerScreen(organizerSlug!!, state.session, state.savedIds,
                         onVerifyReviews = { organizerSlug = null; communityRoute = "whatsapp" },
                         onLogin = { organizerSlug = null; viewModel.selectTab(AppTab.ACCOUNT) },
-                        onBack = { organizerSlug = null }, onOrganizer = { organizerSlug = it }, onOpenManagement = ::openDestination,
+                        onBack = { organizerSlug = null; returnFromDestination() }, onOrganizer = { organizerSlug = it }, onOpenManagement = ::openDestination,
                         onOpen = { organizerSlug = null; viewModel.open(it) }, onSave = viewModel::toggleSaved)
                 }
                 state.bookingDate != null -> ReservationScreen(state, padding, viewModel::reserve, viewModel::goBack, onResendVerification = viewModel::resendEmailVerification, onEmailConfirmed = viewModel::emailConfirmed) { state.bookingDate?.let(viewModel::startReservation) }
-                communityRoute != null -> androidx.compose.runtime.key(state.session?.token) { CommunityScreen(state.session, padding, state.savedIds, communityRoute!!,
-                    onBack = { communityRoute = null }, onLogin = { communityRoute = null; viewModel.selectTab(AppTab.ACCOUNT) },
+                communityRoute != null -> areaStates.SaveableStateProvider(OpenAreas.COMMUNITY) { androidx.compose.runtime.key(state.session?.token, areaOpening) { CommunityScreen(state.session, padding, state.savedIds, communityRoute!!,
+                    onBack = { communityRoute = null; returnFromDestination() }, onLogin = { communityRoute = null; viewModel.selectTab(AppTab.ACCOUNT) },
                     onOpen = { communityRoute = null; viewModel.open(it) }, onSave = viewModel::toggleSaved, onDestination = ::openDestination,
-                    onProfileSaved = { viewModel.refreshProfile(); if(returnCarpool != null) { carpoolRoute = returnCarpool; returnCarpool = null; communityRoute = null } else if(selected != null) { communityRoute = null } }) }
+                    onProfileSaved = { viewModel.refreshProfile(); if(returnCarpool != null) { carpoolRoute = returnCarpool; returnCarpool = null; communityRoute = null } else if(selected != null) { communityRoute = null } }) } }
                 state.visiblePoll != null -> PollScreen(state.visiblePoll!!, state.session, padding,
                     onBack = viewModel::closePoll, onOpenEvent = viewModel::openPollEvent,
                     onLogin = { viewModel.loginForPoll(state.visiblePoll!!) }, onEmailConfirmed = viewModel::refreshProfile)

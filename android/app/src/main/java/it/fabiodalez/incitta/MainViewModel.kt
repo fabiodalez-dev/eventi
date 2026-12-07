@@ -135,6 +135,8 @@ data class AppUiState(
     val sharedCollectionToken: String? = null,
     /* Il sondaggio fra amici aperto da un link `/sondaggi/{token}` o appena creato. */
     val poll: it.fabiodalez.incitta.data.OpenPoll? = null,
+    /* Il link del sito arrivato da fuori con l'app già aperta: vedi `LinkVisit`. */
+    val linkVisit: LinkVisit = LinkVisit(),
 ) {
     /** Il sondaggio da mostrare: si nasconde mentre sopra c'è la scheda di un altro evento o di un locale, e torna con «indietro». */
     val visiblePoll: String? get() = poll?.takeIf { open -> open.under == it.fabiodalez.incitta.data.detailUnder(selected, selectedVenue) }?.token
@@ -193,15 +195,25 @@ class MainViewModel internal constructor(
     )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
     fun openCommunityDestination(url: String) {
-        _state.value = _state.value.copy(communityDestination = url)
+        /* La prenotazione sta sopra la community: lasciata aperta coprirebbe quello che il link ha chiesto. */
+        _state.value = _state.value.copy(communityDestination = url, bookingDate = null, bookingAvailability = null)
     }
-    fun openSharedCollection(token: String) {
-        if (it.fabiodalez.incitta.data.CollectionsRoutes.validToken(token)) _state.value = _state.value.copy(sharedCollectionToken = token)
+    fun openSharedCollection(token: String, fromLink: Boolean = false) {
+        if (!it.fabiodalez.incitta.data.CollectionsRoutes.validToken(token)) return
+        if (!fromLink) { _state.value = _state.value.copy(sharedCollectionToken = token); return }
+        /* La raccolta si disegna sotto le schede: da un link le schede si chiudono, o resterebbe nascosta. */
+        detailJob?.cancel()
+        detailHistory.clear()
+        _state.value = _state.value.copy(
+            sharedCollectionToken = token, selected = null, selectedVenue = null, poll = null,
+            bookingDate = null, bookingAvailability = null, submissionOpen = false, isLoading = false,
+            linkVisit = _state.value.linkVisit.over(LinkScreen.COLLECTION, 0),
+        )
     }
     fun closeSharedCollection() {
-        _state.value = _state.value.copy(sharedCollectionToken = null)
+        _state.value = _state.value.let { it.copy(sharedCollectionToken = null, linkVisit = it.linkVisit.closed(LinkScreen.COLLECTION)) }
     }
-    fun openPoll(token: String) {
+    fun openPoll(token: String, fromLink: Boolean = false) {
         if (!it.fabiodalez.incitta.data.PollsRoutes.validToken(token)) return
         // Una scheda che stava ancora arrivando si metterebbe sopra il sondaggio appena chiesto.
         detailJob?.cancel()
@@ -209,10 +221,20 @@ class MainViewModel internal constructor(
         _state.value = current.copy(
             poll = it.fabiodalez.incitta.data.OpenPoll(token, it.fabiodalez.incitta.data.detailUnder(current.selected, current.selectedVenue), (current.poll?.opening ?: 0) + 1),
             bookingDate = null, bookingAvailability = null, submissionOpen = false, isLoading = false,
+            linkVisit = if (fromLink) current.linkVisit.joined(LinkScreen.POLL, detailHistory.size) else current.linkVisit,
         )
     }
     fun closePoll() {
-        _state.value = _state.value.copy(poll = null)
+        _state.value = _state.value.let { it.copy(poll = null, linkVisit = it.linkVisit.closed(LinkScreen.POLL)) }
+    }
+    /** Un link del sito che porta a una scheda dell'app (mappa, biglietti, una categoria…): quello che c'era sopra si chiude, come toccando la barra in basso. */
+    fun openTabLink(open: () -> Unit) {
+        detailJob?.cancel()
+        _state.value = _state.value.copy(
+            poll = null, sharedCollectionToken = null, bookingDate = null, bookingAvailability = null, submissionOpen = false, isLoading = false,
+        )
+        open()
+        _state.value = _state.value.let { it.copy(linkVisit = it.linkVisit.tab()) }
     }
     /** Da un sondaggio alla scheda del suo evento: se è quella da cui si è arrivati basta chiudere il sondaggio. */
     fun openPollEvent(slug: String) {
@@ -409,7 +431,7 @@ class MainViewModel internal constructor(
         }
         _state.value = _state.value.copy(bookingDate = null, bookingAvailability = null, submissionOpen = false)
         detailHistory.clear()
-        _state.value = _state.value.copy(tab = tab, selected = null, selectedVenue = null, mapPreviewEvents = emptyList(), mapPreviewTotal = 0, message = null, sharedCollectionToken = null, poll = null)
+        _state.value = _state.value.copy(tab = tab, selected = null, selectedVenue = null, mapPreviewEvents = emptyList(), mapPreviewTotal = 0, message = null, sharedCollectionToken = null, poll = null, linkVisit = _state.value.linkVisit.left())
         if (tab == AppTab.SAVED) loadSaved()
         if (tab == AppTab.MAP) loadMap()
         if (tab == AppTab.SEARCH || tab == AppTab.VENUES) loadVenues()
@@ -825,7 +847,9 @@ class MainViewModel internal constructor(
         }
     }
 
-    fun open(occurrence: Occurrence) {
+    fun open(occurrence: Occurrence) = open(occurrence, fromLink = false)
+
+    private fun open(occurrence: Occurrence, fromLink: Boolean) {
         detailJob?.cancel()
         detailJob = viewModelScope.launch {
             val previous = currentSnapshot()
@@ -837,7 +861,7 @@ class MainViewModel internal constructor(
                 detail.selectOccurrence(occurrence, venue) to related
             }
                 .onSuccess { (detail, related) ->
-                    previous?.let(detailHistory::add)
+                    remember(previous, it.fabiodalez.incitta.data.detailUnder(detail, null), fromLink)
                     openedEvents.trySend(Unit)
                     _state.value = _state.value.copy(
                         selected = detail,
@@ -852,29 +876,29 @@ class MainViewModel internal constructor(
         }
     }
 
-    fun openDate(slug: String, number: Int) {
+    fun openDate(slug: String, number: Int, fromLink: Boolean = false) {
         viewModelScope.launch {
             runCatching { repository.occurrenceByNumber(slug, number) }
-                .onSuccess(::open)
+                .onSuccess { open(it, fromLink) }
                 .onFailure { if (it !is CancellationException) _state.value = _state.value.copy(message = userMessage(it)) }
         }
     }
 
     fun openOccurrence(id: Long) {
         viewModelScope.launch {
-            runCatching { repository.occurrence(id) }.onSuccess(::open)
+            runCatching { repository.occurrence(id) }.onSuccess { open(it) }
                 .onFailure { if (it !is CancellationException) _state.value = _state.value.copy(message = userMessage(it)) }
         }
     }
 
-    fun openSlug(slug: String) {
+    fun openSlug(slug: String, fromLink: Boolean = false) {
         detailJob?.cancel()
         detailJob = viewModelScope.launch {
             val previous = currentSnapshot()
             _state.value = _state.value.copy(isLoading = true, message = null)
             runCatching { detailWithRelated(slug) }
                 .onSuccess { (detail, related) ->
-                    previous?.let(detailHistory::add)
+                    remember(previous, it.fabiodalez.incitta.data.detailUnder(detail, null), fromLink)
                     _state.value = _state.value.copy(selected = detail, selectedVenue = null, relatedOccurrences = related, mapPreviewEvents = emptyList(), mapPreviewTotal = 0, isLoading = false)
                 }
                 .onFailure { if (it !is CancellationException) _state.value = _state.value.copy(isLoading = false, message = userMessage(it)) }
@@ -966,14 +990,14 @@ class MainViewModel internal constructor(
         openVenueSlug(slug)
     }
 
-    fun openVenueSlug(slug: String) {
+    fun openVenueSlug(slug: String, fromLink: Boolean = false) {
         detailJob?.cancel()
         detailJob = viewModelScope.launch {
             val previous = currentSnapshot()
             _state.value = _state.value.copy(isLoading = true, message = null)
             runCatching { Triple(repository.venue(slug), repository.venueOccurrences(slug), repository.venuePastOccurrences(slug)) }
                 .onSuccess { (detail, events, pastEvents) ->
-                    previous?.let(detailHistory::add)
+                    remember(previous, it.fabiodalez.incitta.data.detailUnder(null, detail), fromLink)
                     _state.value = _state.value.copy(
                         selected = null,
                         selectedVenue = detail,
@@ -1063,6 +1087,8 @@ class MainViewModel internal constructor(
                 return
             }
         }
+        /* «Indietro» dalla scheda aperta da un link: sotto torna quello che c'era prima del link. */
+        _state.value = _state.value.let { it.copy(linkVisit = it.linkVisit.closed(LinkScreen.DETAIL, detailHistory.size)) }
         val previous = detailHistory.removeLastOrNull()
         when (previous) {
             is DetailSnapshot.Event -> _state.value = _state.value.copy(
@@ -1089,6 +1115,26 @@ class MainViewModel internal constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Prima di mostrare una scheda mette da parte quella di prima. Da un link
+     * chiude anche quello che le starebbe davanti, e lo stesso link toccato
+     * due volte non chiede due «indietro».
+     */
+    private fun remember(previous: DetailSnapshot?, next: String, fromLink: Boolean) {
+        val current = _state.value
+        val same = it.fabiodalez.incitta.data.detailUnder(current.selected, current.selectedVenue) == next
+        if (previous != null && !(fromLink && same)) detailHistory.add(previous)
+        if (!fromLink) return
+        /* Il link porta alla scheda che stava sotto un sondaggio: il sondaggio si chiude, e la visita continua da lì. */
+        val poll = current.poll?.takeIf { it.under != next }
+        val pollClosed = poll == null && current.poll != null && current.linkVisit.screen == LinkScreen.POLL
+        _state.value = current.copy(
+            bookingDate = null, bookingAvailability = null, submissionOpen = false, poll = poll,
+            linkVisit = if (pollClosed) current.linkVisit.over(LinkScreen.DETAIL, detailHistory.size)
+            else current.linkVisit.joined(LinkScreen.DETAIL, detailHistory.size),
+        )
     }
 
     private fun currentSnapshot(): DetailSnapshot? = _state.value.let { current ->
