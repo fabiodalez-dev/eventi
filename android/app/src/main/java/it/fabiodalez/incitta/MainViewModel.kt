@@ -133,7 +133,12 @@ data class AppUiState(
     val message: String? = null,
     /* Il gettone di una raccolta condivisa aperta da un link `/raccolte/{token}`. */
     val sharedCollectionToken: String? = null,
-)
+    /* Il sondaggio fra amici aperto da un link `/sondaggi/{token}` o appena creato. */
+    val poll: it.fabiodalez.incitta.data.OpenPoll? = null,
+) {
+    /** Il sondaggio da mostrare: si nasconde mentre sopra c'è la scheda di un altro evento o di un locale, e torna con «indietro». */
+    val visiblePoll: String? get() = poll?.takeIf { open -> open.under == it.fabiodalez.incitta.data.detailUnder(selected, selectedVenue) }?.token
+}
 
 /**
  * Quando la schermata del biglietto disegna «Aggiungi a Google Wallet».
@@ -195,6 +200,28 @@ class MainViewModel internal constructor(
     }
     fun closeSharedCollection() {
         _state.value = _state.value.copy(sharedCollectionToken = null)
+    }
+    fun openPoll(token: String) {
+        if (!it.fabiodalez.incitta.data.PollsRoutes.validToken(token)) return
+        // Una scheda che stava ancora arrivando si metterebbe sopra il sondaggio appena chiesto.
+        detailJob?.cancel()
+        val current = _state.value
+        _state.value = current.copy(
+            poll = it.fabiodalez.incitta.data.OpenPoll(token, it.fabiodalez.incitta.data.detailUnder(current.selected, current.selectedVenue), (current.poll?.opening ?: 0) + 1),
+            bookingDate = null, bookingAvailability = null, submissionOpen = false, isLoading = false,
+        )
+    }
+    fun closePoll() {
+        _state.value = _state.value.copy(poll = null)
+    }
+    /** Da un sondaggio alla scheda del suo evento: se è quella da cui si è arrivati basta chiudere il sondaggio. */
+    fun openPollEvent(slug: String) {
+        if (_state.value.selected?.slug == slug) closePoll() else openSlug(slug)
+    }
+    /** Chi apre il link senza un account accede e poi ritrova il sondaggio. */
+    fun loginForPoll(token: String) {
+        selectTab(AppTab.ACCOUNT)
+        pollLoginToken = token
     }
     fun openSubmission() {
         _state.value = _state.value.copy(submissionOpen = true)
@@ -374,6 +401,7 @@ class MainViewModel internal constructor(
 
     fun selectTab(tab: AppTab) {
         commentLoginSlug = null
+        pollLoginToken = null
         if (navigationTarget(tab, _state.value.session != null) != tab) {
             selectTab(AppTab.ACCOUNT)
             _state.value = _state.value.copy(message = text(R.string.saved_login_required))
@@ -381,7 +409,7 @@ class MainViewModel internal constructor(
         }
         _state.value = _state.value.copy(bookingDate = null, bookingAvailability = null, submissionOpen = false)
         detailHistory.clear()
-        _state.value = _state.value.copy(tab = tab, selected = null, selectedVenue = null, mapPreviewEvents = emptyList(), mapPreviewTotal = 0, message = null, sharedCollectionToken = null)
+        _state.value = _state.value.copy(tab = tab, selected = null, selectedVenue = null, mapPreviewEvents = emptyList(), mapPreviewTotal = 0, message = null, sharedCollectionToken = null, poll = null)
         if (tab == AppTab.SAVED) loadSaved()
         if (tab == AppTab.MAP) loadMap()
         if (tab == AppTab.SEARCH || tab == AppTab.VENUES) loadVenues()
@@ -889,6 +917,7 @@ class MainViewModel internal constructor(
     suspend fun eventWeather(id: Long) = repository.eventWeather(id)
 
     private var commentLoginSlug: String? = null
+    private var pollLoginToken: String? = null
 
     /* Rifà la registrazione o l'accesso che hanno spedito il collegamento: vero se nel frattempo si è entrati. Solo in memoria. */
     private var resendConfirmation: (suspend () -> Boolean)? = null
@@ -1302,6 +1331,10 @@ class MainViewModel internal constructor(
                     commentLoginSlug?.let { slug ->
                         commentLoginSlug = null
                         openSlug(slug)
+                    }
+                    pollLoginToken?.let { token ->
+                        pollLoginToken = null
+                        openPoll(token)
                     }
                 }
                 .onFailure {

@@ -99,6 +99,7 @@ internal class AppContainer private constructor(
     val whatsappHandshake: it.fabiodalez.incitta.community.WhatsappHandshake by lazy { it.fabiodalez.incitta.community.PhoneWhatsappHandshake(app) }
     fun carpool(token: String): CarpoolApi = CarpoolApi(api, token, store)
     fun collections(token: String?): CollectionsApi = CollectionsApi(api, token)
+    fun polls(token: String?): it.fabiodalez.incitta.data.PollsApi = it.fabiodalez.incitta.data.PollsApi(api, token)
     fun savedSearches(token: String): SavedSearchesApi = SavedSearchesApi(api, token)
 
     /**

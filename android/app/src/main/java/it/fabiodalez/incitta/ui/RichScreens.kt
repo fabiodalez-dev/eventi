@@ -156,9 +156,13 @@ fun CompleteEventDetailScreen(
     editionAction: @Composable () -> Unit = {},
     session: it.fabiodalez.incitta.data.Session? = null,
     onLogin: () -> Unit = {},
+    onPollCreated: (String) -> Unit = {},
+    onEmailConfirmed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    var proposing by androidx.compose.runtime.saveable.rememberSaveable(detail.id) { mutableStateOf(false) }
+    val proposable = remember(detail) { it.fabiodalez.incitta.data.PollRules.selectable(detail.occurrences) }
     var collectionFor by remember(detail.id) { mutableStateOf<Long?>(null) }
     var carpoolPrompt by remember(detail.id) { mutableStateOf<Pair<Long,Boolean>?>(null) }
     carpoolPrompt?.let { (id, offer) -> AlertDialog(onDismissRequest={carpoolPrompt=null}, title={Text(cpText("free"))}, text={Text(cpText("onboarding"))}, confirmButton={CpButton("requirements"){carpoolPrompt=null;onCarpool(id,offer)}}, dismissButton={CpButton("back"){carpoolPrompt=null}}) }
@@ -240,6 +244,13 @@ fun CompleteEventDetailScreen(
                                 CpButton("seek") {if(carpoolVerified) onCarpool(occurrence.occurrenceId,false) else carpoolPrompt=occurrence.occurrenceId to false}
                                 CpButton("offer") {if(carpoolVerified) onCarpool(occurrence.occurrenceId,true) else carpoolPrompt=occurrence.occurrenceId to true}
                             }
+                        }
+                    }
+                    /* Con più date la domanda è quando andarci: il sondaggio fra amici, come sul sito. */
+                    if (proposable.size >= it.fabiodalez.incitta.data.PollRules.MIN_DATES) {
+                        HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Rule)
+                        androidx.compose.material3.OutlinedButton(onClick = { proposing = true }, shape = ControlShape, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(androidx.compose.ui.res.stringResource(it.fabiodalez.incitta.R.string.polls_create))
                         }
                     }
                 }
@@ -389,6 +400,12 @@ fun CompleteEventDetailScreen(
         }
         collectionFor?.let { occurrenceId ->
             AddToCollectionSheet(session, occurrenceId, onDismiss = { collectionFor = null }, onLogin = onLogin)
+        }
+        if (proposing) {
+            ProposeDatesSheet(session, proposable, timezone = null, onDismiss = { proposing = false }, onLogin = onLogin, onEmailConfirmed = onEmailConfirmed) { token ->
+                proposing = false
+                onPollCreated(token)
+            }
         }
         galleryLightbox?.let { url ->
             PosterLightbox(

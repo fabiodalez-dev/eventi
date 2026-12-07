@@ -97,6 +97,8 @@ class MainActivity : FragmentActivity() {
                     parts.firstOrNull() == "organizzatori" && parts.size == 2 -> viewModel.openCommunityDestination(uri.toString())
                     it.fabiodalez.incitta.data.CollectionsRoutes.tokenFrom(parts) != null ->
                         viewModel.openSharedCollection(requireNotNull(it.fabiodalez.incitta.data.CollectionsRoutes.tokenFrom(parts)))
+                    it.fabiodalez.incitta.data.PollsRoutes.tokenFrom(parts) != null ->
+                        viewModel.openPoll(requireNotNull(it.fabiodalez.incitta.data.PollsRoutes.tokenFrom(parts)))
                     parts.firstOrNull() == "mappa" -> viewModel.selectTab(AppTab.MAP)
                     parts.firstOrNull() == "calendario" -> viewModel.selectTab(AppTab.CALENDAR)
                     parts.firstOrNull() == "biglietti" -> viewModel.selectTab(AppTab.TICKETS)

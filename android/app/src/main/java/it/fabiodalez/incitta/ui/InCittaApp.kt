@@ -152,6 +152,7 @@ fun InCittaApp(viewModel: MainViewModel) {
                     "locali" -> uri.pathSegments.getOrNull(1)?.let(viewModel::openVenueSlug)
                     "organizzatori" -> organizerSlug = uri.pathSegments.getOrNull(1)
                     "raccolte" -> it.fabiodalez.incitta.data.CollectionsRoutes.tokenFrom(uri.pathSegments)?.let(viewModel::openSharedCollection) ?: appUri.openUri(url)
+                    "sondaggi" -> it.fabiodalez.incitta.data.PollsRoutes.tokenFrom(uri.pathSegments)?.let(viewModel::openPoll) ?: appUri.openUri(url)
                     else -> appUri.openUri(url)
                 }
                 carpoolRoute = null; communityRoute = null
@@ -165,7 +166,7 @@ fun InCittaApp(viewModel: MainViewModel) {
          * scheda), la proposta si chiude: la bozza resta nel suo ViewModel.
          */
         val submissionOverlays = listOf(managementOpen, editorialOpen, collectionsOpen, tonightOpen, organizerSlug, communityRoute, carpoolRoute,
-            state.selected?.slug, state.selectedVenue?.slug, state.bookingDate?.occurrenceId, state.sharedCollectionToken, state.tab).joinToString("|")
+            state.selected?.slug, state.selectedVenue?.slug, state.bookingDate?.occurrenceId, state.sharedCollectionToken, state.poll?.token, state.tab).joinToString("|")
         var submissionBase by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(state.submissionOpen, submissionOverlays) {
             when {
@@ -187,6 +188,16 @@ fun InCittaApp(viewModel: MainViewModel) {
             if (tabSeen == state.tab) return@LaunchedEffect
             tabSeen = state.tab
             tonightOpen = false; communityRoute = null; carpoolRoute = null
+        }
+        /* Un sondaggio appena aperto chiude ciò che gli starebbe davanti; alla rinascita dopo una rotazione no, perché non è un'apertura nuova. */
+        var pollSeen by remember { mutableStateOf(state.poll?.opening) }
+        LaunchedEffect(state.poll?.opening) {
+            if (pollSeen == state.poll?.opening) return@LaunchedEffect
+            pollSeen = state.poll?.opening
+            if (state.poll != null) {
+                managementOpen = false; editorialOpen = false; collectionsOpen = false; tonightOpen = false
+                organizerSlug = null; carpoolRoute = null; communityRoute = null
+            }
         }
         LaunchedEffect(state.communityDestination) {
             state.communityDestination?.let { tonightOpen = false; openDestination(it); viewModel.consumeCommunityDestination(it) }
@@ -217,7 +228,7 @@ fun InCittaApp(viewModel: MainViewModel) {
         var promptedCommunity by androidx.compose.runtime.saveable.rememberSaveable(state.session?.user?.id) { mutableStateOf(false) }
         /* Salvato: ruotando lo schermo l'invito spariva senza una risposta, e il server non sapeva di averlo già mostrato. */
         var whatsappInvite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-        val eventOpen = state.selected != null && communityRoute == null && state.bookingDate == null
+        val eventOpen = state.selected != null && state.visiblePoll == null && communityRoute == null && state.bookingDate == null
         LaunchedEffect(state.session?.user?.emailVerified, state.session?.user?.whatsappPrompted, eventOpen) {
             val person = state.session?.user
             if (person != null && !person.communityAccess.whatsappExempt && shouldPromptWhatsapp(person.emailVerified, person.whatsappVerified, person.whatsappPrompted, promptedCommunity, eventOpen)) {
@@ -262,10 +273,10 @@ fun InCittaApp(viewModel: MainViewModel) {
             }
         }
         var lastBannerImpression by remember { mutableStateOf<Long?>(null) }
-        val eventList = carpoolRoute == null && communityRoute == null && !tonightOpen && organizerSlug == null && state.tab == AppTab.HOME && state.selected == null && state.selectedVenue == null && !state.submissionOpen
+        val eventList = carpoolRoute == null && communityRoute == null && !tonightOpen && organizerSlug == null && state.tab == AppTab.HOME && state.selected == null && state.selectedVenue == null && state.visiblePoll == null && !state.submissionOpen
         var navigationRevealed by remember(state.tab, state.selected?.slug, state.selectedVenue?.slug, organizerSlug, tonightOpen) { mutableStateOf(false) }
         val threshold = with(LocalDensity.current) { 96.dp.toPx() }
-        val navigationRequired = !tonightOpen && !eventList && state.selected == null && state.selectedVenue == null
+        val navigationRequired = state.visiblePoll != null || (!tonightOpen && !eventList && state.selected == null && state.selectedVenue == null)
         val revealNavigation = remember(state.tab, state.selected?.slug, state.selectedVenue?.slug, organizerSlug, tonightOpen, threshold) { object : NestedScrollConnection {
             val navigation = ScrollNavigation(threshold)
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -323,7 +334,7 @@ fun InCittaApp(viewModel: MainViewModel) {
         // Android 15 forces edge-to-edge: navigationBarColor alone cannot protect it.
         AppSafeArea {
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
-        val headerEvent = state.selected?.takeIf { organizerSlug == null && state.bookingDate == null && state.selectedVenue == null }
+        val headerEvent = state.selected?.takeIf { organizerSlug == null && state.bookingDate == null && state.selectedVenue == null && state.visiblePoll == null }
         BrandHeader(compact = true, onBack = if (headerEvent != null) viewModel::goBack else null) {
             headerEvent?.occurrences?.firstOrNull()?.let { occurrence ->
                 androidx.compose.material3.IconButton(onClick = { viewModel.toggleSaved(occurrence.occurrenceId) }) {
@@ -433,6 +444,9 @@ fun InCittaApp(viewModel: MainViewModel) {
                     onBack = { communityRoute = null }, onLogin = { communityRoute = null; viewModel.selectTab(AppTab.ACCOUNT) },
                     onOpen = { communityRoute = null; viewModel.open(it) }, onSave = viewModel::toggleSaved, onDestination = ::openDestination,
                     onProfileSaved = { viewModel.refreshProfile(); if(returnCarpool != null) { carpoolRoute = returnCarpool; returnCarpool = null; communityRoute = null } else if(selected != null) { communityRoute = null } }) }
+                state.visiblePoll != null -> PollScreen(state.visiblePoll!!, state.session, padding,
+                    onBack = viewModel::closePoll, onOpenEvent = viewModel::openPollEvent,
+                    onLogin = { viewModel.loginForPoll(state.visiblePoll!!) }, onEmailConfirmed = viewModel::refreshProfile)
                 selectedVenue != null -> Box(Modifier.fillMaxSize().padding(padding)) {
                     VenueDetailScreen(
                         venue = selectedVenue,
@@ -508,6 +522,8 @@ fun InCittaApp(viewModel: MainViewModel) {
                         },
                         session = state.session,
                         onLogin = { viewModel.loginForComments(selected.slug) },
+                        onPollCreated = viewModel::openPoll,
+                        onEmailConfirmed = viewModel::refreshProfile,
                         comments = {
                             EventCommentsSection(
                                 slug = selected.slug,
