@@ -16,7 +16,7 @@
         "alpinejs": "^3.17.5",
         "concurrently": "^10.0.7",
         "laravel-vite-plugin": "^3.2",
-        "playwright": "1.65.1",
+        "playwright": "1.65.2",
         "tailwindcss": "^4.0.0",
         "vite": "^8.4.0"
     },
@@ -34,6 +34,9 @@
         "proxy-addr": "^2.0.8",
         "shell-quote": "^1.11.0",
         "source-map-js": "^1.2.2",
+        "@lhci/cli": {
+            "chrome-launcher": "^1.2.3"
+        },
         "@laravel/multiplex": {
             "ws": "^8.23.1"
         }

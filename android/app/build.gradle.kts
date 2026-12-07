@@ -24,7 +24,9 @@ android {
     check(!playStore || !deviceTests) { "Play publishing cannot use instrumentation-test packaging" }
     testBuildType = if (deviceTests) "release" else "debug"
     namespace = "it.fabiodalez.incitta"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "it.fabiodalez.incitta"
@@ -193,7 +195,7 @@ dependencies {
     implementation("com.whatsapp.otp:whatsapp-otp-android-sdk:1.0.0")
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
-    val composeBom = platform("androidx.compose:compose-bom:2026.06.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
@@ -209,7 +211,7 @@ dependencies {
     /* Lo sblocco della redazione con il blocco del telefono (biometria o PIN,
        decisione 2 del piano della redazione). Chiede una FragmentActivity:
        per questo MainActivity lo è. */
-    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.biometric:biometric:1.4.0")
     // Il widget della schermata iniziale: Compose per RemoteViews, niente XML a mano.
     implementation("androidx.glance:glance-appwidget:1.2.0")
     /* Dichiarato e non lasciato arrivare da Glance: il widget ci pianifica

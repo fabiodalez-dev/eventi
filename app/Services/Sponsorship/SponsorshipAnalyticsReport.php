@@ -118,7 +118,7 @@ final class SponsorshipAnalyticsReport
             'progress' => $progress,
             'selected' => $selected,
             'grant_unit' => $selected?->sponsorship_grant_id !== null,
-            'delivery' => $selected !== null && $progress !== null && $progress->hasGoal() ? $this->delivery($progress, $selected) : null,
+            'delivery' => $selected !== null && $progress->hasGoal() ? $this->delivery($progress, $selected) : null,
             'min_ctr' => self::minImpressionsForRate(),
             'series' => $series,
             'impressions' => array_sum(array_column($series, 'impressions')),
