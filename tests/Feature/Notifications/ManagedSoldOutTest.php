@@ -224,9 +224,11 @@ it('compare nella campanella del pannello del soggetto, e non in quella di un al
     $bell = Livewire::test(ManagementBell::class)
         ->assertSet('subjectType', 'organizer')
         // Dal Filament 5.12 l'elenco si disegna a campanella aperta.
-        ->set('isOpen', true)
-        ->assertSee('Tutto esaurito per '.$this->event->title);
-    expect($bell->instance()->getUnreadNotificationsCount())->toBe(1);
+        ->set('isOpen', true);
+    // Filament scrive le virgolette del titolo come &#34;, assertSee le cerca
+    // come &quot;: si confronta il testo decodificato, come lo legge chi gestisce.
+    expect(html_entity_decode($bell->html(), ENT_QUOTES | ENT_HTML5))->toContain('Tutto esaurito per '.$this->event->title)
+        ->and($bell->instance()->getUnreadNotificationsCount())->toBe(1);
 
     $other = Organizer::create(['name' => 'Altro collettivo', 'city_id' => $this->city->id, 'owner_id' => $this->organizerMember->id, 'is_active' => true]);
     Filament::setTenant($other);
