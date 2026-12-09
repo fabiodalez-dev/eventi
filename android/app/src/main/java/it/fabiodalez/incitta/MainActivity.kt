@@ -36,7 +36,12 @@ class MainActivity : FragmentActivity() {
         getSharedPreferences("network_diagnostics", MODE_PRIVATE).edit().clear().apply()
         enableEdgeToEdge()
         it.fabiodalez.incitta.notifications.PushRegistration.refresh(applicationContext)
-        handleIntent(intent)
+        /*
+         * Una rotazione ricrea l'attività con lo stesso intent: il link è già
+         * stato aperto, e riaprirlo porterebbe via da dove si è andati dopo.
+         */
+        @Suppress("DEPRECATION")
+        if (lastNonConfigurationInstance == null) handleIntent(intent)
         setContent {
             androidx.compose.runtime.CompositionLocalProvider(LocalAppContainer provides appContainer) { InCittaApp(viewModel) }
         }
@@ -77,7 +82,7 @@ class MainActivity : FragmentActivity() {
             return
         }
         when {
-            uri.scheme == "incitta" && uri.host == "account" -> viewModel.selectTab(AppTab.ACCOUNT)
+            uri.scheme == "incitta" && uri.host == "account" -> openTab(AppTab.ACCOUNT)
             uri.scheme == "incitta" && uri.host == "auth" && uri.path == "/verify-email" ->
                 uri.getQueryParameter("url")?.takeIf(String::isNotBlank)?.let(viewModel::confirmEmailLink)
             uri.scheme == "incitta" && uri.host == "auth" -> {
@@ -92,33 +97,35 @@ class MainActivity : FragmentActivity() {
                     parts == listOf("proponi-evento") -> viewModel.openSubmission()
                     uri.scheme == "https" && parts == listOf("app", "auth", "magic") ->
                         uri.getQueryParameter("token")?.takeIf(String::isNotBlank)?.let(viewModel::exchangeMagicToken)
-                    parts.firstOrNull() == "il-mio-feed" || parts.firstOrNull() == "notifiche" -> viewModel.selectTab(AppTab.ACCOUNT)
-                    parts.firstOrNull() == "locali" && parts.size >= 2 -> viewModel.openVenueSlug(parts[1])
+                    parts.firstOrNull() == "il-mio-feed" || parts.firstOrNull() == "notifiche" -> openTab(AppTab.ACCOUNT)
+                    parts.firstOrNull() == "locali" && parts.size >= 2 -> viewModel.openVenueSlug(parts[1], fromLink = true)
                     parts.firstOrNull() == "organizzatori" && parts.size == 2 -> viewModel.openCommunityDestination(uri.toString())
                     it.fabiodalez.incitta.data.CollectionsRoutes.tokenFrom(parts) != null ->
-                        viewModel.openSharedCollection(requireNotNull(it.fabiodalez.incitta.data.CollectionsRoutes.tokenFrom(parts)))
+                        viewModel.openSharedCollection(requireNotNull(it.fabiodalez.incitta.data.CollectionsRoutes.tokenFrom(parts)), fromLink = true)
                     it.fabiodalez.incitta.data.PollsRoutes.tokenFrom(parts) != null ->
-                        viewModel.openPoll(requireNotNull(it.fabiodalez.incitta.data.PollsRoutes.tokenFrom(parts)))
-                    parts.firstOrNull() == "mappa" -> viewModel.selectTab(AppTab.MAP)
-                    parts.firstOrNull() == "calendario" -> viewModel.selectTab(AppTab.CALENDAR)
-                    parts.firstOrNull() == "biglietti" -> viewModel.selectTab(AppTab.TICKETS)
+                        viewModel.openPoll(requireNotNull(it.fabiodalez.incitta.data.PollsRoutes.tokenFrom(parts)), fromLink = true)
+                    parts.firstOrNull() == "mappa" -> openTab(AppTab.MAP)
+                    parts.firstOrNull() == "calendario" -> openTab(AppTab.CALENDAR)
+                    parts.firstOrNull() == "biglietti" -> openTab(AppTab.TICKETS)
                     // Il riepilogo del lunedì (saved_weekly) porta ai salvati; le serate hanno la loro schermata.
-                    it.fabiodalez.incitta.data.personalDestination(parts) == it.fabiodalez.incitta.data.PersonalDestination.SAVED -> viewModel.selectTab(AppTab.SAVED)
-                    it.fabiodalez.incitta.data.personalDestination(parts) == it.fabiodalez.incitta.data.PersonalDestination.ATTENDED -> viewModel.selectTab(AppTab.ATTENDED)
+                    it.fabiodalez.incitta.data.personalDestination(parts) == it.fabiodalez.incitta.data.PersonalDestination.SAVED -> openTab(AppTab.SAVED)
+                    it.fabiodalez.incitta.data.personalDestination(parts) == it.fabiodalez.incitta.data.PersonalDestination.ATTENDED -> openTab(AppTab.ATTENDED)
                     parts.take(2) == listOf("eventi", "tag") && parts.size >= 3 ->
-                        viewModel.browseTag(it.fabiodalez.incitta.data.Tag(slug = parts[2], name = parts[2]))
-                    parts.take(2) == listOf("eventi", "categoria") && parts.size >= 3 -> viewModel.browseCategory(parts[2])
-                    parts == listOf("eventi", "oggi") -> { viewModel.selectTab(AppTab.HOME); viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.TODAY) }
-                    parts == listOf("eventi", "domani") -> { viewModel.selectTab(AppTab.HOME); viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.TOMORROW) }
-                    parts == listOf("eventi", "weekend") -> { viewModel.selectTab(AppTab.HOME); viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.WEEKEND) }
-                    parts == listOf("eventi", "gratis") -> { viewModel.selectTab(AppTab.HOME); viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.FREE) }
-                    parts.firstOrNull() == "eventi" && parts.size == 3 && parts[2].toIntOrNull()?.let { it > 0 } == true -> viewModel.openDate(parts[1], parts[2].toInt())
-                    parts.firstOrNull() == "eventi" && parts.size >= 2 -> viewModel.openSlug(parts[1])
+                        viewModel.openTabLink { viewModel.browseTag(it.fabiodalez.incitta.data.Tag(slug = parts[2], name = parts[2])) }
+                    parts.take(2) == listOf("eventi", "categoria") && parts.size >= 3 -> viewModel.openTabLink { viewModel.browseCategory(parts[2]) }
+                    parts == listOf("eventi", "oggi") -> openTab(AppTab.HOME) { viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.TODAY) }
+                    parts == listOf("eventi", "domani") -> openTab(AppTab.HOME) { viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.TOMORROW) }
+                    parts == listOf("eventi", "weekend") -> openTab(AppTab.HOME) { viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.WEEKEND) }
+                    parts == listOf("eventi", "gratis") -> openTab(AppTab.HOME) { viewModel.refresh(it.fabiodalez.incitta.data.EventFilter.FREE) }
+                    parts.firstOrNull() == "eventi" && parts.size == 3 && parts[2].toIntOrNull()?.let { it > 0 } == true -> viewModel.openDate(parts[1], parts[2].toInt(), fromLink = true)
+                    parts.firstOrNull() == "eventi" && parts.size >= 2 -> viewModel.openSlug(parts[1], fromLink = true)
                     else -> openInBrowser(uri)
                 }
             }
         }
     }
+
+    private fun openTab(tab: AppTab, then: () -> Unit = {}) = viewModel.openTabLink { viewModel.selectTab(tab); then() }
 
     /* Un ACTION_VIEW qualsiasi tornerebbe qui: il sito è verificato come nostro. */
     private fun openInBrowser(uri: Uri) {
@@ -128,6 +135,5 @@ class MainActivity : FragmentActivity() {
         it.fabiodalez.incitta.data.pickBrowser(preferred, installed, packageName)?.let { browser ->
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser)) }
         }
-        if (!isTaskRoot) finish()
     }
 }

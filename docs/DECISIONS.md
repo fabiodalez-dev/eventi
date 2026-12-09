@@ -3354,3 +3354,13 @@ I sondaggi vivevano solo sul sito: chi riceveva il link nell'app finiva nel brow
 - **Evento cancellato: 404.** Un evento si cancella in modo reversibile e il sondaggio restava senza evento: la pagina del sito andava in errore. Ora sito e API rispondono 404.
 - **Cosa esce.** Titolo, locale, locandina e date dell'evento, e di chi ha votato solo il nome che le regole dei profili mostrano a chi guarda. Niente id né email; `is_owner` e `mine` parlano solo di chi chiede.
 - **App 1.37.0.** Il link `/sondaggi/{token}` si apre nell'app (App Link, con la stessa verifica degli altri). Il sondaggio sta sopra la scheda da cui si è aperto e sotto quelle aperte dopo, così «indietro» ci torna. Chi apre il link senza un account accede e lo ritrova; il ritorno vive in memoria, come quello dei commenti.
+
+## 7 dicembre 2026 — D76. Una sola schermata principale nell'app
+
+Ogni link del sito apriva nell'app una copia nuova di `MainActivity`, e ritoccare il link con cui l'app era partita la riportava solo in primo piano, senza aprirlo. `MainActivity` è ora `singleTask`: i link arrivano alla schermata già aperta (`onNewIntent`), come già facevano le notifiche.
+
+- **Quello che il link apre va davanti, e «indietro» ritrova il resto.** Una copia nuova mostrava sempre l'evento e lasciava sotto il lavoro in corso. Con una schermata sola l'evento resterebbe nascosto sotto gestione, redazione, community o passaggi, e chiuderli perderebbe un modulo scritto a metà. Il guscio mette da parte le aree aperte (`OpenAreas`) con il loro stato e le rimette quando si torna indietro dalla schermata del link; chi invece va altrove dalla barra in basso le chiude, come prima. Quando la visita comincia e finisce lo decide `LinkVisit` in `MainViewModel`.
+- **I link che portano a una scheda dell'app** (mappa, calendario, biglietti, categorie, «oggi») chiudono quello che c'è sopra, come toccare la barra in basso.
+- **Una rotazione non riapre il link.** Con più copie il link restava della sua; ora varrebbe per tutta la vita dell'app e ogni rotazione riporterebbe lì.
+- **Conseguenza accettata.** Con lo scanner o la scelta di una foto aperti, uscire e rientrare dall'icona dell'app li chiude e torna alla schermata sotto; dalle app recenti invece si ritrovano. È il comportamento di Android per `singleTask`.
+- **App 1.37.1.**

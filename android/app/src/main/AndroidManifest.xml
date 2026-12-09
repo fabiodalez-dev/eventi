@@ -77,8 +77,14 @@
         <activity android:name=".community.WhatsappCodeActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay" android:launchMode="standard">
             <intent-filter><action android:name="com.whatsapp.otp.OTP_RETRIEVED" /></intent-filter>
         </activity>
+        <!--
+            Una sola schermata principale. Senza `singleTask` ogni link del sito
+            ne apriva un'altra sopra, e ritoccare il link con cui l'app era
+            partita la riportava solo in primo piano, senza aprirlo.
+        -->
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
