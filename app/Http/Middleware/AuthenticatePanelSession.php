@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use Filament\Http\Middleware\AuthenticateSession;
+use Illuminate\Http\Request;
 
 /**
  * La sessione dei pannelli, con l'uscita forzata verso il login unico.
@@ -16,6 +17,9 @@ use Filament\Http\Middleware\AuthenticateSession;
  */
 final class AuthenticatePanelSession extends AuthenticateSession
 {
+    /**
+     * @param  Request  $request
+     */
     protected function redirectTo($request): string
     {
         return route('login');

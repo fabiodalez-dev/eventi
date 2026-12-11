@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use Filament\Facades\Filament;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Models\Contracts\FilamentUser;
+use Illuminate\Http\Request;
 
 /**
  * La porta dei tre pannelli (redazione, locali, organizzatori).
@@ -48,6 +49,8 @@ final class AuthenticatePanel extends Authenticate
      * perdere e più tardi apre il login dal sito, lo dimentica. Prima restava
      * in sessione e il login generico diceva ancora «Stai entrando nella
      * redazione», e dopo l'accesso riportava al pannello abbandonato.
+     *
+     * @param  Request  $request
      */
     protected function redirectTo($request): string
     {
