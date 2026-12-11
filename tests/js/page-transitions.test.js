@@ -60,3 +60,25 @@ test('a transition the browser aborts leaves no unhandled rejection', async () =
     process.off('unhandledRejection', listen);
     assert.deepEqual(unhandled, []);
 });
+
+test('a submitted form does not animate, a form stopped by a script still does', () => {
+    for (const [prevented, expectedSkip] of [[false, true], [true, false]]) {
+        const listeners = {};
+        let skipped = false;
+        vm.runInNewContext(source, {
+            URL, location: new URL('/locali/circolo', 'https://example.test'),
+            matchMedia: () => ({ matches: false }),
+            window: {
+                addEventListener: (name, callback) => { listeners[name] = callback; },
+                navigation: { activation: { from: { url: 'https://example.test/locali/circolo' } } },
+            },
+            document: { querySelectorAll: () => [], querySelector: () => null },
+        });
+        listeners.submit({ defaultPrevented: prevented });
+        listeners.pageswap({
+            activation: { entry: { url: 'https://example.test/locali/circolo#recensioni' } },
+            viewTransition: { skipTransition: () => { skipped = true; } },
+        });
+        assert.equal(skipped, expectedSkip, `defaultPrevented=${prevented}`);
+    }
+});
