@@ -15,9 +15,18 @@ const quiet = transition => {
 const skip = transition => {
     transition?.skipTransition();
 };
+// Un modulo inviato non si anima. Dopo un POST con redirect, Chromium apre la
+// transizione nella pagina che si lascia e la rifiuta in quella che arriva
+// («ViewTransition opt-in disabled»). La promessa rifiutata nasce nella pagina
+// nuova, dove nessuno script la raggiunge, e resta un errore in console. Il
+// listener sta su `window`, dopo quelli dei moduli, così un invio fermato da
+// uno script (`preventDefault`) non conta.
+let submitting = false;
+window.addEventListener('submit', event => { if (!event.defaultPrevented) submitting = true; });
+window.addEventListener('pageshow', () => { submitting = false; });
 window.addEventListener('pageswap', event => {
     quiet(event.viewTransition);
-    if (!event.viewTransition || reduced()) { skip(event.viewTransition); return; }
+    if (!event.viewTransition || reduced() || submitting) { skip(event.viewTransition); return; }
     const destination = event.activation?.entry?.url;
     if (!publicPage(location.href) || !publicPage(destination)) { skip(event.viewTransition); return; }
     const link = [...document.querySelectorAll('.event-card a, .home-poster-feature')]
