@@ -7,10 +7,10 @@
         "dev": "vite"
     },
     "devDependencies": {
-        "@fontsource-variable/archivo": "^5.3.0",
-        "@fontsource-variable/bricolage-grotesque": "^5.3.0",
-        "@fontsource-variable/manrope": "^5.3.0",
-        "@lhci/cli": "^0.16.1",
+        "@fontsource-variable/archivo": "^5.3.1",
+        "@fontsource-variable/bricolage-grotesque": "^5.3.1",
+        "@fontsource-variable/manrope": "^5.3.2",
+        "@lhci/cli": "^0.17.0",
         "@tailwindcss/vite": "^4.3.5",
         "@types/leaflet": "^1.9.23",
         "alpinejs": "^3.17.5",
@@ -18,7 +18,7 @@
         "laravel-vite-plugin": "^3.2",
         "playwright": "1.65.2",
         "tailwindcss": "^4.0.0",
-        "vite": "^8.4.0"
+        "vite": "^8.4.2"
     },
     "overrides": {
         "tmp": "^0.2.6",
@@ -45,12 +45,12 @@
         "@laravel/multiplex": "^0.4.5"
     },
     "dependencies": {
-        "@tiptap/core": "^3.35.1",
-        "@tiptap/starter-kit": "^3.35.1",
+        "@tiptap/core": "^3.35.2",
+        "@tiptap/starter-kit": "^3.35.2",
         "@zxing/browser": "^0.2.1",
         "@zxing/library": "^0.23.0",
         "gsap": "3.15.1",
         "leaflet": "^1.9.4",
-        "maplibre-gl": "^6.20.0"
+        "maplibre-gl": "^6.21.0"
     }
 }
